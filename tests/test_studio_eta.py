@@ -57,4 +57,25 @@ class EtaTests(unittest.TestCase):
         self.status["phase"]="Complete"
         self.assertEqual(self.calc()["remaining_seconds"],0)
 
+class ColdEtaTests(unittest.TestCase):
+    def test_forecast_includes_all_four_ages_without_parent(self):
+        from emu.cold_school_contract import FINAL_STEP, MILESTONES
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); name="U-s9601"
+            focus=dict(root=d,commit="a"*40,manifest=dict(id="cold",
+                module="scripts.live_skill_pilot",profile="h40-spring-only",worlds=4096,
+                students=[name],parent_step=0,target_step=FINAL_STEP))
+            rows=[dict(name=name,last={},history=[],endpoint=False,final_checkpoint=True)]
+            status=dict(phase="Student examinations",active=True,student=name,
+                        student_steps={name:FINAL_STEP},done=0,total=8)
+            r=forecast(focus,rows,status,"",root,now=2_000_000_000)
+            self.assertEqual(sum(c["kind"]=="pulse" for c in r["components"]),4)
+            self.assertEqual(sum(c["kind"]=="matrix" for c in r["components"]),4)
+            self.assertFalse(any(c["name"].startswith("parent-") for c in r["components"]))
+            self.assertEqual(r["current_seconds"],4*(50+30+8))
+            folder=root/"evidence"/f"{name}-at-{MILESTONES[0]}"
+            folder.mkdir(parents=True);(folder/"endpoint.json").touch()
+            r=forecast(focus,rows,status,"",root,now=2_000_000_000)
+            self.assertEqual(sum(c["kind"]=="pulse" for c in r["components"]),3)
+
 if __name__=="__main__": unittest.main()

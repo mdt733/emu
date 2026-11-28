@@ -390,6 +390,9 @@ def verify_final(root,arm,seed,commit,plan=DEFAULT):
             raise RuntimeError("Unexpected active teacher")
     rm=read(run/"run_meta.json")
     if plan.cold:
+        for step in plan.milestones:
+            frozen=run/"school_milestones"/f"step-{step}.pkl"
+            if not frozen.is_file(): raise RuntimeError("Missing cold developmental snapshot")
         ancestor=rm.get("ancestor_checkpoint_path")
         if ancestor and Path(ancestor).resolve().parent!=(run/"checkpoints").resolve():
             raise RuntimeError("Cold student resumed from outside its own lineage")
@@ -409,6 +412,8 @@ def verify_final(root,arm,seed,commit,plan=DEFAULT):
         raise RuntimeError("Final export differs from checkpoint")
     _,_,actor=load_exported_actor_for_exam(export)
     coverage=live_coverage(run,commit,plan)
+    if plan.cold and not any(g["start_step"]==0 for g in coverage["segments"]):
+        raise RuntimeError("Cold student lacks zero-age observation lineage")
     # Preserve raw restart/rollback segments rather than silently pooling.
     files={}
     for p in sorted((run/"live_skills").glob("*.jsonl")):
@@ -424,6 +429,10 @@ def verify_final(root,arm,seed,commit,plan=DEFAULT):
                  parent_sha256=None if plan.cold else PARENTS[seed]["checkpoint"],checkpoint_sha256=sha(ck),
                  actor_source=actor["source"],artifact_sha256=actor["artifact_sha256"],
                  teacher=teacher,live_coverage=coverage,files=files)
+    if plan.cold:
+        receipt["initialization"]="random"
+        receipt["milestone_sha256"]={str(step):sha(run/"school_milestones"/f"step-{step}.pkl")
+                                     for step in plan.milestones}
     seal=out/"training.json"
     if seal.exists():
         if read(seal)!=receipt:
@@ -439,6 +448,9 @@ def milestone_endpoint(root,arm,seed,step,commit,cfg,plan):
     from emu.policy_export import build_bundle,write_bundle,load_exported_actor_for_exam
     run=student(root,arm,seed)
     ck=run/"school_milestones"/f"step-{step}.pkl"
+    sealed=read(root/"evidence"/run.name/"training.json")
+    if sha(ck)!=sealed["milestone_sha256"][str(step)]:
+        raise RuntimeError("Cold milestone bytes differ from sealed training receipt")
     payload=load_checkpoint(ck,expected_sensor_contract=training_sensor_contract(cfg))
     meta=payload["meta"]
     if (meta["step"]!=step or meta["run_name"]!=run.name
@@ -700,7 +712,7 @@ def go(root,parent_root,plan=DEFAULT):
     verify_model()
     root=root_checked(root)
     parent_root=Path(parent_root).expanduser().resolve()
-    if not plan.cold and (root==parent_root or parent_root in root.parents or root in parent_root.parents):
+    if root==parent_root or parent_root in root.parents or root in parent_root.parents:
         raise ValueError("Pilot must use a separate study root")
     root.mkdir(parents=True,exist_ok=True)
     with locked(root):

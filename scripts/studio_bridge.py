@@ -6,13 +6,14 @@ progress changes, even if the browser cannot connect to port 8772.
 """
 from contextlib import contextmanager
 import json
+import re
 import os
 from pathlib import Path
 import subprocess
 import sys
 import threading
 import time
-from urllib.request import build_opener, ProxyHandler
+from urllib.request import build_opener, ProxyHandler, Request
 
 
 def studio_state(checkout):
@@ -63,8 +64,17 @@ def console_forecasts(stop,checkout,state,root,proc):
                 else:
                     try:
                         with opener.open("http://127.0.0.1:8772/",timeout=1) as response:
-                            ready=b'id="etaRemaining"' in response.read(256000)
-                    except OSError: pass
+                            html=response.read(256000).decode("utf-8")
+                        token=re.search(r'const token\s*=\s*["\']([A-Za-z0-9_-]+)["\']',html)
+                        # Verify the live status API for this exact job.
+                        if token and 'id="etaRemaining"' in html:
+                            req=Request("http://127.0.0.1:8772/api/status",
+                                        headers={"X-EMU-Token":token[1]})
+                            with opener.open(req,timeout=2) as response:
+                                status=json.load(response)
+                            ready=((status.get("job") or {}).get("commit")==checkout.name
+                                   and (status.get("progress") or {}).get("eta") is not None)
+                    except (OSError,ValueError,UnicodeError): pass
                     if ready:
                         print("STUDIO ETA READY: open http://localhost:8772/ in your browser (no terminal); controls/results on 8770",flush=True)
                     elif time.monotonic()-started>20:
@@ -81,11 +91,17 @@ def console_forecasts(stop,checkout,state,root,proc):
                         pct=100*s["training_done"]/max(1,s["training_total"])
                         finish=time.strftime("%H:%M",time.localtime(e["finish_unix"])) if e.get("finish_unix") else "complete"
                         rate=e.get("rate")
+                        current=e.get("current_seconds")
+                        grouped={}
+                        for item in e.get("components",[]):
+                            grouped[item["kind"]]=grouped.get(item["kind"],0.)+item["seconds"]
+                        breakdown="; ".join(f"{kind} {duration(seconds)}" for kind,seconds in grouped.items())
                         print(f"STUDIO ETA | {pct:.1f}% training | {s['phase']} {s['student'] or ''} | "
                               f"remaining {duration(e['remaining_seconds'])} | finish {finish} | "
                               f"range {duration(e['low_seconds'])}–{duration(e['high_seconds'])} | "
+                              +(f"current phase {duration(current)} | " if current is not None else "")
                               +(f"{rate:,.0f} steps/s | " if rate else "")
-                              +e["note"],flush=True)
+                              +e["note"]+" | "+breakdown,flush=True)
                     last=signature
                 next_eta=time.monotonic()+30.
             stop.wait(2.)

@@ -1034,6 +1034,21 @@ def train(args: TrainingConfig) -> int:
                     f"{perf.total.get('obs_norm_and_sync',0.):.1f}",
                     flush=True)
 
+        if total_steps in milestones:
+            # Snapshot the retained policy, after any explicit rollback.
+            # No evaluator runs here. If resuming before this boundary,
+            # a newly earned snapshot replaces the abandoned trajectory.
+            timing=save_checkpoint(
+                milestone_dir/f"step-{total_steps}.pkl",state,
+                {'step':total_steps,'run_name':run_name,'lr_scale':lr_scale,
+                 **obs_meta,**teacher_meta(total_steps)},
+                {'mean':obs_mean,'var':obs_var,'count':obs_count},
+                curriculum_state=governor.state_dict(),health_state=health.state_dict(),
+                field_state=field.state_dict(),require_finite_state=True)
+            if not timing.get('saved',0.):
+                raise RuntimeError("Refusing nonfinite frozen cold milestone")
+            print(f"STUDIO COLD snapshot {run_name} {total_steps}",flush=True)
+
         if save_every_steps > 0 and total_steps - last_save >= save_every_steps:
             last_save = total_steps
             obs_norm = {'mean': obs_mean, 'var': obs_var, 'count': obs_count}
@@ -1068,21 +1083,6 @@ def train(args: TrainingConfig) -> int:
             perf.add('checkpoint_snapshot_device_get', snap_timing['device_get_s'])
             perf.add('checkpoint_snapshot_pickle_write', snap_timing['pickle_write_s'])
             perf.add('checkpoint_snapshot_total', snap_timing['total_s'])
-
-        if total_steps in milestones:
-            # Snapshot the retained policy, after any explicit rollback.
-            # No evaluator runs here. If resuming before this boundary,
-            # a newly earned snapshot replaces the abandoned trajectory.
-            timing=save_checkpoint(
-                milestone_dir/f"step-{total_steps}.pkl",state,
-                {'step':total_steps,'run_name':run_name,'lr_scale':lr_scale,
-                 **obs_meta,**teacher_meta(total_steps)},
-                {'mean':obs_mean,'var':obs_var,'count':obs_count},
-                curriculum_state=governor.state_dict(),health_state=health.state_dict(),
-                field_state=field.state_dict(),require_finite_state=True)
-            if not timing.get('saved',0.):
-                raise RuntimeError("Refusing nonfinite frozen cold milestone")
-            print(f"STUDIO COLD snapshot {run_name} {total_steps}",flush=True)
 
         # Freeze provenance for the rollout we are ABOUT to collect. The
         # next loop iteration's row must be attributed to these exact values,

@@ -43,8 +43,8 @@ No ancestor policy read. parent_root is legacy manifest compatibility
 only (old controller requires directory and both placeholders).
 Resume only same-source own checkpoints; milestones outside normal
 checkpoint discovery. Resume before milestone overwrites abandoned
-snapshot at the new crossing. Resume past missing milestone fails.
-All 24 endpoint pairs of exam panels sealed with hashes; comparison.csv
+snapshot at the new crossing. Resume past missing milestone fails. Milestone is saved before the normal latest/rotating checkpoint at that boundary, and its SHA256 is sealed in the final training receipt.
+All 24 endpoint pairs of exam panels will be sealed with hashes; comparison.csv
 has step column, no parent score. Keep checkpoint binaries local.
 
 Results: results-live-skill-cold.zip. No automatic promotion. At ~40k

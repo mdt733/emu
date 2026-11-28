@@ -55,5 +55,25 @@ class ProgressTests(unittest.TestCase):
                 self.assertEqual(z.read("runs/U-s9501/live_skills/segment-a.jsonl"),b'{"broken":')
 
 
+class ColdProgressTests(unittest.TestCase):
+    def test_no_parent_exam_and_four_ages(self):
+        from emu.cold_school_contract import FINAL_STEP, MILESTONES
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); (root/"acceptance").mkdir()
+            (root/"acceptance/combined.json").touch()
+            name="U-s9601"
+            focus=dict(root=d,manifest=dict(students=[name],parent_step=0,
+                       target_step=FINAL_STEP,result="results.zip"))
+            rows=[dict(name=name,last={"step":131072},lesson=None,endpoint=False,final_checkpoint=False)]
+            s=progress(focus,rows,"STUDENT U-s9601:\n",True)
+            self.assertEqual(s["phase"],"Student training")
+            self.assertEqual(s["training_done"],131072)
+            rows[0]["final_checkpoint"]=True
+            first=root/"evidence"/f"{name}-at-{MILESTONES[0]}"
+            first.mkdir(parents=True);(first/"pulse.json").touch()
+            s=progress(focus,rows,"STUDENT U-s9601:\n",True)
+            self.assertEqual((s["phase"],s["done"],s["total"]),("Student examinations",1,8))
+
+
 if __name__=="__main__":
     unittest.main()
