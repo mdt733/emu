@@ -1,15 +1,16 @@
 # EMU handover — Live Skill School
 
-**Updated 28 November 2026.** Read this first when resuming the project in a
+**Updated 29 November 2026.** Read this first when resuming the project in a
 new conversation. This file is the current research entry point, not an
 instruction to launch training. Check the live branch head before editing;
 the source IDs below identify implementation/evidence milestones.
 
-## Read first — current status (28 November)
+## Read first — current status (29 November)
 
 **Goal: a good school, not a selected good student.** Main and champion
-frozen. Keep one focused branch. The next registered study is Simplicity
-School V1 (U/H/B), not Retention. Same authenticated A/120M parents,
+frozen. Keep one focused branch. The registered study Simplicity
+School V1 (U/H/B) has completed. Do not rerun merely to update Studio.
+No next treatment registered yet. Same authenticated A/120M parents,
 4096 worlds, 240 updates/student, 151519232 final age, 188743680 new steps,
 exam seed 9866. Dense uniform recovery .50/.25 for all; fixed uphill
 .25/.25 and 20/28/29/30/31/32mm. U has uniform uphill practice,
@@ -18,6 +19,80 @@ No adaptive recovery. H-U isolates uphill teaching, B-H isolates relief
 with feedback effects; B repeats previous Broad practice treatment.
 No new physics, global rewards, PPO parameters or exam changes.
 Results: results-live-skill-simplicity.zip. No automatic promotion.
+
+### Latest completed evidence: Simplicity School (29 November)
+
+Archive results-live-skill-simplicity.zip (4670880 bytes, 112 entries,
+CRC clean), source af29fc8ffc67982bdbb96c78c6506526f8ae9ff0.
+114 available file-map hash checks, plus 8 pulse receipt checks and
+2 parent-config registration checks passed (overlapping checks, not
+124 unique files). 38 ancestral file references not bundled.
+All six students completed 151519232, 240 updates/student, 188743680
+new world steps. GPU acceptance receipt present. Zero recorded rollback
+or NaN gradient skips; one segment/epoch 0 per student, no torn tails.
+Paired configs differ only run_dir, skill_adaptive_uphill,
+skill_novice_fall_relief. Final PPO rate 41986–43210 world steps/s,
+training process elapsed 765–830s/student; all healthy compared with
+Retention's two slow students. No evidence about actual UI/ETA accuracy
+or companion availability in this ZIP; ask operator rather than assume.
+
+Matched independent pulse mission counts parent/U/H/B (2048 each):
+9501 1607/1618/1641/1587; 9502 1548/1635/1645/1659.
+Pooled per family parent/U/H/B:
+command 733/744/747/740 of768; control 511/512/512/511 of512;
+resilience 438/464/491/451 of512; slope 553/556/540/575 of768;
+step 409/468/487/458 of1024; transition 511/509/509/511 of512.
+Overall 3155/3253/3286/3246 of4096. H beats U overall in both seeds,
+resilience 244 vs 218 and 247 vs 246, but modest overall effect.
+B vs H mixed overall, slopes better pooled, resilience and steps worse.
+Independent signed stair traversals parent/U/H/B of200 per direction:
+9501 up 27/18/36/24, down 73/59/75/57;
+9502 up 34/20/38/43, down 87/71/105/94.
+H vs U pooled uphill 74 vs 38, downhill 180 vs 130, both seeds
+improve both directions. H exceeds parent pooled, but U regresses
+on signed stairs despite improved pulse missions. Only two training
+replicates; H is a promising candidate recipe, not a promotion.
+At +32mm parent/U/H/B=0/0/1/4 of20, +36mm=0/1/1/0 of20.
+All seven child successes at >=32mm were 9501, survived, in-lane
+and upright traversal, NONE completed destination; none >=40mm.
+Do not equate five-frame traversal with full destination mission.
+
+Live reference uphill total 22004 across all arms. Late windows
+start >=145227776, traversal count/attempts by height 20/28/29/30/31/32:
+U 234/262,177/232,155/231,132/240,95/244,39/241;
+H 237/267,168/228,187/247,141/239,129/265,59/243;
+B 213/249,163/238,122/217,107/236,71/237,41/245.
+32mm controlled approach U/H/B 75.9/70.0/51.0%, first contact
+32.4/49.4/35.1%, traversal 16.2/24.3/16.7%, survival 95.9/96.7/98.0%.
+Per-seed 32mm traversal U/H/B: 9501 35/121,47/121,40/107;
+9502 4/120,12/122,1/138. Adaptive H improves both vs U on late 32mm.
+Seed sensitivity remains pronounced.
+Recovery reference attempts U/H/B=2023/2017/2032, passes
+1533/1539/1542; practice 995/984/992, passes 766/777/752.
+Reference recovery nearly tied despite independent resilience disparity.
+
+H assisted births 5252, payments 3907, reward sum 12966;
+B assisted births 5407, payments 3909, reward sum 12921.
+H teacher started 124256256/125304832, fades 15/6; B started
+124256256 both, fades 14/3, B9502 two stalled pauses.
+U zero assisted births/payments. Practice falls U/H/B=429/460/474.
+B 285 relieved falls (92/193), original equivalent cost 55819.50,
+actual 27654.99, relief 28164.51. U/H zero relief; all recorded
+practice falls zero divergence. Freedom did not reliably improve
+engagement, and may harm broader competence; do not claim that
+failure tolerance is universally bad. Only explicit penalty tested,
+not foregone continuation value.
+
+Next recommended direction: keep H as candidate, park novice relief
+and adaptive recovery, no new layers yet. Test repeatability and
+transfer on additional independent training seeds and/or a matched
+cold-start qualification, with same physical contract and a simple
+uniform comparison. Mature parent forks are mechanism tests, not
+evidence of a good school from scratch. Diagnose remaining gap
+between live 10cm traversal and independent destination (60cm)
+before escalating heights/bonuses. Avoid tuning to one fixed exam
+seed or selecting best student. No automatic promotion. No new
+code or manifest changes in this review.
 
 Operator wants one magic button, not extra terminals. Legacy controller
 on 8770 cannot hot-reload its API/HTML. The new runner starts a
@@ -43,7 +118,7 @@ end-to-end locally. The operator should click the original magic button,
 then use the automatic 8772 monitor if the controller is legacy. The
 existing 8770 controller and completed Retention archive remain intact.
 
-### Latest completed evidence: Retention School
+### Earlier completed evidence: Retention School
 
 Archive results-live-skill-retention.zip (4696051 bytes, 116 entries,
 CRC clean), source b8656ad3219a66da3f51cc15728890a24869bd0f.
