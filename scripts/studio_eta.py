@@ -145,7 +145,7 @@ def forecast(focus,students,status,log,state,now=None):
         try: launch_start=time.mktime(time.strptime(header.group(1),"%Y-%m-%d %H:%M:%S"))
         except ValueError: pass
     parent,target=m["parent_step"],m["target_step"]
-    seeds=sorted({s.rsplit("-s",1)[-1] for s in m["students"]})
+    seeds=sorted({s.rsplit("-s",1)[-1] for s in m["students"]}) if parent else []
     by_name={s["name"]:s for s in students}
     all_rates=[]
     for s in students:
@@ -249,8 +249,14 @@ def forecast(focus,students,status,log,state,now=None):
             elif is_current:
                 # Last PPO step may precede checkpoint serialization/export.
                 add("seal",name,is_current=True)
-        exams(name,stat_time(folder/"checkpoints"/"final.pkl"),
-              phase=="Student examinations" and name==current)
+        from emu.cold_school_contract import milestone_exam_names
+        exam_previous=stat_time(folder/"checkpoints"/"final.pkl")
+        first_exam=phase=="Student examinations" and name==current
+        for exam_name in milestone_exam_names(name,parent,target):
+            exam_seal=root/"evidence"/exam_name/"endpoint.json"
+            exams(exam_name,exam_previous,first_exam and not exam_seal.is_file())
+            if not exam_seal.is_file(): first_exam=False
+            exam_previous=stat_time(exam_seal) or exam_previous
         timeline.append(dict(name=name,done=False,seconds=sum(c["seconds"] for c in components)))
         previous=stat_time(seal) or previous
     add("package","study",started=previous,is_current=phase=="Packaging results")
@@ -260,7 +266,9 @@ def forecast(focus,students,status,log,state,now=None):
     current_parts=[c for c in components if c["current"]]
     if phase in ("Parent examinations","Student examinations") and current_parts:
         name=current_parts[0]["name"]
-        current_parts=[c for c in components if c["name"]==name and c["kind"] in ("pulse","matrix","seal")]
+        prefix=name.split("-at-",1)[0]
+        current_parts=[c for c in components if (c["name"]==prefix or c["name"].startswith(prefix+"-at-"))
+                       and c["kind"] in ("pulse","matrix","seal")]
     stale=bool(status.get("log_age_seconds") is not None and
                status["log_age_seconds"]>max(180,estimates["startup"][2]) and phase=="Student training")
     note=("Estimate overdue; stage completion not confirmed" if overrun else

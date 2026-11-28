@@ -41,17 +41,27 @@ class StudyPlan:
     exam_seed: int
     uphill_share: float
     result: str
+    cold: bool = False
+    seeds: tuple = tuple(PARENTS)
+    milestones: tuple = ()
+
+    @property
+    def parent_step(self):
+        return 0 if self.cold else PARENT_STEP
 
     @property
     def target(self):
-        return PARENT_STEP+self.updates*WORLDS*ROLLOUT
+        return self.parent_step+self.updates*WORLDS*ROLLOUT
 
     def spec(self,parent_root):
-        base=registration(parent_root)
+        base=(dict(model_sha256=MODEL,worlds=WORLDS,rollout=ROLLOUT,
+                   parent_step=0,initialization="random",training_seeds=list(self.seeds),
+                   milestones=list(self.milestones),parents={})
+              if self.cold else registration(parent_root))
         base.update(schema=SCHEMA,study_kind=self.name,uphill_profile=self.profile,
                     arms={k:list(v) for k,v in self.arms},common=list(self.common),
                     updates=self.updates,target=self.target,exam_seed=self.exam_seed,
-                    total_additional_steps=len(PARENTS)*len(self.arms)*self.updates*WORLDS*ROLLOUT,
+                    total_additional_steps=len(self.seeds)*len(self.arms)*self.updates*WORLDS*ROLLOUT,
                     uphill_share=self.uphill_share,result=self.result)
         return base
 
@@ -113,6 +123,15 @@ def simplicity_plan():
         "results-live-skill-simplicity.zip")
 
 
+def cold_plan():
+    from emu.cold_school_contract import MILESTONES, FINAL_STEP
+    base=simplicity_plan()
+    arms=dict(base.arms)
+    return StudyPlan("cold","engagement",(("U",arms["U"]),("H",arms["H"])),
+                     base.common,FINAL_STEP//(WORLDS*ROLLOUT),9867,.25,
+                     "results-live-skill-cold.zip",True,(9601,9602,9603),MILESTONES)
+
+
 def publish_copy(src,dst,digest):
     dst.parent.mkdir(parents=True,exist_ok=True)
     if dst.exists():
@@ -155,7 +174,7 @@ def train_args(root,arm,seed,parent,plan=DEFAULT):
           "--run-dir",str(run)]
     if find_resume(run) is not None:
         args+=["--resume","auto"]
-    else:
+    elif not plan.cold:
         args+=["--resume",str(parent/"checkpoints"/"parent.pkl"),
                "--research-parent-source",PARENT_SOURCE,
                "--research-parent-sha256",PARENTS[seed]["checkpoint"]]
@@ -173,7 +192,7 @@ def smoke(root,commit,plan=DEFAULT):
           "--benchmark-updates","12"]
     if plan.profile!="ladder": args+=["--uphill-profile",plan.profile]
     if plan.name in ("freedom","retention","simplicity"): args+=["--novice-fall-relief"]
-    if plan.name in ("retention","simplicity"):
+    if plan.name in ("retention","simplicity","cold"):
         args+=["--recovery-reference-share",".50","--recovery-practice-share",".25"]
     expected=dict(source_commit=commit,args=args)
     if receipt.exists():
@@ -294,7 +313,7 @@ def live_coverage(run,commit,plan=DEFAULT):
                     break
                 raise
             if (row["source_commit"]!=commit or row["worlds"]!=WORLDS
-                    or not PARENT_STEP<=row["start_step"]<row["end_step"]<=plan.target
+                    or not plan.parent_step<=row["start_step"]<row["end_step"]<=plan.target
                     or (plan.profile!="ladder" and row.get("uphill_heights_m")!=list(uphill_heights(plan.profile)))
                     or (plan.profile=="engagement" and (row.get("uphill_profile")!="engagement"
                          or not isinstance(row.get("uphill_motion_reward_sums"),dict)))
@@ -370,6 +389,12 @@ def verify_final(root,arm,seed,commit,plan=DEFAULT):
         elif key in meta:
             raise RuntimeError("Unexpected active teacher")
     rm=read(run/"run_meta.json")
+    if plan.cold:
+        ancestor=rm.get("ancestor_checkpoint_path")
+        if ancestor and Path(ancestor).resolve().parent!=(run/"checkpoints").resolve():
+            raise RuntimeError("Cold student resumed from outside its own lineage")
+        if rm.get("ancestor_checkpoint_source") not in (None,commit):
+            raise RuntimeError("Cold student has foreign ancestor source")
     if rm["effective_ppo_minibatches"]!=16:
         raise RuntimeError("Wrong effective minibatch count")
     out=root/"evidence"/run.name
@@ -396,7 +421,7 @@ def verify_final(root,arm,seed,commit,plan=DEFAULT):
             publish_copy(run/name,out/name,sha(run/name))
             files[name]=sha(out/name)
     receipt=dict(arm=arm,seed=seed,step=plan.target,source_commit=commit,
-                 parent_sha256=PARENTS[seed]["checkpoint"],checkpoint_sha256=sha(ck),
+                 parent_sha256=None if plan.cold else PARENTS[seed]["checkpoint"],checkpoint_sha256=sha(ck),
                  actor_source=actor["source"],artifact_sha256=actor["artifact_sha256"],
                  teacher=teacher,live_coverage=coverage,files=files)
     seal=out/"training.json"
@@ -408,10 +433,64 @@ def verify_final(root,arm,seed,commit,plan=DEFAULT):
     return out,cfg,receipt
 
 
+def milestone_endpoint(root,arm,seed,step,commit,cfg,plan):
+    from emu.checkpoint_io import load_checkpoint
+    from emu.training_config import training_sensor_contract
+    from emu.policy_export import build_bundle,write_bundle,load_exported_actor_for_exam
+    run=student(root,arm,seed)
+    ck=run/"school_milestones"/f"step-{step}.pkl"
+    payload=load_checkpoint(ck,expected_sensor_contract=training_sensor_contract(cfg))
+    meta=payload["meta"]
+    if (meta["step"]!=step or meta["run_name"]!=run.name
+            or meta["source_provenance"]["git_commit"]!=commit
+            or meta["robot_model_sha256"]!=MODEL):
+        raise RuntimeError("Cold milestone checkpoint differs from registration")
+    out=root/"evidence"/f"{run.name}-at-{step}"
+    out.mkdir(parents=True,exist_ok=True)
+    policy=out/"actor.emupolicy"
+    bundle=build_bundle(ck)
+    if not policy.exists():
+        tmp=policy.with_suffix(".partial")
+        write_bundle(bundle,tmp)
+        os.replace(tmp,policy)
+    if read(policy)!=json.loads(json.dumps(bundle)):
+        raise RuntimeError("Frozen milestone policy differs from checkpoint")
+    _,_,actor=load_exported_actor_for_exam(policy)
+    receipt=dict(step=step,student=run.name,source_commit=commit,
+                 checkpoint_sha256=sha(ck),artifact_sha256=actor["artifact_sha256"])
+    seal=out/"milestone.json"
+    if seal.exists():
+        if read(seal)!=receipt: raise RuntimeError("Cold milestone receipt changed")
+    else: write_new(seal,receipt)
+    return endpoint(out,policy,cfg,dict(git_commit=commit,step=step,seed=seed,
+                  robot_model_sha256=MODEL,run_name=run.name),plan)
+
+
+def compare_cold(root,plan):
+    rows=[]
+    for seed in plan.seeds:
+        for step in (*plan.milestones,plan.target):
+            paths={a:root/"evidence"/(f"{a}-s{seed}" if step==plan.target
+                      else f"{a}-s{seed}-at-{step}") for a,_ in plan.arms}
+            data={a:_exam_cells(read(folder/"endpoint.json"),plan.exam_seed)
+                  for a,folder in paths.items()}
+            base,runtime=data["U"]
+            if any(rt!=runtime or set(c)!=set(base) for c,rt in data.values()):
+                raise RuntimeError("Unmatched cold exam contract")
+            for key,(u,n) in sorted(base.items()):
+                h,hn=data["H"][0][key]
+                if hn!=n: raise RuntimeError("Unmatched cold exam denominator")
+                rows.append(dict(training_seed=seed,step=step,exam_seed=plan.exam_seed,
+                                 exam=key[0],task=key[1],gate=key[2],attempts_each=n,
+                                 U_pass=u,H_pass=h,H_minus_U_pp=round(100*(h-u)/n,6)))
+    return rows
+
+
 def compare(root,plan=DEFAULT):
+    if plan.cold: return compare_cold(root,plan)
     arms=dict(plan.arms)
     rows=[]
-    for seed in PARENTS:
+    for seed in plan.seeds:
         paths={"parent":root/"evidence"/f"parent-s{seed}",
                **{a:root/"evidence"/f"{a}-s{seed}" for a in arms}}
         data={a:_exam_cells(read(p/"endpoint.json"),plan.exam_seed) for a,p in paths.items()}
@@ -443,7 +522,7 @@ def cliff_windows(root,plan):
     frame_gates=("forward_gt_005","reverse_lt_minus005","slow_abs_le_005",
                  "heading_aligned","command_016")
     rows=[]
-    for seed in PARENTS:
+    for seed in plan.seeds:
         for arm,_ in plan.arms:
             name=f"{arm}-s{seed}"
             folder=root/"evidence"/name
@@ -517,7 +596,7 @@ def recovery_windows(root,plan):
     from emu.live_skill_ledger import summarize_segment
     from emu.live_skill_reference import REFERENCE_KICKS_MPS
     rows=[]
-    for seed in PARENTS:
+    for seed in plan.seeds:
         for arm,_ in plan.arms:
             name=f"{arm}-s{seed}"
             for path in sorted((root/"evidence"/name/"live_skills").glob("segment-*.jsonl")):
@@ -562,7 +641,7 @@ def report(root,plan=DEFAULT):
     writer=csv.DictWriter(buf,fieldnames=list(rows[0]))
     writer.writeheader(); writer.writerows(rows)
     cliff=cliff_windows(root,plan) if plan.profile in ("cliff","engagement") else None
-    recovery=recovery_windows(root,plan) if plan.name in ("retention","simplicity") else None
+    recovery=recovery_windows(root,plan) if plan.name in ("retention","simplicity","cold") else None
     out=root/plan.result
     tmp=out.with_suffix(".zip.partial")
     if out.exists():
@@ -581,21 +660,29 @@ def report(root,plan=DEFAULT):
         if cliff is not None: z.writestr("cliff_windows.csv",cliff)
         if recovery is not None: z.writestr("recovery_windows.csv",recovery)
         z.writestr("README.md","Matched "+plan.name+" pilot. Raw live windows and teacher decisions "
-          "are training evidence, not independent trials. Endpoint exams use the same registered "
-          "seed on each parent and child. Do not pool restart/rollback epochs blindly. "
-          "Two independent parent learners, no automatic promotion. No actor/checkpoint binaries.\n")
+          "are training evidence, not independent trials. Exams use the same registered "
+          "seed across matched students and ages. Do not pool restart/rollback epochs blindly. "
+          +("Three random-initialization pairs; frozen intermediate policies examined after training. "
+            if plan.cold else "Two independent parent learners. ")
+          +"No automatic promotion. No actor/checkpoint binaries.\n")
         for p in sorted((root/"acceptance").glob("*.json")):
             z.write(p,str(p.relative_to(root)))
-        for seed in PARENTS:
-            parent=root/"parents"/f"s{seed}"
-            for name in ("stage.json","training_config.json"):
-                z.write(parent/name,str((parent/name).relative_to(root)))
-            for name in (f"parent-s{seed}",*(f"{a}-s{seed}" for a,_ in plan.arms)):
+        for seed in plan.seeds:
+            if not plan.cold:
+                parent=root/"parents"/f"s{seed}"
+                for name in ("stage.json","training_config.json"):
+                    z.write(parent/name,str((parent/name).relative_to(root)))
+            names=[f"{a}-s{seed}" for a,_ in plan.arms]
+            if not plan.cold: names.insert(0,f"parent-s{seed}")
+            else: names.extend(f"{a}-s{seed}-at-{step}" for a,_ in plan.arms
+                               for step in plan.milestones)
+            for name in names:
                 folder=root/"evidence"/name
-                for kind in ("endpoint","training"):
+                kinds=("endpoint",) if name.startswith("parent-") or "-at-" in name else ("endpoint","training")
+                if "-at-" in name:
+                    z.write(folder/"milestone.json",str((folder/"milestone.json").relative_to(root)))
+                for kind in kinds:
                     seal=folder/(kind+".json")
-                    if kind=="training" and name.startswith("parent-"):
-                        continue
                     r=read(seal)
                     require_files(folder,r["files"])
                     z.write(seal,str(seal.relative_to(root)))
@@ -608,17 +695,19 @@ def report(root,plan=DEFAULT):
 
 def go(root,parent_root,plan=DEFAULT):
     os.environ["EMU_PHYSICAL_PROFILE"]="h40-spring-only"
+    os.environ.pop("EMU_COLD_SCHOOL_MILESTONES",None)
     commit=source()
     verify_model()
     root=root_checked(root)
     parent_root=Path(parent_root).expanduser().resolve()
-    if root==parent_root or parent_root in root.parents or root in parent_root.parents:
+    if not plan.cold and (root==parent_root or parent_root in root.parents or root in parent_root.parents):
         raise ValueError("Pilot must use a separate study root")
     root.mkdir(parents=True,exist_ok=True)
     with locked(root):
         spec=plan.spec(parent_root)
         spec.update(status="registered_unattended",source_commit=commit,
-                    exam_policy="parent and final only, matched single seed")
+                    exam_policy=("frozen 40/80/120/160M after training, matched single seed"
+                                 if plan.cold else "parent and final only, matched single seed"))
         spec=json.loads(json.dumps(spec))
         lock=root/"study.json"
         if lock.exists():
@@ -627,26 +716,32 @@ def go(root,parent_root,plan=DEFAULT):
         else:
             write_new(lock,spec)
         with timed_stage("setup","study"):
-            parents={s:stage_parent(root,parent_root,s) for s in PARENTS}
-            # Verify each actual fork using production CLI before expensive GPU work.
+            parents={s:None if plan.cold else stage_parent(root,parent_root,s) for s in plan.seeds}
+            # Verify each actual launch using production CLI before expensive GPU work.
             for seed,p in parents.items():
                 for arm,_ in plan.arms:
                     call("-m","emu.cli","train","--check-resume-only",*train_args(root,arm,seed,p,plan))
         smoke(root,commit,plan)
         from emu.training_config import TrainingConfig
-        for seed,p in parents.items():
-            cfg=TrainingConfig.load_research_ancestor(p/"training_config.json")
-            endpoint(root/"evidence"/f"parent-s{seed}",p/"actor.emupolicy",cfg,
-                     dict(git_commit=PARENT_SOURCE,step=PARENT_STEP,seed=seed,
-                          robot_model_sha256=MODEL,run_name=f"A-s{seed}"),plan)
+        if not plan.cold:
+            for seed,p in parents.items():
+                cfg=TrainingConfig.load_research_ancestor(p/"training_config.json")
+                endpoint(root/"evidence"/f"parent-s{seed}",p/"actor.emupolicy",cfg,
+                         dict(git_commit=PARENT_SOURCE,step=PARENT_STEP,seed=seed,
+                              robot_model_sha256=MODEL,run_name=f"A-s{seed}"),plan)
+        else:
+            os.environ["EMU_COLD_SCHOOL_MILESTONES"]=",".join(map(str,plan.milestones))
         # Rotate treatment order across parents to reduce systematic time bias.
         order=tuple(a for a,_ in plan.arms)
-        for seed,order in ((9501,order),(9502,order[::-1])):
-            for arm in order:
-                print(f"STUDENT {arm}-s{seed}: {PARENT_STEP:,} -> {plan.target:,}",flush=True)
+        for i,seed in enumerate(plan.seeds):
+            for arm in (order if i%2==0 else order[::-1]):
+                print(f"STUDENT {arm}-s{seed}: {plan.parent_step:,} -> {plan.target:,}",flush=True)
                 with timed_stage("train",f"{arm}-s{seed}"):
                     call("-m","emu.cli","train",*train_args(root,arm,seed,parents[seed],plan))
                     out,cfg,r=verify_final(root,arm,seed,commit,plan)
+                if plan.cold:
+                    for step in plan.milestones:
+                        milestone_endpoint(root,arm,seed,step,commit,cfg,plan)
                 endpoint(out,out/"actor.emupolicy",cfg,dict(git_commit=commit,
                          step=plan.target,seed=seed,robot_model_sha256=MODEL,run_name=f"{arm}-s{seed}"),plan)
         with timed_stage("package","study"):
@@ -659,13 +754,13 @@ def main(argv=None):
     p.add_argument("--root",required=True,type=Path)
     p.add_argument("--parent-root",type=Path,
         default=Path.home()/"emu-data/studies/ks150-abc-unattended-v2")
-    p.add_argument("--classroom",choices=("original","cliff","engagement","freedom","retention","simplicity"),default="original")
+    p.add_argument("--classroom",choices=("original","cliff","engagement","freedom","retention","simplicity","cold"),default="original")
     a=p.parse_args(argv)
     from scripts.studio_bridge import legacy_eta_monitor
     plan={"original":DEFAULT,"cliff":cliff_plan(),"engagement":engagement_plan(),
           "freedom":freedom_plan(),"retention":retention_plan(),
-          "simplicity":simplicity_plan()}[a.classroom]
-    with legacy_eta_monitor():
+          "simplicity":simplicity_plan(),"cold":cold_plan()}[a.classroom]
+    with legacy_eta_monitor(a.root):
         go(a.root,a.parent_root,plan)
 
 

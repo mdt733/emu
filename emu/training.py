@@ -340,6 +340,18 @@ def train(args: TrainingConfig) -> int:
         expected_sensor_contract=sensor_contract)
     if already_complete:
         return 0
+    from .cold_school_contract import requested_milestones
+    milestones=requested_milestones(os.environ.get("EMU_COLD_SCHOOL_MILESTONES",""),
+                                   args.envs,args.steps,args.live_skill_observer)
+    if milestones:
+        if args.resume and Path(args.resume).resolve().parent!=(run_dir/"checkpoints").resolve():
+            raise RuntimeError("Cold school may resume only its own checkpoint")
+        milestone_dir=run_dir/"school_milestones"
+        milestone_dir.mkdir(exist_ok=True)
+        for milestone in milestones:
+            if milestone<=resumed_step and not (milestone_dir/f"step-{milestone}.pkl").is_file():
+                raise RuntimeError("Missing frozen cold milestone before resume")
+        print(f"STUDIO COLD milestones {milestones}",flush=True)
 
     parent_meta = ((resumed_payload or {}).get('meta') or {})
     # Approval is opt-in at cold registration; only a trusted explicit hash
@@ -1056,6 +1068,21 @@ def train(args: TrainingConfig) -> int:
             perf.add('checkpoint_snapshot_device_get', snap_timing['device_get_s'])
             perf.add('checkpoint_snapshot_pickle_write', snap_timing['pickle_write_s'])
             perf.add('checkpoint_snapshot_total', snap_timing['total_s'])
+
+        if total_steps in milestones:
+            # Snapshot the retained policy, after any explicit rollback.
+            # No evaluator runs here. If resuming before this boundary,
+            # a newly earned snapshot replaces the abandoned trajectory.
+            timing=save_checkpoint(
+                milestone_dir/f"step-{total_steps}.pkl",state,
+                {'step':total_steps,'run_name':run_name,'lr_scale':lr_scale,
+                 **obs_meta,**teacher_meta(total_steps)},
+                {'mean':obs_mean,'var':obs_var,'count':obs_count},
+                curriculum_state=governor.state_dict(),health_state=health.state_dict(),
+                field_state=field.state_dict(),require_finite_state=True)
+            if not timing.get('saved',0.):
+                raise RuntimeError("Refusing nonfinite frozen cold milestone")
+            print(f"STUDIO COLD snapshot {run_name} {total_steps}",flush=True)
 
         # Freeze provenance for the rollout we are ABOUT to collect. The
         # next loop iteration's row must be attributed to these exact values,

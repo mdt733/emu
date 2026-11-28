@@ -1,29 +1,29 @@
 {
   "schema": "emu.launch.v1",
-  "id": "ks150-live-skill-simplicity-v1",
-  "title": "Simplicity School · does the tutor help?",
-  "description": "Matched dense uniform recovery; U uniform uphill, H adaptive uphill, B adaptive plus novice fall relief. Same experience budget. Updated ETA monitor starts automatically with legacy Studio.",
+  "id": "ks150-live-skill-cold-v1",
+  "title": "Cold School · educate from zero",
+  "description": "Three fresh matched seed pairs; 20M foundation, gradual specialist and Academy births, dense uniform recovery, U uniform vs H adaptive uphill. Frozen 40/80/120/160M independent exams after training. ETA companion and console fallback.",
   "module": "scripts.live_skill_pilot",
   "args": [
     "--classroom",
-    "simplicity",
+    "cold",
     "--root",
     "{study_root}",
     "--parent-root",
     "{parent_root}"
   ],
   "parent_study": "ks150-abc-unattended-v2",
-  "result": "results-live-skill-simplicity.zip",
+  "result": "results-live-skill-cold.zip",
   "worlds": 4096,
   "students": [
-    "U-s9501",
-    "H-s9501",
-    "B-s9501",
-    "B-s9502",
-    "H-s9502",
-    "U-s9502"
+    "U-s9601",
+    "H-s9601",
+    "H-s9602",
+    "U-s9602",
+    "U-s9603",
+    "H-s9603"
   ],
-  "parent_step": 120061952,
-  "target_step": 151519232,
+  "parent_step": 0,
+  "target_step": 160038912,
   "profile": "h40-spring-only"
 }

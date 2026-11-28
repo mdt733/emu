@@ -69,13 +69,13 @@ def progress(focus,students,log,active,log_age=None):
             detail=("Older runner reports only the first and final acceptance updates."
                     if lower else "Real PPO acceptance updates; research students have not started.")
         else:
-            phase,detail="Preflight setup","Authenticating parents and checking fork configurations"
+            phase,detail="Preflight setup",("Authenticating parents and checking fork configurations" if parent else "Checking random-initialization launch configurations")
             count=len(m["students"])
             done=min(count,log.count("RESUME VERIFICATION PASS:"))
             unit="fork checks"
             lower=bool("[earlier output omitted]" in log)
     else:
-        seeds=sorted({s.rsplit("-s",1)[-1] for s in m["students"]})
+        seeds=sorted({s.rsplit("-s",1)[-1] for s in m["students"]}) if parent else []
         baselines=sum((root/"evidence"/("parent-s"+s)/"endpoint.json").is_file() for s in seeds)
         if baselines<len(seeds):
             phase,detail="Parent examinations","Frozen parent pulse and staircase exams"
@@ -88,9 +88,12 @@ def progress(focus,students,log,active,log_age=None):
             current=chosen["name"] if chosen else None
             if chosen and chosen.get("final_checkpoint"):
                 phase,detail="Student examinations","Training finished; frozen endpoint exams"
-                evidence=root/"evidence"/current
-                done=sum((evidence/n).is_file() for n in ("pulse.json","matrix.json"))
-                count,unit=2,"exam panels"
+                from emu.cold_school_contract import milestone_exam_names
+                names=milestone_exam_names(current,parent,target)
+                done=sum((root/"evidence"/name/n).is_file() for name in names
+                         for n in ("pulse.json","matrix.json"))
+                count,unit=2*len(names),"exam panels"
+                if parent==0: detail="Training finished; frozen developmental and final exams"
             else:
                 phase,detail="Student training","Completed world steps from live metrics and evidence"
                 done=max(0,steps.get(current,parent)-parent)

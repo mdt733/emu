@@ -147,3 +147,16 @@ def test_simplicity_plan_is_matched_ablation():
     assert tuple(x for x in a["B"] if x!="--skill-novice-fall-relief")==a["H"]
     assert "--skill-adaptive-recovery" not in (*q.common,*a["B"])
     assert q.spec(Path("/tmp/parent"))["total_additional_steps"]==188743680
+
+
+def test_cold_plan_random_init_and_matched_budget():
+    from emu.cold_school_contract import MILESTONES, FINAL_STEP
+    q=p.cold_plan()
+    assert q.cold and q.parent_step==0 and q.target==FINAL_STEP==160038912
+    assert q.seeds==(9601,9602,9603) and q.milestones==MILESTONES
+    assert q.spec(Path("/tmp/ignored"))["parents"]=={}
+    assert q.spec(Path("/tmp/ignored"))["total_additional_steps"]==960233472
+    assert q.spec(Path("/tmp/ignored"))["initialization"]=="random"
+    assert dict(q.arms)["H"]==("--skill-adaptive-uphill",*dict(q.arms)["U"])
+    assert "--skill-novice-fall-relief" not in dict(q.arms)["H"]
+    assert "--skill-adaptive-recovery" not in dict(q.arms)["H"]

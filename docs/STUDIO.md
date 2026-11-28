@@ -197,3 +197,15 @@ future-rate estimator, archive export and GPU preflight not executed
 end-to-end locally. The operator should click the original magic button,
 then use the automatic 8772 monitor if the controller is legacy. The
 existing 8770 controller and completed Retention archive remain intact.
+
+
+## Cold School and visible ETA fallback (29 November)
+
+Cold study has no inherited parents. Existing legacy manifest parent directory
+is only a compatibility placeholder. New monitor skips parent exams, counts
+all four frozen evaluation ages. Original 8770 may mislabel the phase as
+parent exams; its live console now gets `STUDIO ETA` estimates every 30s
+when observed progress changes. Open http://localhost:8772/ after `STUDIO ETA
+READY`; no terminal. The old server cannot replace its cached UI/API.
+The companion readiness check probes local HTML and logs failure, not proof
+of access from Windows. No automatic browser launch or training restart.

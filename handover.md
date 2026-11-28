@@ -8,9 +8,7 @@ the source IDs below identify implementation/evidence milestones.
 ## Read first — current status (29 November)
 
 **Goal: a good school, not a selected good student.** Main and champion
-frozen. Keep one focused branch. The registered study Simplicity
-School V1 (U/H/B) has completed. Do not rerun merely to update Studio.
-No next treatment registered yet. Same authenticated A/120M parents,
+frozen. Keep one focused branch. Simplicity School has completed. The next registered study is Cold School V1. See the current launch contract below. Same authenticated A/120M parents,
 4096 worlds, 240 updates/student, 151519232 final age, 188743680 new steps,
 exam seed 9866. Dense uniform recovery .50/.25 for all; fixed uphill
 .25/.25 and 20/28/29/30/31/32mm. U has uniform uphill practice,
@@ -19,6 +17,50 @@ No adaptive recovery. H-U isolates uphill teaching, B-H isolates relief
 with feedback effects; B repeats previous Broad practice treatment.
 No new physics, global rewards, PPO parameters or exam changes.
 Results: results-live-skill-simplicity.zip. No automatic promotion.
+
+### NEXT: Cold School V1 — qualification of the school itself
+
+Three fresh paired random initialization seeds 9601,9602,9603,
+U (uniform uphill) vs H (adaptive uphill), both with identical dense
+uniform recovery .50/.25 and uphill .25/.25 on the established engagement
+profile (20/28/29/30/31/32mm). Park adaptive recovery and fall relief.
+No inherited actor/critic/optimizer, normalizer, teacher or curriculum.
+Same original 20M foundation, gradual specialist blend, Academy intro
+60M, start 80M, ramp to 100M. Reference eligibility remains conditional
+on mature specialist/Academy births; no forced stair lessons in foundation.
+U/H differ only adaptive uphill. Teacher diagnoses from live fixed
+reference evidence; no independent exam feedback. Existing ordinary
+recovery, terrain curriculum, health and rollback unchanged.
+
+4096 x 32, 1221 updates per student, final 160038912, total 960233472
+world steps. Three frozen intermediate policies at 40108032, 80084992,
+120061952; final 160038912. Single uninterrupted training target per
+student; intermediate checkpoint only, no GPU exam during training.
+After final freeze run matched pulse and signed staircase exams at
+each age, seed 9867. This provides learning curves and transfer/
+retention, without stage restarts or examiner-driven teaching.
+No ancestor policy read. parent_root is legacy manifest compatibility
+only (old controller requires directory and both placeholders).
+Resume only same-source own checkpoints; milestones outside normal
+checkpoint discovery. Resume before milestone overwrites abandoned
+snapshot at the new crossing. Resume past missing milestone fails.
+All 24 endpoint pairs of exam panels sealed with hashes; comparison.csv
+has step column, no parent score. Keep checkpoint binaries local.
+
+Results: results-live-skill-cold.zip. No automatic promotion. At ~40k
+world steps/s training alone ~6.7h, plus compilation and 48 exam
+panels; substantial variation possible. This is a larger overnight
+study; compare all three pairs and learning curves, no cherry picking.
+No full GPU execution yet.
+
+ETA: operator reported seeing no ETA in original dashboard. Old 8770
+server has cached HTML/API, cannot be hot-reloaded through old button.
+Runner now prints actual readiness for the separate 8772 browser
+monitor and forecasts in the original live console on real progress
+changes, even if monitor fails. No extra terminal. Monitor recognizes
+cold launch has no parent exams and includes all four exam ages.
+Cause of prior missing display not established from archive.
+Main/champion untouched.
 
 ### Latest completed evidence: Simplicity School (29 November)
 

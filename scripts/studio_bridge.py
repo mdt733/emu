@@ -1,53 +1,118 @@
-"""Start a read-only ETA companion for an old, already-running controller.
+"""Legacy Studio ETA compatibility, with console fallback.
 
-The old controller serves a cached HTML document and cannot hot-reload its
-Python API. Do not kill or replace it, edit its checkout, or acquire its
-control/GPU lock. Only a runner inside a Studio-created detached checkout
-may start this companion. Direct CLI jobs and ETA-aware controllers skip it.
+Never replace the old controller or touch its GPU/control lock. A monitor
+is optional: the original live console also receives forecasts on real
+progress changes, even if the browser cannot connect to port 8772.
 """
 from contextlib import contextmanager
+import json
 import os
 from pathlib import Path
 import subprocess
 import sys
+import threading
+import time
+from urllib.request import build_opener, ProxyHandler
 
 
-def companion_command(checkout, env):
+def studio_state(checkout):
     checkout=Path(checkout).resolve()
-    if env.get("EMU_STUDIO_UI_REV")=="eta-v1":
-        return None
     if (checkout.parent.name!="checkouts" or len(checkout.name)!=40 or
             any(c not in "0123456789abcdef" for c in checkout.name)):
         return None
     state=checkout.parent.parent
     if not (state/"selection.json").is_file() or not (state/"gpu.lock").is_file():
         return None
+    return state
+
+
+def companion_command(checkout, env):
+    if env.get("EMU_STUDIO_UI_REV")=="eta-v1": return None
+    state=studio_state(checkout)
+    if state is None: return None
+    checkout=Path(checkout).resolve()
     common=Path(subprocess.check_output(
         ["git","rev-parse","--path-format=absolute","--git-common-dir"],
         cwd=checkout,text=True).strip())
-    if common.name!=".git":
-        return None
+    if common.name!=".git": return None
     return [sys.executable,"-m","scripts.studio","--repo",str(common.parent),
             "--state",str(state),"--monitor","--port","8772"]
 
 
-@contextmanager
-def legacy_eta_monitor():
-    proc=None
+def duration(seconds):
+    seconds=max(0,round(seconds))
+    return f"{seconds//3600}h {seconds%3600//60:02d}m" if seconds>=3600 else f"{seconds//60}m {seconds%60:02d}s"
+
+
+def console_forecasts(stop,checkout,state,root,proc):
     try:
-        checkout=Path(__file__).resolve().parents[1]
+        from scripts.studio import student_data,tail,manifest
+        from scripts.studio_progress import progress
+        from scripts.studio_eta import forecast
+        m=manifest((checkout/"launch.json").read_text())
+        focus=dict(commit=checkout.name,root=str(Path(root).resolve()),manifest=m)
+        log_path=state/(m["id"]+"-"+checkout.name[:12]+".log")
+        opener=build_opener(ProxyHandler({}))
+        ready=False; notified=False; started=time.monotonic()
+        last=None; next_eta=0.
+        while not stop.is_set():
+            if proc is not None and not ready and not notified:
+                if proc.poll() is not None:
+                    print("STUDIO ETA monitor exited; console forecasts remain available",flush=True)
+                    notified=True
+                else:
+                    try:
+                        with opener.open("http://127.0.0.1:8772/",timeout=1) as response:
+                            ready=b'id="etaRemaining"' in response.read(256000)
+                    except OSError: pass
+                    if ready:
+                        print("STUDIO ETA READY: open http://localhost:8772/ in your browser (no terminal); controls/results on 8770",flush=True)
+                    elif time.monotonic()-started>20:
+                        print("STUDIO ETA monitor not confirmed; use console forecasts or try http://localhost:8772/",flush=True)
+                        notified=True
+            if time.monotonic()>=next_eta:
+                log=tail(log_path,limit=256000)
+                rows=[student_data(Path(root),n,m["parent_step"],m["target_step"]) for n in m["students"]]
+                s=progress(focus,rows,log,True)
+                signature=(s["phase"],s["student"],s["done"],s["training_done"],s["sealed"])
+                if signature!=last:
+                    e=forecast(focus,rows,s,log,state)
+                    if e is not None:
+                        pct=100*s["training_done"]/max(1,s["training_total"])
+                        finish=time.strftime("%H:%M",time.localtime(e["finish_unix"])) if e.get("finish_unix") else "complete"
+                        rate=e.get("rate")
+                        print(f"STUDIO ETA | {pct:.1f}% training | {s['phase']} {s['student'] or ''} | "
+                              f"remaining {duration(e['remaining_seconds'])} | finish {finish} | "
+                              f"range {duration(e['low_seconds'])}–{duration(e['high_seconds'])} | "
+                              +(f"{rate:,.0f} steps/s | " if rate else "")
+                              +e["note"],flush=True)
+                    last=signature
+                next_eta=time.monotonic()+30.
+            stop.wait(2.)
+    except Exception as e:
+        print("STUDIO ETA console forecast unavailable:",e,flush=True)
+
+
+@contextmanager
+def legacy_eta_monitor(root=None):
+    proc=None; worker=None; stop=threading.Event()
+    checkout=Path(__file__).resolve().parents[1]
+    state=studio_state(checkout)
+    try:
         cmd=companion_command(checkout,os.environ)
         if cmd:
-            # close_fds prevents inheriting the runner's GPU guard.
-            # Same process group: the original Stop action still works.
             proc=subprocess.Popen(cmd,cwd=checkout,close_fds=True)
-            print("STUDIO ETA companion starting: http://localhost:8772/ "
-                  "(read-only; original controls/results on 8770)",flush=True)
+            print("STUDIO ETA: starting browser monitor http://localhost:8772/; forecasts also in this console",flush=True)
     except (OSError,subprocess.SubprocessError) as e:
         print("STUDIO ETA companion unavailable:",e,flush=True)
+    if root is not None and state is not None:
+        worker=threading.Thread(target=console_forecasts,args=(stop,checkout,state,root,proc),daemon=True)
+        worker.start()
     try:
         yield
     finally:
+        stop.set()
+        if worker is not None: worker.join(timeout=3)
         if proc is not None and proc.poll() is None:
             try:
                 proc.terminate()
