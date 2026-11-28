@@ -209,3 +209,20 @@ when observed progress changes. Open http://localhost:8772/ after `STUDIO ETA
 READY`; no terminal. The old server cannot replace its cached UI/API.
 The companion readiness check probes local HTML and logs failure, not proof
 of access from Windows. No automatic browser launch or training restart.
+
+Validation: locally copied exact cold_school_contract.py and
+test_cold_school_contract.py; Git blob hashes matched
+a3b9fdf9c520a5c0bf48c8d2c030696e522ee057 and
+1a73b8cb2a1a2bb14f5277ad36f3ad25f7212e07. Both unittest tests passed.
+An extracted copy of the new progress() function passed a synthetic
+cold-start/8-panel transition test. The cold plan registration and ETA
+unit tests are committed; full integration and live GPU not executed.
+No repository clone or CUDA available in the assistant environment.
+Original Studio cannot hot-reload its old phase model; on 8770 the
+live console is the ETA fallback and the legacy phase label may be
+wrong (parent examinations). Use 8772 for the corrected graphs.
+The readiness probe verifies tokened status for the current source,
+not just an HTTP response. ETA-v1 controllers also get the new
+companion; only eta-v2-cold controllers skip it. No cause of the prior
+missing UI established. No guarantee of Windows port access.
+

@@ -8,15 +8,11 @@ the source IDs below identify implementation/evidence milestones.
 ## Read first — current status (29 November)
 
 **Goal: a good school, not a selected good student.** Main and champion
-frozen. Keep one focused branch. Simplicity School has completed. The next registered study is Cold School V1. See the current launch contract below. Same authenticated A/120M parents,
-4096 worlds, 240 updates/student, 151519232 final age, 188743680 new steps,
-exam seed 9866. Dense uniform recovery .50/.25 for all; fixed uphill
-.25/.25 and 20/28/29/30/31/32mm. U has uniform uphill practice,
-H activates uphill teacher, B also activates novice fall relief.
-No adaptive recovery. H-U isolates uphill teaching, B-H isolates relief
-with feedback effects; B repeats previous Broad practice treatment.
-No new physics, global rewards, PPO parameters or exam changes.
-Results: results-live-skill-simplicity.zip. No automatic promotion.
+frozen. Keep one focused branch. Simplicity School completed; Cold
+School V1 is the new registered launch. Use the branch HEAD and
+launch.json as the authoritative source; historical source IDs below
+are evidence, not launch instructions. Do not rerun Simplicity merely
+to update Studio. Read the next section before changing anything.
 
 ### NEXT: Cold School V1 — qualification of the school itself
 
@@ -43,7 +39,9 @@ No ancestor policy read. parent_root is legacy manifest compatibility
 only (old controller requires directory and both placeholders).
 Resume only same-source own checkpoints; milestones outside normal
 checkpoint discovery. Resume before milestone overwrites abandoned
-snapshot at the new crossing. Resume past missing milestone fails. Milestone is saved before the normal latest/rotating checkpoint at that boundary, and its SHA256 is sealed in the final training receipt.
+snapshot at the new crossing. Resume past missing milestone fails. Milestone is saved before the
+normal latest/rotating checkpoint at that boundary; its SHA256 is
+sealed in the final training receipt.
 All 24 endpoint pairs of exam panels will be sealed with hashes; comparison.csv
 has step column, no parent score. Keep checkpoint binaries local.
 
@@ -61,6 +59,22 @@ changes, even if monitor fails. No extra terminal. Monitor recognizes
 cold launch has no parent exams and includes all four exam ages.
 Cause of prior missing display not established from archive.
 Main/champion untouched.
+
+Validation: locally copied exact cold_school_contract.py and
+test_cold_school_contract.py; Git blob hashes matched
+a3b9fdf9c520a5c0bf48c8d2c030696e522ee057 and
+1a73b8cb2a1a2bb14f5277ad36f3ad25f7212e07. Both unittest tests passed.
+An extracted copy of the new progress() function passed a synthetic
+cold-start/8-panel transition test. The cold plan registration and ETA
+unit tests are committed; full integration and live GPU not executed.
+No repository clone or CUDA available in the assistant environment.
+Original Studio cannot hot-reload its old phase model; on 8770 the
+live console is the ETA fallback and the legacy phase label may be
+wrong (parent examinations). Use 8772 for the corrected graphs.
+The readiness probe verifies tokened status for the current source,
+not just an HTTP response. ETA-v1 controllers also get the new
+companion; only eta-v2-cold controllers skip it. No cause of the prior
+missing UI established. No guarantee of Windows port access.
 
 ### Latest completed evidence: Simplicity School (29 November)
 
