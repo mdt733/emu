@@ -249,7 +249,7 @@ def smoke(root,commit,plan=DEFAULT):
         if read(receipt)!=expected:
             raise RuntimeError("Acceptance receipt identity mismatch")
         return
-    print("PRECHECK: both mature lesson families, 12 updates",flush=True)
+    print(f"PRECHECK: {len(variants)} profile(s), 12 updates each",flush=True)
     with timed_stage("acceptance","study"):
         for variant in variants: call(*variant)
         write_new(receipt,expected)
@@ -713,6 +713,58 @@ def recovery_windows(root,plan):
     return stream.getvalue()
 
 
+def movement_windows(root,plan):
+    """Decode actual frame and episode cells; never merge restart epochs."""
+    from emu.live_skill_uphill import uphill_heights,practice_heights,UP_DISCOVERY_SPEEDS,UP_LIFT_TARGETS_M
+    rows=[]
+    for seed in plan.seeds:
+        for arm,_ in plan.arms:
+            profile=plan.profile_for(arm)
+            name=f"{arm}-s{seed}"
+            folder=root/"evidence"/name/"live_skills"
+            for path in sorted(folder.glob("segment-*.jsonl")):
+                lines=path.read_bytes().splitlines(keepends=True)
+                for j,line in enumerate(lines):
+                    try: raw=json.loads(line)
+                    except (UnicodeError,json.JSONDecodeError):
+                        if j==len(lines)-1 and not line.endswith(b"\n"): break
+                        raise
+                    cells=raw["cells"]
+                    for prefix in ("reference_uphill","practice_uphill"):
+                        for i in range(6):
+                            for gate in ("approach","first_contact","first_support","each_foot_five","traversed","survived","mission"):
+                                total=cells.get(f"{prefix}/{gate}/{i}",{})
+                                strata=[cells.get(f"{prefix}_movement/{gate}/{i*9+k}",{}) for k in range(9)]
+                                for count in ("attempts","passes"):
+                                    if sum(cell.get(count,0) for cell in strata)!=total.get(count,0):
+                                        raise RuntimeError("Movement stratification differs from episode totals")
+                    for key,cell in sorted(cells.items()):
+                        if not key.startswith(("movement_approach_frame/","reference_uphill_movement/","practice_uphill_movement/")): continue
+                        prefix,gate,index=key.split("/")
+                        index=int(index)
+                        frame=prefix=="movement_approach_frame"
+                        case,rem=divmod(index,9)
+                        si,li=divmod(rem,3)
+                        practice=case>=6 if frame else prefix=="practice_uphill_movement"
+                        i=case%6
+                        if not 0<=case<(12 if frame else 6): raise RuntimeError("Invalid movement cell")
+                        if (not practice and (si!=1 or li!=0)) or (profile!="lift-discovery" and li!=0):
+                            raise RuntimeError("Unexpected movement command stratum")
+                        heights=practice_heights(profile) if practice else uphill_heights(profile)
+                        rows.append(dict(student=name,segment=path.name,epoch=raw["policy_epoch"],
+                            start_step=raw["start_step"],end_step=raw["end_step"],
+                            cohort="practice" if practice else "reference",
+                            height_mm=round(heights[i]*1000),speed_mps=UP_DISCOVERY_SPEEDS[si],
+                            lift_mm=round(UP_LIFT_TARGETS_M[li]*1000),
+                            denominator="approach_frames" if frame else "completed_episodes",
+                            gate=gate,attempts=cell["attempts"],passes=cell["passes"]))
+    if not rows: raise RuntimeError("No movement diagnostic cells")
+    stream=io.StringIO()
+    writer=csv.DictWriter(stream,fieldnames=list(rows[0]))
+    writer.writeheader();writer.writerows(rows)
+    return stream.getvalue()
+
+
 def report(root,plan=DEFAULT):
     rows=compare(root,plan)
     buf=io.StringIO()
@@ -720,6 +772,7 @@ def report(root,plan=DEFAULT):
     writer.writeheader(); writer.writerows(rows)
     cliff=cliff_windows(root,plan) if plan.profile in ("cliff","engagement") else None
     recovery=recovery_windows(root,plan) if plan.name in ("retention","simplicity","cold","discovery","movement") else None
+    movement=movement_windows(root,plan) if plan.name=="movement" else None
     out=root/plan.result
     tmp=out.with_suffix(".zip.partial")
     if out.exists():
@@ -728,6 +781,7 @@ def report(root,plan=DEFAULT):
                     or z.read("comparison.csv").decode()!=buf.getvalue()
                     or (cliff is not None and z.read("cliff_windows.csv").decode()!=cliff)
                     or (recovery is not None and z.read("recovery_windows.csv").decode()!=recovery)
+                    or (movement is not None and z.read("movement_windows.csv").decode()!=movement)
                     or z.testzip() is not None):
                 raise RuntimeError("Existing results archive differs")
         return out
@@ -737,6 +791,7 @@ def report(root,plan=DEFAULT):
         z.writestr("comparison.csv",buf.getvalue())
         if cliff is not None: z.writestr("cliff_windows.csv",cliff)
         if recovery is not None: z.writestr("recovery_windows.csv",recovery)
+        if movement is not None: z.writestr("movement_windows.csv",movement)
         z.writestr("README.md","Matched "+plan.name+" pilot. Raw live windows and teacher decisions "
           "are training evidence, not independent trials. Exams use the same registered "
           "seed across matched students and ages. Do not pool restart/rollback epochs blindly. "

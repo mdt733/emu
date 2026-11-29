@@ -49,9 +49,15 @@ Not full foot trajectories, not direct obstacle detection or
 per-episode maximum. Terminal cells {reference,practice}_uphill_
 movement/{gate}/{bin} use height_index*9+speed_index*3+lift_index.
 Physical gates and survival separated. Existing cliff CSV reports
-height/speed, raw logs preserve lift strata. Preflight all three
+height/speed; movement_windows.csv decodes lift strata and separates
+frame vs completed-episode denominators, with totals validation. Preflight all three
 profiles, check physical births, 360 input contract, reward scope
-and genuine 12-update PPO. No GPU run yet.
+and genuine 12-update PPO. No GPU run yet. Local 2 isolated CPU/NumPy/JAX tests passed (1.45s),
+using extracted candidate helpers; test file matched Git blob
+6fe64b613e44bcba3e3bddeb05f92fdb731bb0b1. Full integration, new CSV
+export, actual contacts and PPO not executed locally; missing MuJoCo,
+Optax, Flax. 60mm lift command is a deliberate stretch outside the
+usual command distribution; shared policy/normalizer effects remain.
 
 Use same parent roots, main and champion frozen. Results:
 results-live-skill-movement.zip. Frozen classroom/exam mean vs

@@ -177,3 +177,14 @@ def test_discovery_plan_only_changes_practice_profile():
         assert "--skill-adaptive-recovery" not in complete
         for flag in ("--terrain-step-max-m","--academy-height-cap-m"):
             assert complete[complete.index(flag)+1]==".055"
+
+
+def test_movement_plan_matched_arms():
+    q=p.movement_plan()
+    assert q.target==151519232 and q.updates==240 and q.exam_seed==9869
+    a=dict(q.arms)
+    assert tuple(a)==("W","L","O")
+    assert a["W"][:-1]==a["L"][:-1]==a["O"][:-1]
+    assert [q.profile_for(n) for n in a]==["discovery","lift-discovery","style-discovery"]
+    assert q.common==p.discovery_plan().common
+    assert "--skill-adaptive-uphill" not in a["W"]
