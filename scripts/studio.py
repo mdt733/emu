@@ -156,7 +156,7 @@ def student_data(root,name,parent,target):
                          k.startswith(("reference_recovery/","practice_recovery/",
                                        "reference_uphill/","practice_uphill/",
                                        "reference_uphill_before_approach_frame/"))}
-    endpoint=(root/"evidence"/name/"endpoint.json").is_file()
+    endpoint=(root/"evidence"/name/"endpoint.json").is_file() or (root/"cases"/name/"receipt.json").is_file()
     final=(folder/"checkpoints"/"final.pkl").is_file()
     return dict(name=name,history=list(history),last=last,lesson=lesson,
                 recovery_teacher=latest("teacher-segment-*.jsonl"),

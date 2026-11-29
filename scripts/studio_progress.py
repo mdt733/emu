@@ -161,7 +161,7 @@ def partial_archive(focus,log_path,status):
             if m.get("module") in ("scripts.cold_transfer","scripts.physical_lab"):
                 copy(root/"diagnostic-progress.json","diagnostic-progress.json")
                 for p in sorted((root/"cases").rglob("*")):
-                    if p.is_file() and p.suffix in (".json",".csv"):
+                    if p.is_file() and p.suffix in (".json",".csv",".npz"):
                         copy(p,str(p.relative_to(root)))
             # Only receipt and raw exam/evidence files; never binary policies.
             for p in sorted((root/"evidence").rglob("*")):

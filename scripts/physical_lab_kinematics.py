@@ -109,6 +109,8 @@ def run(output):
                 else: target=target1
                 data.ctrl[:]=target
                 for _ in range(4):mj.mj_step(model,data)
+                # Refresh derived position/force fields at the saved qpos.
+                mj.mj_forward(model,data)
                 pos=data.geom_xpos[foot].copy();pos[2]-=radius
                 frames.append(np.r_[pos,data.qpos[qa],data.ctrl,data.actuator_force,data.ten_length])
             tr=np.asarray(frames);traces.append(tr)

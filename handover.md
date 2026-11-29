@@ -62,7 +62,15 @@ No sampled action or live classroom reset comparison yet.
 Results results-physical-lab.zip. 19 cases, diagnostic ETA based on
 case wall times, directly printed in console. Manifest target_step=1
 is legacy Studio placeholder not training. New companion knows cases.
-Full CPU/MJX/WSL execution pending. Main and champion frozen.
+Local checks: 2 pytest cases passed in 0.07s on extracted candidate
+planar reach and trace-reduction helpers (not a full clone). Verified
+neutral position, ~189mm forward envelope, 80mm-high 180mm-forward
+placement within 2mm grid error, >50mm error at 240mm forward;
+synthetic first-life masking, individual saturation, cap rejection and
+near-lip clearance counts. Six artifact hashes read directly from
+Movement ZIP. Full MuJoCo CPU fixture, MJX scan, integrated runner and
+WSL/browser execution pending (MuJoCo/Optax/Flax unavailable locally).
+Partial ZIP includes bounded trace NPZ if size allows. Main/champion frozen.
 
 ### Latest completed evidence: Movement Discovery V1 (30 November)
 

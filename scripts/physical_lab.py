@@ -2,7 +2,7 @@
 from __future__ import annotations
 import argparse,json,os,time,zipfile
 from pathlib import Path
-from scripts.ks150_abc_school import sha,read,write_new,source,verify_model,root_checked,locked,call
+from scripts.ks150_abc_school import sha,read,write_new,source,verify_model,root_checked,locked,call,MODEL
 from scripts.live_skill_pilot import require_files,preserve_unsealed
 from scripts.cold_transfer import status
 from scripts.physical_lab_contract import *
@@ -21,26 +21,33 @@ def checked_actor(parent,name):
 
 def run_case(root,parent,name,kind):
     case=root/"cases"/name;seal=case/"receipt.json"
+    identity=dict(case=name,kind=kind,model_sha256=MODEL)
+    if kind!="fixture":
+        student,label=name.rsplit("-",1)
+        identity.update(actor_sha256=ACTORS[student],panel=label)
     if seal.exists():
         receipt=read(seal);require_files(case,receipt["files"])
-        if receipt["kind"]!=kind: raise RuntimeError("Case identity changed")
+        if any(receipt.get(k)!=v for k,v in identity.items()): raise RuntimeError("Case identity changed")
         return receipt
     preserve_unsealed(case);case.mkdir(parents=True)
     t=time.monotonic()
     if kind=="fixture":
         call("-m","scripts.physical_lab_kinematics","--output",case)
+        if read(case/"fixture_manifest.json")["model_sha256"]!=MODEL: raise RuntimeError("Fixture model mismatch")
     else:
         student,label=name.rsplit("-",1)
         call("-m","scripts.physical_lab","--panel",label,"--actor",checked_actor(parent,student),"--output",case)
         manifest=read(case/"matrix_summary.json")["manifest"]
         expected=dict(policy_sha256=ACTORS[student],physical_lab=True,seed=SEED,worlds=128,
-            assigned_worlds=120,horizon=350,device="gpu",first_life_only=True,zero_optimizer_updates=True)
+            assigned_worlds=120,horizon=350,device="gpu",first_life_only=True,zero_optimizer_updates=True,
+            robot_model_sha256=MODEL,mode="flat" if label=="flat" else "stairs_up",
+            diagnostic_vx_mps=PANELS[label])
         if any(manifest.get(k)!=v for k,v in expected.items()): raise RuntimeError("Panel registration mismatch")
     files={p.name:sha(p) for p in sorted(case.iterdir()) if p.is_file() and p.suffix in (".csv",".json",".npz")}
     required=("reachability.csv","swing_fixture.csv","fixture_manifest.json") if kind=="fixture" else (
         "matrix_worlds.csv","matrix_summary.json","mechanical_worlds.csv","representative_traces.npz","trace_contract.json")
     if not set(required)<=files.keys(): raise RuntimeError("Incomplete physical evidence")
-    receipt=dict(kind=kind,seconds=time.monotonic()-t,files=files)
+    receipt=dict(**identity,seconds=time.monotonic()-t,files=files)
     write_new(seal,receipt);return receipt
 
 def go(root,parent):

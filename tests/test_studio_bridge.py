@@ -10,7 +10,7 @@ class BridgeTests(unittest.TestCase):
             root=Path(d)
             self.assertIsNone(companion_command(root,{}))
             self.assertIsNone(companion_command(root/"checkouts"/("a"*40),
-                                                 {"EMU_STUDIO_UI_REV":"eta-v4-discovery"}))
+                                                 {"EMU_STUDIO_UI_REV":"eta-v5-physical"}))
     def test_legacy_checkout_command(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d)
