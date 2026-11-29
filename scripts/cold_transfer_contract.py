@@ -61,7 +61,7 @@ def diagnostic_progress(focus,active,log_age=None):
         detail="Frozen exams + bounded cold initialization audit; no graduate retraining",
         student=q.get("current"),done=total if complete else done,total=total,unit="cases",
         lower_bound=False,training_done=total if complete else done,training_total=total,
-        student_steps={n:0 for n in m["students"]},sealed=done,students_total=total,
+        student_steps={n:m.get("target_step",262144) if n in q.get("finished",{}) else 0 for n in m["students"]},sealed=done,students_total=total,
         log_age_seconds=log_age,active=active)
 
 def diagnostic_eta(focus,now=None):

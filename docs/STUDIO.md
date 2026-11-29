@@ -226,3 +226,14 @@ not just an HTTP response. ETA-v1 controllers also get the new
 companion; only eta-v2-cold controllers skip it. No cause of the prior
 missing UI established. No guarantee of Windows port access.
 
+
+
+## Transfer Lab (29 November)
+
+The registered diagnostic campaign uses 21 case receipts (18 frozen exams,
+3 bounded cold initialization tests). The new Studio monitor shows case
+progress and measured case-time forecasts instead of a fictitious training
+budget. The legacy 8770 UI may retain training labels, but the runner
+prints `TRANSFER ETA` directly after each sealed case, irrespective of
+monitor availability. The ETA companion also prints periodic estimates.
+Partial export includes case JSON and CSV (no binary policies/checkpoints).

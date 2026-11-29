@@ -169,6 +169,13 @@ def go(root,parent):
             else: receipt=audit(root,name,commit)
             finished[name]=receipt;status(root,finished)
             print("TRANSFER SEALED",name,round(receipt["seconds"],1),"s",flush=True)
+            # Independent of the monitor and its compatibility discovery.
+            eta=diagnostic_eta(dict(root=str(root)))
+            from scripts.studio_bridge import duration
+            print(f"TRANSFER ETA {len(finished)}/{len(CASES)} sealed | "
+                  f"remaining {duration(eta['remaining_seconds'])} | "
+                  f"finish {time.strftime('%H:%M',time.localtime(eta['finish_unix']))} | "
+                  f"range {duration(eta['low_seconds'])}–{duration(eta['high_seconds'])}",flush=True)
         print("UPLOAD READY:",report(root,spec,finished),flush=True)
 
 def main():

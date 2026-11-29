@@ -134,6 +134,7 @@ function render(d){
   put("finished",students.length?done+" / "+students.length:"—");
   const p=d.progress,overall=p&&p.training_total?100*p.training_done/p.training_total:0;
   renderEta(p?.eta,job);
+  if(p?.diagnostic)put("finished",p.sealed+" / "+p.students_total+" cases");
   $("totalProgress").style.width=overall+"%";put("totalPercent",overall.toFixed(1)+"%");
   put("overallLabel",p?.diagnostic?"Diagnostic campaign":"Overall training");
   put("totalSteps",p?(p.diagnostic?p.training_done+" / "+p.training_total+" sealed cases":million(p.training_done)+" / "+million(p.training_total)+" additional world steps"):"Waiting for training");

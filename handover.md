@@ -52,6 +52,17 @@ results-cold-transfer.zip contains raw world rows, two-age curves,
 audit fingerprints and receipts; actor/checkpoint binaries stay local.
 GPU run pending, no invented results.
 
+Validation: exact local copies of cold_transfer_contract.py and
+test_cold_transfer_contract.py (git blob cb0b262eccb77e03e6a1f7649b428e6efd0b9648
+and a3c2a90e7b27535547a4ac74712b7ddebb0b5c80 before minor progress label
+change) passed all four isolated unittest cases. Six actor SHA256 values
+read directly from the uploaded Cold V1 ZIP. GPU evaluator changes,
+bounded audit, full runner and browser path not executed locally.
+Diagnostics are 18 frozen evaluation cases and 3 short audit jobs,
+not a full school training campaign. Diagnostic runner prints its own
+ETA after every sealed case, independently of compatibility monitor.
+Partial export includes case JSON/CSV; binaries excluded.
+
 ### Latest completed evidence: Cold School V1 (29 November)
 
 Archive results-live-skill-cold.zip, 14547296 bytes, 237 entries,

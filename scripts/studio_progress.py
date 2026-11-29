@@ -155,6 +155,11 @@ def partial_archive(focus,log_path,status):
                     p=folder/n;copy(p,str(p.relative_to(root)))
                 for p in sorted((folder/"live_skills").glob("*.jsonl")):
                     copy(p,str(p.relative_to(root)))
+            if m.get("module")=="scripts.cold_transfer":
+                copy(root/"diagnostic-progress.json","diagnostic-progress.json")
+                for p in sorted((root/"cases").rglob("*")):
+                    if p.is_file() and p.suffix in (".json",".csv"):
+                        copy(p,str(p.relative_to(root)))
             # Only receipt and raw exam/evidence files; never binary policies.
             for p in sorted((root/"evidence").rglob("*")):
                 if p.is_file() and p.suffix in (".json",".jsonl",".csv",".zip"):

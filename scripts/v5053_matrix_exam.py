@@ -279,11 +279,12 @@ def run_matrix(*,policy:Path,output:Path,mode:str="balanced",
         raise FileExistsError("Output directory must be new or empty")
     params,norm,actor=load_exported_actor_for_exam(policy)
     if cold_transfer:
-        from scripts.cold_transfer_contract import COLD_SOURCE, COLD_STUDENTS, COLD_STEP
+        from scripts.cold_transfer_contract import COLD_SOURCE, COLD_STUDENTS, COLD_STEP, COLD_ARTIFACTS
         src=actor["source"]
         if (src.get("git_commit")!=COLD_SOURCE or src.get("run_name") not in COLD_STUDENTS
                 or src.get("seed")!=int(src["run_name"].split("-s")[1])
-                or src.get("step")!=COLD_STEP or actor["robot_model_sha256"]!=SCHOOL_DIAGNOSTIC_MODEL):
+                or src.get("step")!=COLD_STEP or actor["robot_model_sha256"]!=SCHOOL_DIAGNOSTIC_MODEL
+                or actor["artifact_sha256"]!=COLD_ARTIFACTS[src["run_name"]]):
             raise ValueError("Require one of the six frozen Cold School V1 graduates")
     if school_diagnostic and not cold_transfer and (
             actor["source"].get("git_commit")!=SCHOOL_DIAGNOSTIC_SOURCE or
