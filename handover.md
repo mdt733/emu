@@ -1,20 +1,107 @@
 # EMU handover — Live Skill School
 
-**Updated 29 November 2026 — Discovery School.** Read this first when resuming the project in a
+**Updated 30 November 2026 — Movement Discovery results.** Read this first when resuming the project in a
 new conversation. This file is the current research entry point, not an
 instruction to launch training. Check the live branch head before editing;
 the source IDs below identify implementation/evidence milestones.
 
-## Read first — current status (29 November)
+## Read first — current status (30 November)
 
 **Goal: a good school, not a selected good student.** Main and champion
 frozen. Keep one focused branch. Cold School V1 and Transfer Lab
-completed; Discovery School V1 has also completed. Movement Discovery V1 is the next registered treatment. Use the branch HEAD and
+completed; Discovery School V1 has also completed. Movement Discovery V1 completed; manifest still registers it. No next treatment registered yet. Use the branch HEAD and
 launch.json as the authoritative source; historical source IDs below
 are evidence, not launch instructions. Do not rerun Simplicity merely
 to update Studio. Read the next section before changing anything.
 
-### NEXT: Movement Discovery V1
+### Latest completed evidence: Movement Discovery V1 (30 November)
+
+Archive results-live-skill-movement.zip 5969970 bytes,109 entries,
+CRC clean, source 5766d06bff8353bbd7ed169cb594a93ae2ed863f.
+110 available file-map SHA256 checks plus 8 pulse ZIP checks pass
+(overlapping checks, not unique files); 38 ancestor references absent.
+Reconstructed all 93328 movement_windows.csv records from raw observer
+JSONL cells; exact match including epoch and denominator. All six at
+151519232,240 updates each,188743680 new frames, zero recorded rollback
+or NaN skips. Paired configs differ only run_dir and skill_uphill_profile.
+Final PPO 41865–42730/s, elapsed 783–850s/student. Stage1–5 credit zero.
+No Studio timing log or checkpoint binaries bundled.
+
+Pulse parent/W/L/O mission counts per seed (2048 each):
+9501 1593/1583/1582/1533;9502 1551/1653/1522/1680.
+Pooled family counts parent/W/L/O: command729/734/726/737 of768,
+control510/510/512/510 of512,resilience439/492/491/506 of512,
+slope550/545/463/502 of768,step407/443/400/447 of1024,
+transition509/512/512/511 of512. Overall3144/3236/3104/3213
+of4096. Survival3772/3942/3989/4031. L worse than W both seeds,
+O inconsistent overall, highest resilience; no convincing broad benefit.
+Signed traversals parent/W/L/O of200 per direction per seed:
+9501 uphill26/24/35/31,down82/64/75/66;
+9502 uphill32/39/19/30,down74/77/32/109.
+Pooled up58/63/54/61,down156/141/107/175.
+At +32mm0/2/3/1 of20; none >=36mm. Strict destination4/1/1/1
+of800 combined signed trials; known slip bias.
+
+Wide practice >=48mm W/L/O attempts3896/3757/3811,
+controlled approach402/508/323,first contact10/11/15,
+sustained support8/10/14,bilateral0/1/0,traversal0/0/0.
+Total11464 attempts,36 first contacts,one bilateral,zero traversals.
+At 32mm W/L/O attempts1217/1243/1230,contact254/280/333,
+traversal107/122/130,survival1134/1171/1140. Within L at32mm
+12/36/60mm requested lift: traversal39/407,42/418,41/418.
+Late reference >=145227776 traversal W/L/O:
+20mm226/241,171/215,215/232;28mm182/243,144/239,162/210;
+29mm150/216,129/231,161/233;30mm141/256,94/241,135/236;
+31mm106/267,71/243,85/221;32mm36/242,53/246,50/255.
+No reliable taller obstacle breakthrough or broad transfer.
+
+Approach frame diagnostics W/L/O practice denominators
+1061039/1016140/1063804. Clearance >=32mm counts8370/8116/7699,
+>=48mm968/1167/895,>=64mm193/249/155,>=80mm54/73/42.
+Within L lift commands12/36/60mm denominators335236/332914/347990;
+>=48mm268/412/487,>=64mm40/109/100,>=80mm8/27/38.
+Rare high clearance responds modestly to command, not successful
+footholds. Proxy max terrain-relative foot-body distance minus18mm,
+not actual foot sole clearance across lip or sustained swing.
+>=95% torque W/L/O practice919975/883170/928885
+(86.71/86.91/87.32%). References1432132/1346719/1268765
+of1656164/1571369/1455225 (86.47/85.70/87.19%).
+8mm practice 86.32/85.77/86.98%,80mm88.99/90.73/90.25%.
+Source servo_effort_metrics: max over six actuators of abs measured
+MuJoCo actuator force / hard rated motor force limit. Not six motors
+simultaneously saturated; not electrical power, temperature, proof
+of infeasibility or causal attribution. Joint pressure>.05 zero in
+all recorded approach frames; mean soft proxy over six joint angles,
+not evidence no individual joint hits limit. ToF all rays valid
+practice54.06/58.56/50.92%; not proof of terrain detection.
+O removed direct payments on all1063804 observed practice approach
+frames, zero on its1455225 reference frames. W/L zero removals.
+No actual ordinary-world reward telemetry in this CSV; preflight
+asserts scope. O not outcomes-only.
+
+Conclusion: pause repeated mature reward/distribution sweeps.
+User reports historical 80mm climbs at expense of ordinary gait,
+not reproduced under current KS150 profile. Treat mechanics and
+movement acquisition as competing explanations. Next recommended
+bounded diagnostic: authenticate historical successful recipe/model
+if available; inspect current actual joint ROM, knee strut force
+and geometry, servo target vs delivered position, per-joint load
+and saturation duration, foot sole/lip-relative path and support,
+at 8/20/32/48/64/80mm using frozen policies and physical controlled
+reachability tests (no actuator cap relaxation in qualification).
+Distinguish swing reach, support/load transfer, perception and
+control; compare frozen classroom vs examiner and sampled vs mean
+actions if feasible. An isolated scripted/kinematic foothold test
+would establish reachability only, not dynamic feasibility.
+Do not equate max torque telemetry with hard physical ceiling.
+If viable motion demonstrable, build graded acquisition lessons
+and consolidate to ordinary inputs; if mechanically limited, isolate
+model/actuator cause before changing physics. Keep walking retention,
+speed variation, independent historical exams and cold-school
+qualification as ultimate goal. No new launch or training code
+changed in results review. Main/champion untouched.
+
+### Completed launch contract: Movement Discovery V1
 
 Audit confirmed foundation schedule changes lesson allocation, NOT
 the eight baseline reward weights. At 150M direct clearance .16 and
