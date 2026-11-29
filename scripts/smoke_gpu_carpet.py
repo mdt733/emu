@@ -73,7 +73,7 @@ def main():
     p.add_argument("--full-update",action="store_true")
     p.add_argument("--live-uphill-smoke",action="store_true",
                    help="active fixed-height uphill reference/practice prism acceptance")
-    p.add_argument("--uphill-profile",choices=("ladder","cliff","engagement"),default="ladder")
+    p.add_argument("--uphill-profile",choices=("ladder","cliff","engagement","discovery"),default="ladder")
     p.add_argument("--novice-fall-relief",action="store_true")
     p.add_argument("--recovery-reference-share",type=float,default=.15)
     p.add_argument("--recovery-practice-share",type=float,default=.15)
@@ -199,9 +199,9 @@ def main():
         school_kwargs.update(skill_reference_recovery_share=a.recovery_reference_share,
                              skill_practice_recovery_share=a.recovery_practice_share)
     if a.live_uphill_smoke:
-        share=.25 if a.uphill_profile in ("cliff","engagement") else .15
+        share=.25 if a.uphill_profile in ("cliff","engagement","discovery") else .15
         school_kwargs.update(live_skill_observer=True,skill_uphill_reference_share=share,
-                             skill_uphill_practice_share=share,skill_adaptive_uphill=True,
+                             skill_uphill_practice_share=share,skill_adaptive_uphill=a.uphill_profile!='discovery',
                              skill_uphill_profile=a.uphill_profile,
                              skill_novice_fall_relief=a.novice_fall_relief)
     env=EmuMJXEnv(
@@ -222,7 +222,7 @@ def main():
                 athletic_rehearsal_frac=0.)
     if a.live_recovery_smoke:
         params.update({f"skill_practice_weight_{i}":1./6 for i in range(6)})
-    if a.live_uphill_smoke:
+    if a.live_uphill_smoke and a.uphill_profile!="discovery":
         params.update({f"skill_uphill_weight_{i}":1./6 for i in range(6)})
         params.update({f"skill_uphill_stage_{i}":float((2,4,5)[i%3] if a.uphill_profile=="engagement" else 2) for i in range(6)})
         params.update({f"skill_uphill_bonus_{i}":4. for i in range(6)})
@@ -288,7 +288,7 @@ def main():
         del new,new_obs,old_obs_host
 
     if a.live_uphill_smoke:
-        from emu.live_skill_uphill import uphill_heights,UP_APPROACH_M,UP_VX
+        from emu.live_skill_uphill import uphill_heights,practice_heights,assigned_height,UP_DISCOVERY_SPEEDS,UP_APPROACH_M,UP_VX
         UP_HEIGHTS_M=uphill_heights(a.uphill_profile)
         from emu.environment import T
         ids=np.asarray(state.skill_uphill_id); active=ids>=0
@@ -296,32 +296,41 @@ def main():
         assert np.all(np.asarray(state.academy_active)[active])
         assert np.all(np.asarray(state.step_i)[active]==0)
         np.testing.assert_allclose(np.asarray(state.academy_birth_lip_m)[active],
-            np.asarray(UP_HEIGHTS_M)[ids[active]%6],atol=5e-5)
+            assigned_height(np,ids[active],UP_HEIGHTS_M,practice_heights(a.uphill_profile)),atol=5e-5)
         np.testing.assert_allclose(np.asarray(state.data.qpos)[active,:2],
             np.broadcast_to([TILE_M-UP_APPROACH_M,.5*TILE_M],(int(active.sum()),2)),atol=1e-6)
-        np.testing.assert_allclose(np.asarray(state.task)[active,T.vx],UP_VX,atol=1e-6)
+        speeds=np.asarray(state.task)[:,T.vx]
+        if a.uphill_profile=="discovery":
+            np.testing.assert_allclose(speeds[(ids>=0)&(ids<6)],UP_VX,atol=1e-6)
+            for case in range(6,12):
+                for vx in UP_DISCOVERY_SPEEDS:
+                    assert np.any((ids==case)&np.isclose(speeds,vx,atol=1e-6)),(case,vx)
+            assert not np.asarray(state.skill_uphill_birth_bonus).any()
+        else:
+            np.testing.assert_allclose(speeds[active],UP_VX,atol=1e-6)
         for field in ("carpet_up","carpet_down","carpet_slope","carpet_yprofile"):
             assert np.all(np.asarray(getattr(state,field))[active]==0.),field
-        # Reallocate practice and fade credit, without changing fixed births.
-        fixed=(ids>=0)&(ids<6); practice=ids>=6
-        changed=dict(params,**{f"skill_uphill_weight_{i}":(7./12 if i==4 else 1./12) for i in range(6)},
-                     **{f"skill_uphill_bonus_{i}":1. for i in range(6)})
-        changed_state,changed_obs=env.reset(changed)
-        changed_ids=np.asarray(changed_state.skill_uphill_id)
-        np.testing.assert_array_equal(fixed,(changed_ids>=0)&(changed_ids<6))
-        np.testing.assert_array_equal(ids[fixed],changed_ids[fixed])
-        np.testing.assert_array_equal(practice,changed_ids>=6)
-        np.testing.assert_array_equal(np.asarray(obs)[~practice],np.asarray(changed_obs)[~practice])
-        assert np.all(np.asarray(state.skill_uphill_birth_bonus)[practice]==4.)
-        assert np.all(np.asarray(changed_state.skill_uphill_birth_bonus)[practice]==1.)
-        assert not np.asarray(changed_state.skill_uphill_birth_bonus)[~practice].any()
-        if a.uphill_profile=="engagement":
-            birth_stages=np.asarray(state.skill_uphill_birth_stage)
-            assert not birth_stages[~practice].any()
-            np.testing.assert_array_equal(birth_stages[practice],
-                np.asarray([2,4,5,2,4,5])[ids[practice]%6])
-            print("ENGAGEMENT GPU birth stage isolation PASS",flush=True)
-        del changed_state,changed_obs
+        if a.uphill_profile!="discovery":
+            # Reallocate practice and fade credit, without changing fixed births.
+            fixed=(ids>=0)&(ids<6); practice=ids>=6
+            changed=dict(params,**{f"skill_uphill_weight_{i}":(7./12 if i==4 else 1./12) for i in range(6)},
+                         **{f"skill_uphill_bonus_{i}":1. for i in range(6)})
+            changed_state,changed_obs=env.reset(changed)
+            changed_ids=np.asarray(changed_state.skill_uphill_id)
+            np.testing.assert_array_equal(fixed,(changed_ids>=0)&(changed_ids<6))
+            np.testing.assert_array_equal(ids[fixed],changed_ids[fixed])
+            np.testing.assert_array_equal(practice,changed_ids>=6)
+            np.testing.assert_array_equal(np.asarray(obs)[~practice],np.asarray(changed_obs)[~practice])
+            assert np.all(np.asarray(state.skill_uphill_birth_bonus)[practice]==4.)
+            assert np.all(np.asarray(changed_state.skill_uphill_birth_bonus)[practice]==1.)
+            assert not np.asarray(changed_state.skill_uphill_birth_bonus)[~practice].any()
+            if a.uphill_profile=="engagement":
+                birth_stages=np.asarray(state.skill_uphill_birth_stage)
+                assert not birth_stages[~practice].any()
+                np.testing.assert_array_equal(birth_stages[practice],
+                    np.asarray([2,4,5,2,4,5])[ids[practice]%6])
+                print("ENGAGEMENT GPU birth stage isolation PASS",flush=True)
+            del changed_state,changed_obs
         print("LIVE UPHILL GPU exact signed prism births PASS:",
             int(((ids>=0)&(ids<6)).sum()),int((ids>=6).sum()),flush=True)
 
@@ -490,7 +499,7 @@ def main():
                 source_commit="bounded_gpu_acceptance",uphill_profile=a.uphill_profile)
             live_teachers=[]
             if a.live_recovery_smoke: live_teachers.append(RecoveryTeacher())
-            if a.live_uphill_smoke: live_teachers.append(UphillTeacher(a.uphill_profile))
+            if a.live_uphill_smoke and a.uphill_profile!='discovery': live_teachers.append(UphillTeacher(a.uphill_profile))
         def check_observer(metrics,step):
             if live_observer is None:
                 return
@@ -531,7 +540,7 @@ def main():
                 ordinary_falls+=int((fell & ~eligible).sum())
             assert ids.shape==(32,a.worlds) and active.any()
             np.testing.assert_allclose(m["skill_first_birth_lip_m"][active],
-                np.asarray(UP_HEIGHTS_M)[ids[active].astype(int)%6],atol=5e-5)
+                assigned_height(np,ids[active].astype(int),UP_HEIGHTS_M,practice_heights(a.uphill_profile)),atol=5e-5)
             credit=m["reward_uphill_prerequisite"]
             assert np.all((credit==0.)|(credit==m["skill_uphill_birth_bonus"]))
             assert not m["skill_uphill_birth_bonus"][ids<6].any()
@@ -640,7 +649,7 @@ def main():
         if a.benchmark_updates>1:
             final_steady_metrics=None
             for i in range(1,a.benchmark_updates):
-                if a.live_uphill_smoke and i==6:
+                if a.live_uphill_smoke and a.uphill_profile!="discovery" and i==6:
                     # A real teacher change during active lives: existing birth
                     # credit is retained, subsequent births receive faded credit.
                     # Preserve the actual mixed role/recovery packet when both

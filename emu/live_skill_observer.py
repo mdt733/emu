@@ -39,7 +39,7 @@ class LiveSkillObserver:
         self.path = folder / f"segment-{int(start_step)}-{uuid.uuid4().hex}.jsonl"
         from .live_skill_reference import (REFERENCE_KICKS_MPS, REFERENCE_VX_MPS,
             REFERENCE_SENSOR_SCALE, REFERENCE_STEP_COMMAND_M, SETTLE_DEADLINE_S, SETTLE_FRAMES)
-        from .live_skill_uphill import uphill_heights,UP_FRAMES,UP_VX,UP_APPROACH_M,UP_SENSOR_SCALE
+        from .live_skill_uphill import uphill_heights,practice_heights,UP_DISCOVERY_SPEEDS,UP_FRAMES,UP_VX,UP_APPROACH_M,UP_SENSOR_SCALE
         self.uphill_profile=uphill_profile
         self.uphill_heights=uphill_heights(uphill_profile)
         self.header = dict(schema=SCHEMA, worlds=int(worlds),
@@ -63,8 +63,11 @@ class LiveSkillObserver:
                            lip_edges_mm=list(LIP_EDGES_MM),
                            grade_edges_deg=list(GRADE_EDGES_DEG),
                            process_start_step=int(start_step))
-        if self.uphill_profile=='engagement':
+        if self.uphill_profile in ('engagement','discovery'):
             self.header['uphill_profile']=self.uphill_profile
+        if self.uphill_profile=='discovery':
+            self.header['uphill_practice_heights_m']=list(practice_heights(uphill_profile))
+            self.header['uphill_practice_speeds_mps']=list(UP_DISCOVERY_SPEEDS)
         self.start = self.last = int(start_step)
         self.window_steps = int(window_steps)
         self.counts = {}
@@ -141,7 +144,7 @@ class LiveSkillObserver:
         # Separate fixed, signed, flat reference tasks from changing ordinary
         # recovery severity. No survival-only verdict can count as settling.
         teacher_counts=[[0,0] for _ in range(6)]
-        self.last_uphill_counts=[[0]*(7 if self.uphill_profile=='engagement' else 6) for _ in range(6)]
+        self.last_uphill_counts=[[0]*(7 if self.uphill_profile in ('engagement','discovery') else 6) for _ in range(6)]
         if 'skill_reference_id' in metrics:
             assigned=np.asarray(metrics['skill_reference_id'])
             if assigned.shape!=done.shape or np.any((assigned<-1)|(assigned>=12)):
@@ -189,7 +192,7 @@ class LiveSkillObserver:
             # Frame-denominator approach diagnostics; never mission passes.
             # Fixed seam at x=1m, approach line x=.85m. Include retreat
             # frames rather than silently censoring non-engagement.
-            if self.uphill_profile in ('cliff','engagement'):
+            if self.uphill_profile in ('cliff','engagement','discovery'):
                 pos=np.asarray(metrics['physical_position_xy_after_step'])
                 heading=np.asarray(metrics['physical_heading_rad_after_step'])
                 vx=np.asarray(metrics['skill_world_vx_after_step'])
@@ -205,7 +208,7 @@ class LiveSkillObserver:
                         ('heading_aligned',np.abs(heading)<=.35),
                         ('command_016',np.abs(cmd-.16)<=.02)):
                     self._binned('reference_uphill_before_approach_frame/'+gate,cases,passed[take])
-                if self.uphill_profile=='engagement':
+                if self.uphill_profile in ('engagement','discovery'):
                     # Same PPO reward, not a hypothetical reward reconstruction.
                     total=np.asarray(metrics['skill_total_reward'])
                     locomotion=np.asarray(metrics['reward_weighted_locomotion'])
@@ -276,7 +279,8 @@ class LiveSkillObserver:
             if np.any(ids[fixed]>=12) or np.any(fixed & ~academy):
                 raise ValueError('Invalid uphill cohort identity')
             if fixed.any():
-                expected=np.asarray(self.uphill_heights)[ids[fixed]%6]*1000.
+                from .live_skill_uphill import assigned_height,practice_heights
+                expected=assigned_height(np,ids[fixed],self.uphill_heights,practice_heights(self.uphill_profile))*1000.
                 if not np.allclose(lip[fixed],expected,atol=.05):
                     raise ValueError('Physical uphill lip mismatch')
                 length=terminal('episode_length')
@@ -287,6 +291,21 @@ class LiveSkillObserver:
                         self._binned(prefix+'/'+gate,ids[cohort]%6,(terminal('skill_stair_'+gate)>.5)[cohort])
                     self._binned(prefix+'/mission',ids[cohort]%6,(survived & (terminal('skill_stair_traversed')>.5))[cohort])
                     self._binned(prefix+'/survived',ids[cohort]%6,survived[cohort])
+                    if self.uphill_profile=='discovery' and cohort.any():
+                        from .live_skill_uphill import UP_DISCOVERY_SPEEDS
+                        cmd=terminal('target_cmd_vx')
+                        allowed=np.asarray(UP_DISCOVERY_SPEEDS if prefix=='practice_uphill' else (.16,))
+                        index=np.argmin(np.abs(cmd[:,None]-allowed[None,:]),axis=1)
+                        if np.any(np.abs(cmd[cohort]-allowed[index[cohort]])>1e-5):
+                            raise ValueError('Discovery command differs from assigned fixed speed')
+                        for i,v in enumerate(allowed):
+                            take=cohort & (index==i)
+                            for gate in ('approach','first_contact','first_support','each_foot_five','traversed'):
+                                self._binned(f'{prefix}_speed_{round(v*100)}/{gate}',ids[take]%6,
+                                    (terminal('skill_stair_'+gate)>.5)[take])
+                            self._binned(f'{prefix}_speed_{round(v*100)}/mission',ids[take]%6,
+                                (survived & (terminal('skill_stair_traversed')>.5))[take])
+                            self._binned(f'{prefix}_speed_{round(v*100)}/survived',ids[take]%6,survived[take])
             reference=fixed & (ids<6)
             for case in range(6):
                 take=reference & (ids==case)
@@ -295,7 +314,7 @@ class LiveSkillObserver:
                         int((take & (terminal('skill_stair_'+gate)>.5)).sum())
                         for gate in ('first_contact','first_support','each_foot_five','traversed')]+[
                         int((take & survived & (terminal('skill_stair_traversed')>.5)).sum())]
-                    if self.uphill_profile=='engagement':
+                    if self.uphill_profile in ('engagement','discovery'):
                         self.last_uphill_counts[case].append(int((take & (terminal('skill_stair_approach')>.5)).sum()))
             academy=academy & ~fixed
         for sign, direction in ((1, "up"), (-1, "down")):
@@ -349,7 +368,7 @@ class LiveSkillObserver:
                    uphill_practice_frames_by_case=self.uphill_frames[6:].tolist(),
                    cells={key: {"attempts": n, "passes": k}
                           for key, (n, k) in sorted(self.counts.items())})
-        if self.uphill_profile=='engagement':
+        if self.uphill_profile in ('engagement','discovery'):
             row['uphill_motion_reward_sums']={k:list(v) for k,v in self.motion_reward_sums.items()}
             row['uphill_fall_cost_sums']={k:list(v) for k,v in self.fall_cost_sums.items()}
         with self.path.open("a", encoding="utf-8") as f:

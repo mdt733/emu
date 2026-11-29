@@ -7,11 +7,15 @@ practice can receive optional once-per-life prerequisite credit.
 """
 UP_HEIGHTS_M=(.004,.008,.012,.020,.028,.032)
 UP_CLIFF_HEIGHTS_M=(.020,.028,.029,.030,.031,.032)
+# Separate discovery from measurement. Exact practice fixtures only;
+# the ordinary terrain and Academy governors keep their original caps.
+UP_DISCOVERY_HEIGHTS_M=(.008,.020,.032,.048,.064,.080)
+UP_DISCOVERY_SPEEDS=(.10,.16,.25)
 
 
 def uphill_heights(profile='ladder'):
     if profile=='ladder': return UP_HEIGHTS_M
-    if profile in ('cliff','engagement'): return UP_CLIFF_HEIGHTS_M
+    if profile in ('cliff','engagement','discovery'): return UP_CLIFF_HEIGHTS_M
     raise ValueError('Unknown uphill lesson profile')
 
 UP_VX=.16
@@ -43,20 +47,35 @@ def uphill_assignment(jax,xp,keys,academy,mix,reference_share,practice_share,wei
                  (draw<reference_share+practice_share),6+practice_case,-1)).astype(xp.int32)
 
 
-def assigned_height(xp,ids,heights=UP_HEIGHTS_M):
-    return xp.where(ids>=0,xp.asarray(heights,dtype=xp.float32)[xp.mod(xp.maximum(ids,0),6)],0.)
+def practice_heights(profile):
+    return UP_DISCOVERY_HEIGHTS_M if profile=='discovery' else uphill_heights(profile)
 
 
-def uphill_task(xp,task,T,ids,vx_hi,phase_gain):
+def assigned_height(xp,ids,heights=UP_HEIGHTS_M,practice=None):
+    case=xp.mod(xp.maximum(ids,0),6)
+    reference=xp.asarray(heights,dtype=xp.float32)[case]
+    practice=xp.asarray(heights if practice is None else practice,dtype=xp.float32)[case]
+    return xp.where(ids>=0,xp.where(ids>=6,practice,reference),0.)
+
+
+def assigned_speed(jax,xp,keys,ids,profile):
+    if profile!='discovery':
+        return xp.full(ids.shape,UP_VX,dtype=xp.float32)
+    index=jax.vmap(lambda k:jax.random.randint(jax.random.fold_in(k,50614),(),0,3))(keys)
+    return xp.where(ids>=6,xp.asarray(UP_DISCOVERY_SPEEDS,dtype=xp.float32)[index],UP_VX)
+
+
+def uphill_task(xp,task,T,ids,vx_hi,phase_gain,*,speed=None):
     from .environment import command_phase_rate
     active=ids>=0
+    speed=xp.full(ids.shape,UP_VX,dtype=xp.float32) if speed is None else speed
     for name in ("vy","yaw","height","pitch","roll","resilience","birth_resilience_d","field_taught","regime"):
         col=getattr(T,name)
         task=task.at[:,col].set(xp.where(active,0.,task[:,col]))
-    task=task.at[:,T.vx].set(xp.where(active,UP_VX,task[:,T.vx]))
+    task=task.at[:,T.vx].set(xp.where(active,speed,task[:,T.vx]))
     task=task.at[:,T.sensor_scale].set(xp.where(active,UP_SENSOR_SCALE,task[:,T.sensor_scale]))
     task=task.at[:,T.step_height].set(xp.where(active,.012,task[:,T.step_height]))
-    phase=command_phase_rate(xp.full(ids.shape,UP_VX),xp.zeros(ids.shape),vx_hi,phase_gain,xp.ones(ids.shape))
+    phase=command_phase_rate(speed,xp.zeros(ids.shape),vx_hi,phase_gain,xp.ones(ids.shape))
     return task.at[:,T.phase_rate].set(xp.where(active,phase,task[:,T.phase_rate]))
 
 

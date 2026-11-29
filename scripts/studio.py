@@ -151,7 +151,7 @@ def student_data(root,name,parent,target):
         lesson={k:raw.get(k) for k in ("start_step","end_step","policy_epoch","world_frames",
               "reference_frames_by_case","practice_frames_by_case",
               "uphill_reference_frames_by_case","uphill_practice_frames_by_case",
-              "reference_kicks_mps","uphill_heights_m")}
+              "reference_kicks_mps","uphill_heights_m","uphill_practice_heights_m","uphill_practice_speeds_mps")}
         lesson["cells"]={k:v for k,v in cells.items() if
                          k.startswith(("reference_recovery/","practice_recovery/",
                                        "reference_uphill/","practice_uphill/",

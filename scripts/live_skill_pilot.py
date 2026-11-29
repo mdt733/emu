@@ -53,6 +53,10 @@ class StudyPlan:
     def target(self):
         return self.parent_step+self.updates*WORLDS*ROLLOUT
 
+    def profile_for(self,arm):
+        flags=(*self.common,*dict(self.arms)[arm])
+        return flags[flags.index("--skill-uphill-profile")+1] if "--skill-uphill-profile" in flags else self.profile
+
     def spec(self,parent_root):
         base=(dict(model_sha256=MODEL,worlds=WORLDS,rollout=ROLLOUT,
                    parent_step=0,initialization="random",training_seeds=list(self.seeds),
@@ -132,6 +136,20 @@ def cold_plan():
                      "results-live-skill-cold.zip",True,(9601,9602,9603),MILESTONES)
 
 
+def discovery_plan():
+    # Same sentinel reference tests, same episode and overall budget.
+    # Uniform teaching in both arms deliberately isolates practice distribution.
+    base=simplicity_plan()
+    common=list(base.common)
+    idx=common.index("--skill-uphill-profile")
+    del common[idx:idx+2]
+    uniform=dict(base.arms)["U"]
+    return StudyPlan("discovery","engagement",(
+        ("U",(*uniform,"--skill-uphill-profile","engagement")),
+        ("W",(*uniform,"--skill-uphill-profile","discovery"))),
+        tuple(common),240,9868,.25,"results-live-skill-discovery.zip")
+
+
 def publish_copy(src,dst,digest):
     dst.parent.mkdir(parents=True,exist_ok=True)
     if dst.exists():
@@ -190,9 +208,10 @@ def smoke(root,commit,plan=DEFAULT):
           "--device","cuda","--prisms","--ppo","--full-update",
           "--stair-survival-curriculum","--live-recovery-smoke","--live-uphill-smoke",
           "--benchmark-updates","12"]
-    if plan.profile!="ladder": args+=["--uphill-profile",plan.profile]
+    smoke_profile="discovery" if plan.name=="discovery" else plan.profile
+    if smoke_profile!="ladder": args+=["--uphill-profile",smoke_profile]
     if plan.name in ("freedom","retention","simplicity"): args+=["--novice-fall-relief"]
-    if plan.name in ("retention","simplicity","cold"):
+    if plan.name in ("retention","simplicity","cold","discovery"):
         args+=["--recovery-reference-share",".50","--recovery-practice-share",".25"]
     expected=dict(source_commit=commit,args=args)
     if receipt.exists():
@@ -289,14 +308,15 @@ def endpoint(folder,policy,cfg,expected_actor,plan=DEFAULT):
     return receipt
 
 
-def live_coverage(run,commit,plan=DEFAULT):
+def live_coverage(run,commit,plan=DEFAULT,profile=None):
     """Validate raw windows; preserve abandoned epochs and interrupted tails.
 
     Counts are per segment/epoch, never pooled across a rollback or retry.
     A torn final JSONL record can exist after power loss; ignore only an
     unterminated, unparsable final line, preserving its exact original bytes.
     """
-    from emu.live_skill_uphill import uphill_heights
+    from emu.live_skill_uphill import uphill_heights,practice_heights
+    profile=plan.profile if profile is None else profile
     groups={}
     last=[]
     torn=[]
@@ -314,9 +334,10 @@ def live_coverage(run,commit,plan=DEFAULT):
                 raise
             if (row["source_commit"]!=commit or row["worlds"]!=WORLDS
                     or not plan.parent_step<=row["start_step"]<row["end_step"]<=plan.target
-                    or (plan.profile!="ladder" and row.get("uphill_heights_m")!=list(uphill_heights(plan.profile)))
-                    or (plan.profile=="engagement" and (row.get("uphill_profile")!="engagement"
+                    or (profile!="ladder" and row.get("uphill_heights_m")!=list(uphill_heights(profile)))
+                    or (profile in ("engagement","discovery") and (row.get("uphill_profile")!=profile
                          or not isinstance(row.get("uphill_motion_reward_sums"),dict)))
+                    or (profile=="discovery" and row.get("uphill_practice_heights_m")!=list(practice_heights(profile)))
                     or (plan.name in ("freedom","retention","simplicity") and not isinstance(row.get("uphill_fall_cost_sums"),dict))
                     or row["world_frames"]!=row["end_step"]-row["start_step"]
                     or (previous is not None and row["start_step"]!=previous)):
@@ -370,7 +391,7 @@ def verify_final(root,arm,seed,commit,plan=DEFAULT):
             or cfg.skill_adaptive_recovery!=adaptive_recovery or cfg.skill_adaptive_uphill!=adaptive_uphill
             or cfg.skill_novice_fall_relief!=relief
             or cfg.skill_uphill_stage!="none" or cfg.mission_refreshers or cfg.cross_specialty_stairs
-            or cfg.skill_uphill_profile!=plan.profile
+            or cfg.skill_uphill_profile!=plan.profile_for(arm)
             or cfg.skill_reference_recovery_share!=share("--skill-reference-recovery-share")
             or cfg.skill_practice_recovery_share!=share("--skill-practice-recovery-share")
             or any(getattr(cfg,k)!=plan.uphill_share for k in ("skill_uphill_reference_share","skill_uphill_practice_share"))
@@ -411,7 +432,7 @@ def verify_final(root,arm,seed,commit,plan=DEFAULT):
     if read(export)!=json.loads(json.dumps(bundle)):
         raise RuntimeError("Final export differs from checkpoint")
     _,_,actor=load_exported_actor_for_exam(export)
-    coverage=live_coverage(run,commit,plan)
+    coverage=live_coverage(run,commit,plan,plan.profile_for(arm))
     if plan.cold and not any(g["start_step"]==0 for g in coverage["segments"]):
         raise RuntimeError("Cold student lacks zero-age observation lineage")
     # Preserve raw restart/rollback segments rather than silently pooling.
@@ -529,7 +550,7 @@ def compare(root,plan=DEFAULT):
 def cliff_windows(root,plan):
     """One row per physical height, cohort and raw window. Do not merge
     overlapping restart/rollback epochs into fictitious extra evidence."""
-    from emu.live_skill_uphill import uphill_heights
+    from emu.live_skill_uphill import uphill_heights,practice_heights
     gates=("approach","first_contact","first_support","each_foot_five","traversed","mission","survived")
     frame_gates=("forward_gt_005","reverse_lt_minus005","slow_abs_le_005",
                  "heading_aligned","command_016")
@@ -545,8 +566,10 @@ def cliff_windows(root,plan):
                     except (UnicodeError,json.JSONDecodeError):
                         if j==len(lines)-1 and not line.endswith(b"\n"): break
                         raise
-                    for i,h in enumerate(uphill_heights(plan.profile)):
+                    profile=plan.profile_for(arm)
+                    for i,h in enumerate(uphill_heights(profile)):
                         for cohort in ("reference","practice"):
+                            if cohort=="practice": h=practice_heights(profile)[i]
                             prefix=f"{cohort}_uphill"
                             cells=raw["cells"]
                             row=dict(student=name,segment=path.name,epoch=raw["policy_epoch"],
@@ -562,7 +585,7 @@ def cliff_windows(root,plan):
                                 cell=cells.get(f"reference_uphill_before_approach_frame/{gate}/{i}",{}) if cohort=="reference" else {}
                                 row[gate+"_frames"]=cell.get("attempts","")
                                 row[gate+"_pass_frames"]=cell.get("passes","")
-                            if plan.profile=="engagement":
+                            if profile in ("engagement","discovery"):
                                 for s in range(6):
                                     key=f"practice_uphill_stage_{s}"
                                     credit=cells.get(f"{key}_frames/{i}",{})
@@ -596,6 +619,14 @@ def cliff_windows(root,plan):
                                     row[f"stage_{s}_actual_fall_cost"]=-actual
                                     row[f"stage_{s}_fall_age_sum"]=age
                                     row[f"stage_{s}_diverged_falls"]=diverged
+                            if plan.name=="discovery":
+                                for speed in (10,16,25):
+                                    for gate in gates:
+                                        cell=cells.get(f"{prefix}_speed_{speed}/{gate}/{i}",{})
+                                        if profile!="discovery" and speed==16:
+                                            cell=cells.get(f"{prefix}/{gate}/{i}",{})
+                                        row[f"speed_{speed}_{gate}_attempts"]=cell.get("attempts",0)
+                                        row[f"speed_{speed}_{gate}_passes"]=cell.get("passes",0)
                             rows.append(row)
     stream=io.StringIO()
     writer=csv.DictWriter(stream,fieldnames=list(rows[0]))
@@ -653,7 +684,7 @@ def report(root,plan=DEFAULT):
     writer=csv.DictWriter(buf,fieldnames=list(rows[0]))
     writer.writeheader(); writer.writerows(rows)
     cliff=cliff_windows(root,plan) if plan.profile in ("cliff","engagement") else None
-    recovery=recovery_windows(root,plan) if plan.name in ("retention","simplicity","cold") else None
+    recovery=recovery_windows(root,plan) if plan.name in ("retention","simplicity","cold","discovery") else None
     out=root/plan.result
     tmp=out.with_suffix(".zip.partial")
     if out.exists():
@@ -766,12 +797,12 @@ def main(argv=None):
     p.add_argument("--root",required=True,type=Path)
     p.add_argument("--parent-root",type=Path,
         default=Path.home()/"emu-data/studies/ks150-abc-unattended-v2")
-    p.add_argument("--classroom",choices=("original","cliff","engagement","freedom","retention","simplicity","cold"),default="original")
+    p.add_argument("--classroom",choices=("original","cliff","engagement","freedom","retention","simplicity","cold","discovery"),default="original")
     a=p.parse_args(argv)
     from scripts.studio_bridge import legacy_eta_monitor
     plan={"original":DEFAULT,"cliff":cliff_plan(),"engagement":engagement_plan(),
           "freedom":freedom_plan(),"retention":retention_plan(),
-          "simplicity":simplicity_plan(),"cold":cold_plan()}[a.classroom]
+          "simplicity":simplicity_plan(),"cold":cold_plan(),"discovery":discovery_plan()}[a.classroom]
     with legacy_eta_monitor(a.root):
         go(a.root,a.parent_root,plan)
 

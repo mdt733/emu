@@ -1133,10 +1133,11 @@ class EmuMJXEnv(TaskSampler):
         self.live_skill_observer=bool(live_skill_observer)
         self.skill_reference_recovery_share = float(skill_reference_recovery_share)
         self.skill_practice_recovery_share=float(skill_practice_recovery_share)
-        from .live_skill_uphill import UP_STAGE_NAMES, uphill_heights
+        from .live_skill_uphill import UP_STAGE_NAMES, uphill_heights, practice_heights
         self.skill_uphill_heights=uphill_heights(skill_uphill_profile)
+        self.skill_uphill_practice_heights=practice_heights(skill_uphill_profile)
         self.skill_uphill_profile=skill_uphill_profile
-        uphill_share_cap=.25 if skill_uphill_profile in ('cliff','engagement') else .15
+        uphill_share_cap=.25 if skill_uphill_profile in ('cliff','engagement','discovery') else .15
         if (not np.isfinite([skill_uphill_reference_share,skill_uphill_practice_share]).all()
                 or not 0.<=skill_uphill_reference_share<=uphill_share_cap
                 or not 0.<=skill_uphill_practice_share<=uphill_share_cap
@@ -1153,6 +1154,8 @@ class EmuMJXEnv(TaskSampler):
         self.skill_uphill_stage=skill_uphill_stage
         if skill_adaptive_uphill and (not skill_uphill_practice_share or skill_uphill_stage!='none'):
             raise ValueError('Adaptive uphill needs practice and no static prerequisite stage')
+        if skill_uphill_profile=='discovery' and (skill_adaptive_uphill or skill_uphill_stage!='none'):
+            raise ValueError('Discovery practice and sentinel references have different heights; no paired tutor')
         self.skill_adaptive_uphill=bool(skill_adaptive_uphill)
         if skill_novice_fall_relief and (not skill_adaptive_uphill or skill_uphill_profile!='engagement'):
             raise ValueError('Novice fall relief requires the adaptive engagement classroom')
@@ -2070,7 +2073,7 @@ class EmuMJXEnv(TaskSampler):
                 approach_seen=stair_state[0],contact_seen=stair_state[1],
                 foot_streak=stair_state[2],feet_seen=stair_state[3],
                 traverse_streak=stair_state[4],traversed=stair_state[5],
-                controlled_mask=(state.skill_uphill_id>=0 if self.skill_uphill_profile=='engagement' else None),
+                controlled_mask=(state.skill_uphill_id>=0 if self.skill_uphill_profile in ('engagement','discovery') else None),
                 world_vx=data.qvel[:,0])
         if self.skill_uphill_reference_share>0.:
             from .live_skill_uphill import assigned_prerequisite_payment
@@ -2165,7 +2168,7 @@ class EmuMJXEnv(TaskSampler):
             timeout=timeout, terminal_fail=terminal_fail, done=done,
             transition_active=transition_active,
             cmd_resampled=cmd_resampled, fall_payment=fall_payment)
-        if self.skill_uphill_profile=='engagement':
+        if self.skill_uphill_profile in ('engagement','discovery'):
             out_metrics['skill_total_reward']=jnp.nan_to_num(reward)
             out_metrics['skill_full_fall_payment']=full_fall_payment
             out_metrics['skill_fall_relief']=fall_payment-full_fall_payment
@@ -3067,7 +3070,7 @@ class EmuMJXEnv(TaskSampler):
         if self.skill_uphill_reference_share>0.:
             from .live_skill_uphill import assigned_height
             exact=uphill_id>=0
-            xp,yp=carpet_exam_lip_profiles(jnp,assigned_height(jnp,uphill_id,self.skill_uphill_heights))
+            xp,yp=carpet_exam_lip_profiles(jnp,assigned_height(jnp,uphill_id,self.skill_uphill_heights,self.skill_uphill_practice_heights))
             xprof=jnp.where(exact[:,None],xp,xprof)
             yprof=jnp.where(exact[:,None],yp,yprof)
             slope,up,down=(jnp.where(exact,0.,v) for v in (slope,up,down))
@@ -3264,7 +3267,7 @@ class EmuMJXEnv(TaskSampler):
             params[P.skill_practice_weight_0:P.skill_practice_weight_5+1])
         academy_active=self._academy_birth(keys,params,focus_id,specialist_active,
             task[:,T.athletic_rehearsal])
-        from .live_skill_uphill import uphill_assignment,uphill_task,UP_APPROACH_M,birth_credit,UP_STAGE_NAMES
+        from .live_skill_uphill import uphill_assignment,uphill_task,UP_APPROACH_M,birth_credit,UP_STAGE_NAMES,assigned_speed
         uphill_id=uphill_assignment(jax,jnp,keys,academy_active,params[P.specialist_mix],
             self.skill_uphill_reference_share,self.skill_uphill_practice_share,
             params[P.skill_uphill_weight_0:P.skill_uphill_weight_5+1] if self.skill_adaptive_uphill else None)
@@ -3277,7 +3280,8 @@ class EmuMJXEnv(TaskSampler):
             bonuses=jnp.full((6,),4. if stage else 0.,dtype=jnp.float32)
         uphill_stage,uphill_bonus=birth_credit(jnp,uphill_id,stages,bonuses)
         if self.skill_uphill_reference_share>0.:
-            task=uphill_task(jnp,task,T,uphill_id,self.vx_hi_max,self.phase_speed_gain)
+            task=uphill_task(jnp,task,T,uphill_id,self.vx_hi_max,self.phase_speed_gain,
+                speed=assigned_speed(jax,jnp,keys,uphill_id,self.skill_uphill_profile))
         if self.skill_reference_recovery_share>0.:
             task=reference_task(jnp,task,T,reference_id,self.vx_hi_max,self.phase_speed_gain)
         data = self._birth_physics(

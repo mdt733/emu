@@ -1,6 +1,6 @@
 # EMU handover — Live Skill School
 
-**Updated 29 November 2026 — Transfer Lab.** Read this first when resuming the project in a
+**Updated 29 November 2026 — Discovery School.** Read this first when resuming the project in a
 new conversation. This file is the current research entry point, not an
 instruction to launch training. Check the live branch head before editing;
 the source IDs below identify implementation/evidence milestones.
@@ -9,10 +9,59 @@ the source IDs below identify implementation/evidence milestones.
 
 **Goal: a good school, not a selected good student.** Main and champion
 frozen. Keep one focused branch. Cold School V1 completed; its manifest is still the registered launch.
-Transfer Lab completed; manifest still registers it. No next treatment registered yet. Use the branch HEAD and
+Transfer Lab completed; Discovery School V1 is now registered. Use the branch HEAD and
 launch.json as the authoritative source; historical source IDs below
 are evidence, not launch instructions. Do not rerun Simplicity merely
 to update Studio. Read the next section before changing anything.
+
+### NEXT: Discovery School V1 — separate frontier from discovery
+
+Operator recalls earlier EMU climbing 80mm (unreliably, at expense
+of ordinary walking). Treat as credible historical observation, not
+verified under current KS150 profile. Current fixed practice has
+five of six heights in 28–32mm, ordinary Academy cap 55mm and
+ordinary stair cap 40mm. A reliable frontier is not physical ceiling.
+Do not turn a 4mm bottleneck into the objective of the entire school.
+
+Architecture: preserve ordinary locomotion, recovery, command, slopes,
+transitions and control; fixed sentinel reference is measurement, not
+a limit on exploration; practice samples below/at/far beyond reliable
+frontier. Retain old independent exams. Future teacher should measure
+a joint height/speed/approach capability surface, allocate limited
+discovery, consolidate successes, maintain all competencies, and
+evaluate continuous movement vs explicit commanded arrival separately.
+No assumption every tall lip can be climbed safely or reliably.
+
+Mechanism test U/W from two authenticated A/120M parents, 4096 worlds,
+240 updates each, target151519232, total125829120, exam seed9868.
+Both uniform, same .25/.25 conditional fixed uphill births, dense
+uniform recovery .50/.25. Reference stays 20/28/29/30/31/32mm at
+.16m/s for both. U practice identical to reference. W practice
+8/20/32/48/64/80mm uniformly, independent birth speed .10/.16/.25.
+Same 350-frame fixed lesson, .22m approach, existing physical
+milestones and reward, full fall penalty. No adaptive uphill or
+recovery in either arm; do not use height-indexed teacher on
+nonmatching practice and reference arrays. Preserve .055 ordinary
+terrain/Academy configured caps and .04 ordinary school cap; W exact
+practice fixture overrides the general earned envelope up to .080
+(as in existing exact real-prism 80mm examiner), NEVER governor
+promotion or changed model. Reference/ordinary cohorts unchanged
+by this override. Report actual height and speed separately in raw
+live observer and cliff_windows.csv; Studio pairs reference/practice
+height labels. GPU preflight checks actual 80mm physical births,
+all 18 height-speed cells, no credit, normal recovery and rollout
+integrity. No physical success required for random-actor preflight.
+
+Primary endpoints independent signed capability by height, pulse
+mission balance and survival; inspect 32–80mm discovery vs loss of
+flat gait/specialties. Exposure distribution is a combined treatment,
+not isolated speed-vs-height ablation. If W helps, reintroduce
+teacher only with actual joint evidence, then qualify cold starts.
+Do not promote single graduate. Frozen classroom-vs-exam mean/
+sampled diagnostic remains open; this study is a deliberate change
+of priority from microcliff tuning based on operator's bigger goal.
+Results results-live-skill-discovery.zip. No new reward or robot
+physics, no main/champion change. Full GPU verification pending.
 
 ### Latest completed evidence: Transfer Lab V1 (29 November)
 

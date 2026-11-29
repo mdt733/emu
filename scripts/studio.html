@@ -93,7 +93,7 @@ function inspect(s){
   chart("rewardChart",history,"reward_mean",1,"#83e4ce","rewardMin","rewardMax");
   chart("fallChart",history,"fall_rate",100,"#e7ba79","fallMin","fallMax");
   put("window",lesson?million(lesson.start_step)+" → "+million(lesson.end_step)+" · epoch "+lesson.policy_epoch:"Waiting for evidence");
-  rows("uphill",(lesson?.uphill_heights_m||[.004,.008,.012,.020,.028,.032]).map(v=>Math.round(v*1000)+" mm"),["reference_uphill/approach","reference_uphill/first_contact","reference_uphill/first_support","reference_uphill/each_foot_five","reference_uphill/traversed","reference_uphill/mission","practice_uphill/mission"],cells);
+  rows("uphill",(lesson?.uphill_heights_m||[.004,.008,.012,.020,.028,.032]).map((v,i)=>Math.round(v*1000)+(lesson?.uphill_practice_heights_m?" / "+Math.round(lesson.uphill_practice_heights_m[i]*1000):"")+" mm"),["reference_uphill/approach","reference_uphill/first_contact","reference_uphill/first_support","reference_uphill/each_foot_five","reference_uphill/traversed","reference_uphill/mission","practice_uphill/mission"],cells);
   const cliff=(lesson?.uphill_heights_m||[])[0]===.020;
   show("cliffMotion",cliff);
   rows("cliffFrames",(lesson?.uphill_heights_m||[]).map(v=>Math.round(v*1000)+" mm"),["forward_gt_005","reverse_lt_minus005","slow_abs_le_005","heading_aligned","command_016"].map(k=>"reference_uphill_before_approach_frame/"+k),cells);
