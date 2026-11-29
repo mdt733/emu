@@ -9,12 +9,103 @@ the source IDs below identify implementation/evidence milestones.
 
 **Goal: a good school, not a selected good student.** Main and champion
 frozen. Keep one focused branch. Cold School V1 and Transfer Lab
-completed; Discovery School V1 is now registered. Use the branch HEAD and
+completed; Discovery School V1 has also completed. No next treatment registered yet. Use the branch HEAD and
 launch.json as the authoritative source; historical source IDs below
 are evidence, not launch instructions. Do not rerun Simplicity merely
 to update Studio. Read the next section before changing anything.
 
-### NEXT: Discovery School V1 — separate frontier from discovery
+### Latest completed evidence: Discovery School V1 (29 November)
+
+results-live-skill-discovery.zip 3425199 bytes, 80 entries, CRC clean.
+Source 5f7d149e98b3f6531161795a7ab22f2da67b43d8. All 78 file-map
+checks and 6 pulse ZIP checks passed (84 checks, overlapping files).
+Checkpoint/actor binaries absent; not independently hashable here.
+Four students, all 151519232, 125829120 additional steps total, zero
+recorded rollback and NaN gradient skips. Paired configs differ only
+run_dir and skill_uphill_profile. Final PPO 39528–41603/s, elapsed
+795.6–893.2s/student. No Studio log in ZIP. Zero stage1–5 payments.
+
+Independent pulse parent/U/W (9868, 2048 each):
+9501 1614/1672/1576; 9502 1525/1571/1558.
+Pooled 3139/3243/3134 of4096. Family counts:
+command730/747/741 of768; control510/512/512 of512;
+resilience436/445/493 of512; slope529/550/446 of768;
+steps427/478/430 of1024; transition507/511/512 of512.
+Survival3795/3921/3980 of4096. W loses overall both pairs,
+resilience improves and survival rises, but slope/step mission
+competence declines vs U. Do not equate survival with compliance.
+
+Signed traversals parent/U/W of200 per direction per seed:
+9501 up27/49/10 down64/78/59;
+9502 up29/30/33 down80/88/47.
+Pooled up56/79/43, down144/166/106.
++32mm 0/1/5 of20; none >=36mm. W slightly improves upper edge
+relative to U, but loses broad stair competence. Strict destination
+parent/U/W 0/1/3 of800 combined signed trials. Historical examiner
+slip bias remains; no claim of stronger practical mission based on
+strict destination count.
+
+Wide practice all windows by height: n, controlled approach, first
+contact, first sustained support, bilateral, traversal, mission,survival:
+8 1235,1232,1235,1234,1110,1025,1024,1234;
+20 1225,1221,1221,1215,1054,953,953,1199;
+32 1256,659,283,257,166,104,98,1140;
+48 1210,245,7,4,1,0,0,965;
+64 1240,196,9,7,0,0,0,395;
+80 1274,144,11,9,0,0,0,59.
+3724 >=48mm attempts, 27 first contacts, one bilateral, zero traversals.
+Speed .10/.16/.25 counts at32: attempts426/430/400, approach30/236/393,
+contact1/55/227, traversals0/28/76, survived423/410/307.
+At48 approaches0/2/243 and contact0/0/7;
+64 approaches0/3/193 and contacts0/0/9;
+80 approaches0/1/143 and contacts1/0/10. Faster command more likely
+to engage; no tall traversals. Do not infer intention from avoidance.
+W actual practice frames .03135/.03182 of each student's global
+budget vs U .04024/.04037 despite matched conditional birth shares.
+W tall practice frames at48/64/80: 374409/212090/95976 of62914560
+total W frames; only ~1.085% across tall steps, .153% at80.
+Falls end episodes quickly; birth quotas are not equal experience
+quotas. Frame/complete-birth ratios affected by partial lives.
+
+Late reference windows >=145227776: traversal pass/attempt U vs W,
+20 237/264 vs209/237;28 159/235 vs188/252;
+29 134/230 vs161/241;30 107/243 vs131/258;
+31 77/231 vs88/231;32 40/225 vs40/231.
+32 per seed U/W 9501 40/106 vs30/103,9502 0/119 vs10/128.
+All reference U/W 2525/7311 vs2788/7459.
+Recovery reference U/W1547/2013 vs1521/2038, practice787/1020
+vs744/1002. Narrow fixed recovery proxy does not track broad resilience.
+
+Interpretation: widening exposure is not enough to discover new motor
+skills. No evidence of 80mm feasibility under CURRENT KS150 config;
+operator's earlier 80mm success is credible but may be another mechanical
+or reward recipe. Need establish why first-contact bottleneck persists.
+Source audit: live_skill_uphill.uphill_task sets T.step_height=.012
+for EVERY fixed uphill lesson, even 80mm. This is an existing actor
+command (environment._base_obs), not actual terrain height. rewards.py
+_physical_qualities clips raw_swing at target; environment normalizes
+phase lift proxies by same target. May saturate incentive for large
+clearance and bias existing gait. Not a hard physical limit or proven
+cause. Actual age-dependent shaping strength must be audited before
+changing rewards. User intended outcomes-only after60M; verify current
+recipe rather than assume. Do not put privileged exact lip height into
+actor observation; if varying existing step-height command, use a
+realizable external command and evaluate transfer with ordinary inputs.
+
+Recommended next: movement-discovery diagnostic before another
+training sweep. Compare frozen classroom vs examiner and mean vs
+sampled action, examine actual pre-lip foot trajectories, clearance,
+ToF coverage, joint ROM/torque saturation and support transfer,
+separate avoidance/fall. If needed compare old successful 80mm
+mechanical/lesson recipe after authenticating source. Test targeted
+movement exploration with foothold acquisition, achievable graded
+intermediate tasks and bounded practice frame budget, not larger
+sparse success bonuses or blindly increasing difficult births. Keep
+ordinary maintenance, independent walking outcomes, distinct forward
+travel/commanded arrival and unchanged historical exam panel.
+No new code/manifest in results review. Main/champion frozen.
+
+### Completed launch contract: Discovery School V1 — separate frontier from discovery
 
 Operator recalls earlier EMU climbing 80mm (unreliably, at expense
 of ordinary walking). Treat as credible historical observation, not
