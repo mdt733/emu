@@ -160,3 +160,20 @@ def test_cold_plan_random_init_and_matched_budget():
     assert dict(q.arms)["H"]==("--skill-adaptive-uphill",*dict(q.arms)["U"])
     assert "--skill-novice-fall-relief" not in dict(q.arms)["H"]
     assert "--skill-adaptive-recovery" not in dict(q.arms)["H"]
+
+
+def test_discovery_plan_only_changes_practice_profile():
+    q=p.discovery_plan()
+    assert q.target==151519232 and q.updates==240 and q.exam_seed==9868
+    assert q.seeds==(9501,9502) and q.uphill_share==.25
+    assert q.profile_for("U")=="engagement" and q.profile_for("W")=="discovery"
+    a=dict(q.arms)
+    assert a["U"][:-1]==a["W"][:-1]
+    for name,flags in q.arms:
+        complete=(*q.common,*flags)
+        assert complete.count("--skill-uphill-profile")==1
+        assert "--skill-adaptive-uphill" not in complete
+        assert "--skill-novice-fall-relief" not in complete
+        assert "--skill-adaptive-recovery" not in complete
+        for flag in ("--terrain-step-max-m","--academy-height-cap-m"):
+            assert complete[complete.index(flag)+1]==".055"

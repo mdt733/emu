@@ -28,7 +28,7 @@ def studio_state(checkout):
 
 
 def companion_command(checkout, env):
-    if env.get("EMU_STUDIO_UI_REV")=="eta-v3-transfer": return None
+    if env.get("EMU_STUDIO_UI_REV")=="eta-v4-discovery": return None
     state=studio_state(checkout)
     if state is None: return None
     checkout=Path(checkout).resolve()

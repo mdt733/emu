@@ -8,8 +8,8 @@ the source IDs below identify implementation/evidence milestones.
 ## Read first — current status (29 November)
 
 **Goal: a good school, not a selected good student.** Main and champion
-frozen. Keep one focused branch. Cold School V1 completed; its manifest is still the registered launch.
-Transfer Lab completed; Discovery School V1 is now registered. Use the branch HEAD and
+frozen. Keep one focused branch. Cold School V1 and Transfer Lab
+completed; Discovery School V1 is now registered. Use the branch HEAD and
 launch.json as the authoritative source; historical source IDs below
 are evidence, not launch instructions. Do not rerun Simplicity merely
 to update Studio. Read the next section before changing anything.
@@ -62,6 +62,18 @@ sampled diagnostic remains open; this study is a deliberate change
 of priority from microcliff tuning based on operator's bigger goal.
 Results results-live-skill-discovery.zip. No new reward or robot
 physics, no main/champion change. Full GPU verification pending.
+
+Local validation: extracted candidate height/speed/assignment helpers
+(not a full repository checkout) passed 2 CPU pytest/JAX tests. In
+4096 all-eligible births, 2068 ordinary / 1030 reference / 998 practice,
+all 18 practice cells populated (36–74 births each), reference and
+ordinary height/command inputs unchanged. Full observer, launcher,
+PPO/MJX physical fixture and GPU tests not executed locally; MuJoCo,
+Optax and Flax unavailable. Actual task speed and geometry assertions
+in preflight must pass. New manifest, separate arm-specific practice
+contract and CSV stratification checks. Prior ETA controllers get new
+companion to label differing practice/reference heights; not verified
+in Windows. Old 8770 interface may still display narrow labels.
 
 ### Latest completed evidence: Transfer Lab V1 (29 November)
 

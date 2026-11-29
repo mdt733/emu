@@ -67,6 +67,12 @@ class StudyPlan:
                     updates=self.updates,target=self.target,exam_seed=self.exam_seed,
                     total_additional_steps=len(self.seeds)*len(self.arms)*self.updates*WORLDS*ROLLOUT,
                     uphill_share=self.uphill_share,result=self.result)
+        if self.name=="discovery":
+            from emu.live_skill_uphill import uphill_heights,practice_heights,UP_DISCOVERY_SPEEDS
+            base["sentinel_reference_heights_m"]=list(uphill_heights(self.profile))
+            base["practice_contract"]={a:dict(heights_m=list(practice_heights(self.profile_for(a))),
+                speeds_mps=list(UP_DISCOVERY_SPEEDS if self.profile_for(a)=="discovery" else (.16,)))
+                for a,_ in self.arms}
         return base
 
 DEFAULT=StudyPlan("original","ladder",tuple(ARMS.items()),tuple(COMMON),
@@ -627,6 +633,10 @@ def cliff_windows(root,plan):
                                             cell=cells.get(f"{prefix}/{gate}/{i}",{})
                                         row[f"speed_{speed}_{gate}_attempts"]=cell.get("attempts",0)
                                         row[f"speed_{speed}_{gate}_passes"]=cell.get("passes",0)
+                                for gate in gates:
+                                    for count in ("attempts","passes"):
+                                        if sum(row[f"speed_{speed}_{gate}_{count}"] for speed in (10,16,25))!=row[f"{gate}_{count}"]:
+                                            raise RuntimeError("Discovery speed stratification differs from totals")
                             rows.append(row)
     stream=io.StringIO()
     writer=csv.DictWriter(stream,fieldnames=list(rows[0]))
