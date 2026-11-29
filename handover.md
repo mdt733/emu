@@ -9,12 +9,96 @@ the source IDs below identify implementation/evidence milestones.
 
 **Goal: a good school, not a selected good student.** Main and champion
 frozen. Keep one focused branch. Cold School V1 completed; its manifest is still the registered launch.
-Next registered launch: Transfer Lab; no new graduate training treatment. Use the branch HEAD and
+Transfer Lab completed; manifest still registers it. No next treatment registered yet. Use the branch HEAD and
 launch.json as the authoritative source; historical source IDs below
 are evidence, not launch instructions. Do not rerun Simplicity merely
 to update Studio. Read the next section before changing anything.
 
-### NEXT: Transfer Lab V1 (no graduate training)
+### Latest completed evidence: Transfer Lab V1 (29 November)
+
+Archive results-cold-transfer.zip, 1463922 bytes, 109 entries, CRC clean,
+source a8abea4ffdd0bafb2d9f9eec8f5acc2d6e71e4c6. All 21 case receipts
+match progress record; 84/84 receipt file hashes match. All 18 exam
+manifest actor digests match registered six frozen graduates, no optimizer
+updates in exams, first life only. Reconstructed all 720 curve rows
+from 7200 raw world records at two horizons; exact match.
+Recorded case wall sum 1135.54s (18m56s), not full campaign wall time:
+first exam 131.34s, other 17 53.21–57.61s, three audits 21.87–22.27s.
+No Studio log, no verification of browser/ETA display.
+
+For steps 4–32mm inclusive, 960 assigned trials per speed, pooled six
+students. Columns: lead, both feet, near +10cm, controlled +60cm,
+5-frame destination without slip, strict destination, survival.
+0.10 at350: 775,452,351,0,4,0,959; at1200:
+789,785,680,321,347,85,957.
+0.16 at350: 854,696,557,393,423,7,959; at1200:
+862,803,653,464,439,8,956.
+0.25 at350: 945,611,376,379,329,2,942; at1200:
+947,614,377,399,329,2,941.
+All 2400 trials per speed incl taller heights, at1200:
+near 680/653/398, controlled 321/464/413, relaxed destination
+347/439/338, strict 85/8/2, survival 1989/1965/1780.
+Same-trajectory horizon measurements not independent attempts.
+Near and far have different physical predicates, not nested gates.
+
+Controlled traversal within 1200 frames, per height (120 attempts
+per speed; speeds .10/.16/.25):
+4mm 49/67/53; 8 52/67/61; 12 59/75/51; 16 49/67/69;
+20 50/66/56; 24 45/55/46; 28 17/59/35; 32 0/8/28;
+36 0/0/14; >=40 none. Speed matters: slow allows more time but
+doesn't engage the 32mm lip even at 1200; .25 gets 107/120 lead
+contacts and 52/120 bilateral at32, .16 gets 23 and22, .10 zero.
+Survival at32 119/117/110 of120. At .16, near gate at32 is only
+3/120 at350 and14/120 at1200 vs ~54–58% late live classroom.
+Therefore stricter far gate and insufficient time alone cannot
+explain transfer; same nominal speed/near gate still weak.
+Live training PPO samples actions, frozen matrix uses clipped actor
+mean (confirmed source). Academy and examiner birth/task/command/
+normalizer/sensor and termination paths may also differ. Need
+isolate stochastic vs mean action and training vs exam reset/task
+distribution on frozen policies, not assume which causes gap.
+No explicit stopping command or speed threshold in strict destination
+predicate; it requires 5 consecutive aligned/supported/upright/
+clean/low-slip frames within +/-7cm X and +/-12cm Y. Relaxing only
+slip yields 347 vs85,439 vs8,338 vs2 at 1200; pronounced speed bias.
+Not evidence robot should stop to complete forward velocity command.
+Retain old official exams unchanged for historical comparability;
+separately report continuous movement and explicit stop mission
+when stop is actually commanded.
+
+U/H controlled at1200 pooled all heights by speed:
+155/166,220/244,191/222 of1200; H modest lead at all speeds.
+At32 .16 U/H 1/7 of60, .25 13/15 of60.
+At .16 <=32mm far by seed U/H: 82/75,81/84,57/85 of160.
+Not universal paired win. Only six frozen training replicates.
+
+Repro audit all 3 completed 262144 steps, seed9601, 4096 worlds,
+2 updates each. U vs U-repeat configs differ only run_dir;
+U vs H also skill_adaptive_uphill. All initial params/optimizer/
+observations/RNG hashes equal; U/H lesson packet differs as expected.
+Final params, optimizer, normalizer hashes all differ even U vs
+U-repeat. Audit final reward_mean .122813/.122808/.122832,
+fall_rate .982434 each, vx_mean .436505/.436499/.436501,
+zero recorded rollback/NaN skips. Tiny aggregate differences,
+bitwise inequality not evidence of large early divergence nor
+proof of specific GPU kernel cause. Repeated matched seeds are
+statistical replicates, not exact counterfactual trajectories.
+Short audit doesn't isolate magnitude at 40M; no evidence of
+broken initialization. Source confirms uniform and adaptive
+practice use same categorical RNG stream before intervention.
+
+Next recommendation: bridge the frozen training/exam distributions
+before another large training run. Test actual frozen classroom
+reset and command protocol vs examiner, with mean vs sampled actions
+in separately marked diagnostics, and retain no-reward fixed reference.
+Then develop a diversified speed/approach/distance lesson and
+distinct continuous-traversal vs commanded stop missions; promote
+no school based on current result. Keep no privileged actor inputs,
+main/champion frozen. Consider speed variation in all terrain
+specialties, not simply increasing one fixed speed. No new code or
+manifest changes in this review.
+
+### Completed launch contract: Transfer Lab V1 (no graduate training)
 
 Magic button launches scripts.cold_transfer against the exact completed
 cold study root ks150-live-skill-cold-v1-6052964d9169. Authenticate all
