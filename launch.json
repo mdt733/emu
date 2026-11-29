@@ -1,25 +1,27 @@
 {
   "schema": "emu.launch.v1",
-  "id": "ks150-live-skill-discovery-v1",
-  "title": "Discovery School · explore beyond the frontier",
-  "description": "Matched uniform reference and practice budgets. U narrow fixed speed; W wide practice 8–80mm at .10/.16/.25 m/s. Same sentinel references, ordinary Academy and recovery. No adaptive reward or physics change.",
+  "id": "ks150-live-skill-movement-v1",
+  "title": "Movement Discovery · acquire new movements",
+  "description": "Matched wide practice at 8–80mm and .10/.16/.25 m/s. W baseline, L independently sampled lift commands, O removes two direct style payments in practice only. Same references and exams.",
   "module": "scripts.live_skill_pilot",
   "args": [
     "--classroom",
-    "discovery",
+    "movement",
     "--root",
     "{study_root}",
     "--parent-root",
     "{parent_root}"
   ],
   "parent_study": "ks150-abc-unattended-v2",
-  "result": "results-live-skill-discovery.zip",
+  "result": "results-live-skill-movement.zip",
   "worlds": 4096,
   "students": [
-    "U-s9501",
     "W-s9501",
-    "W-s9502",
-    "U-s9502"
+    "L-s9501",
+    "O-s9501",
+    "O-s9502",
+    "L-s9502",
+    "W-s9502"
   ],
   "parent_step": 120061952,
   "target_step": 151519232,

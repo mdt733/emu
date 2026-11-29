@@ -9,10 +9,54 @@ the source IDs below identify implementation/evidence milestones.
 
 **Goal: a good school, not a selected good student.** Main and champion
 frozen. Keep one focused branch. Cold School V1 and Transfer Lab
-completed; Discovery School V1 has also completed. No next treatment registered yet. Use the branch HEAD and
+completed; Discovery School V1 has also completed. Movement Discovery V1 is the next registered treatment. Use the branch HEAD and
 launch.json as the authoritative source; historical source IDs below
 are evidence, not launch instructions. Do not rerun Simplicity merely
 to update Studio. Read the next section before changing anything.
+
+### NEXT: Movement Discovery V1
+
+Audit confirmed foundation schedule changes lesson allocation, NOT
+the eight baseline reward weights. At 150M direct clearance .16 and
+smoothness .12 remain, as do gait-style proxies in posture/contact/
+locomotion. Do not claim outcomes-only training. User's long-term
+0–20M gait, 20–40M transition, >=60M outcomes-only goal still open.
+
+W/L/O matched A/120M parent pairs (9501/9502), 4096 worlds, 240
+updates/student, target151519232, total188743680 new steps, exam9869.
+W repeats wide discovery. L independently samples existing lift
+command 12/36/60mm, uniformly, only practice; never derives command
+from actual terrain height. O retains 12mm command and removes
+only direct weighted clearance/smoothness payments in practice,
+without redistribution. O is a local ablation, not outcomes-only.
+Both reference and ordinary rewards unchanged, no reduced fall
+penalty, no new privileged actor input, no physics change.
+Both test mechanisms separately, not their interaction. Same
+8/20/32/48/64/80mm practice, .10/.16/.25 m/s, 350-frame horizon;
+sentinel 20/28/29/30/31/32mm at .16, 12mm command, same conditional
+birth shares, dense recovery, no adaptive allocation. L can form
+54 height/speed/lift cells; analyze actual exposure, not assume
+equal frame budgets. Independent exams use ordinary commands; L
+must transfer without requested extra lift to claim autonomy.
+
+Raw live JSONL includes movement_approach_frame/{gate}/{bin}
+bin=cohort_id*9+speed_index*3+lift_index (cohort_id 0..5 ref,
+6..11 practice, speeds .10/.16/.25, lift .012/.036/.060).
+Root x .65..1m, nondiverged frames only. Threshold counts for
+swing-clearance proxy >=32/48/64/80mm, peak torque ratio>=.95,
+joint pressure>.05, all ToF rays valid, removed style payment>0.
+Not full foot trajectories, not direct obstacle detection or
+per-episode maximum. Terminal cells {reference,practice}_uphill_
+movement/{gate}/{bin} use height_index*9+speed_index*3+lift_index.
+Physical gates and survival separated. Existing cliff CSV reports
+height/speed, raw logs preserve lift strata. Preflight all three
+profiles, check physical births, 360 input contract, reward scope
+and genuine 12-update PPO. No GPU run yet.
+
+Use same parent roots, main and champion frozen. Results:
+results-live-skill-movement.zip. Frozen classroom/exam mean vs
+sampled test and full movement/ToF geometry diagnostic still open.
+No claim 80mm physical success until observed on current model.
 
 ### Latest completed evidence: Discovery School V1 (29 November)
 

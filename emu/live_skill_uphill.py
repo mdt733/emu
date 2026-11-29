@@ -12,11 +12,13 @@ UP_CLIFF_HEIGHTS_M=(.020,.028,.029,.030,.031,.032)
 # the ordinary terrain and Academy governors keep their original caps.
 UP_DISCOVERY_HEIGHTS_M=(.008,.020,.032,.048,.064,.080)
 UP_DISCOVERY_SPEEDS=(.10,.16,.25)
+DISCOVERY_PROFILES=('discovery','lift-discovery','style-discovery')
+UP_LIFT_TARGETS_M=(.012,.036,.060)
 
 
 def uphill_heights(profile='ladder'):
     if profile=='ladder': return UP_HEIGHTS_M
-    if profile in ('cliff','engagement','discovery'): return UP_CLIFF_HEIGHTS_M
+    if profile in ('cliff','engagement',*DISCOVERY_PROFILES): return UP_CLIFF_HEIGHTS_M
     raise ValueError('Unknown uphill lesson profile')
 
 UP_VX=.16
@@ -49,7 +51,7 @@ def uphill_assignment(jax,xp,keys,academy,mix,reference_share,practice_share,wei
 
 
 def practice_heights(profile):
-    return UP_DISCOVERY_HEIGHTS_M if profile=='discovery' else uphill_heights(profile)
+    return UP_DISCOVERY_HEIGHTS_M if profile in DISCOVERY_PROFILES else uphill_heights(profile)
 
 
 def assigned_height(xp,ids,heights=UP_HEIGHTS_M,practice=None):
@@ -60,13 +62,21 @@ def assigned_height(xp,ids,heights=UP_HEIGHTS_M,practice=None):
 
 
 def assigned_speed(jax,xp,keys,ids,profile):
-    if profile!='discovery':
+    if profile not in DISCOVERY_PROFILES:
         return xp.full(ids.shape,UP_VX,dtype=xp.float32)
     index=jax.vmap(lambda k:jax.random.randint(jax.random.fold_in(k,50614),(),0,3))(keys)
     return xp.where(ids>=6,xp.asarray(UP_DISCOVERY_SPEEDS,dtype=xp.float32)[index],UP_VX)
 
 
-def uphill_task(xp,task,T,ids,vx_hi,phase_gain,*,speed=None):
+def assigned_lift(jax,xp,keys,ids,profile):
+    # Independent realizable operator command; no actual lip height input.
+    if profile!='lift-discovery':
+        return xp.full(ids.shape,.012,dtype=xp.float32)
+    index=jax.vmap(lambda k:jax.random.randint(jax.random.fold_in(k,50615),(),0,3))(keys)
+    return xp.where(ids>=6,xp.asarray(UP_LIFT_TARGETS_M,dtype=xp.float32)[index],.012)
+
+
+def uphill_task(xp,task,T,ids,vx_hi,phase_gain,*,speed=None,lift=None):
     from .environment import command_phase_rate
     active=ids>=0
     speed=xp.full(ids.shape,UP_VX,dtype=xp.float32) if speed is None else speed
@@ -75,7 +85,8 @@ def uphill_task(xp,task,T,ids,vx_hi,phase_gain,*,speed=None):
         task=task.at[:,col].set(xp.where(active,0.,task[:,col]))
     task=task.at[:,T.vx].set(xp.where(active,speed,task[:,T.vx]))
     task=task.at[:,T.sensor_scale].set(xp.where(active,UP_SENSOR_SCALE,task[:,T.sensor_scale]))
-    task=task.at[:,T.step_height].set(xp.where(active,.012,task[:,T.step_height]))
+    lift=xp.full(ids.shape,.012,dtype=xp.float32) if lift is None else lift
+    task=task.at[:,T.step_height].set(xp.where(active,lift,task[:,T.step_height]))
     phase=command_phase_rate(speed,xp.zeros(ids.shape),vx_hi,phase_gain,xp.ones(ids.shape))
     return task.at[:,T.phase_rate].set(xp.where(active,phase,task[:,T.phase_rate]))
 

@@ -186,6 +186,20 @@ def training_reward(m, regime, *, xp, motor_guidance_weight=0.0,
     return reward, {**terms, **{f'weighted_{name}': value for name, value in payments.items()},
                     'weighted_motor_cost': motor_payment}
 
+def remove_discovery_style_payments(xp,reward,terms,ids):
+    """Only remove direct clearance and smoothness payments in practice.
+    Remaining rewards still include style proxies, not outcomes-only.
+    """
+    take=(ids>=6)&(ids<12)
+    terms=dict(terms)
+    removed=xp.zeros_like(reward)
+    for key in ('weighted_clearance','weighted_smoothness'):
+        value=terms[key]
+        removed=removed+xp.where(take,value,0.)
+        terms[key]=xp.where(take,0.,value)
+    return xp.where(take,reward-removed,reward),terms,removed
+
+
 def weighted_training_terms(*, alive, locomotion, posture, contact,
                             anti_slip, clearance, smoothness, joint_safety,
                             stepping_gate, motor_cost=None):

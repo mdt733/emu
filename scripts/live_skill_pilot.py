@@ -67,12 +67,19 @@ class StudyPlan:
                     updates=self.updates,target=self.target,exam_seed=self.exam_seed,
                     total_additional_steps=len(self.seeds)*len(self.arms)*self.updates*WORLDS*ROLLOUT,
                     uphill_share=self.uphill_share,result=self.result)
-        if self.name=="discovery":
+        if self.name in ("discovery","movement"):
             from emu.live_skill_uphill import uphill_heights,practice_heights,UP_DISCOVERY_SPEEDS
             base["sentinel_reference_heights_m"]=list(uphill_heights(self.profile))
             base["practice_contract"]={a:dict(heights_m=list(practice_heights(self.profile_for(a))),
-                speeds_mps=list(UP_DISCOVERY_SPEEDS if self.profile_for(a)=="discovery" else (.16,)))
+                speeds_mps=list(UP_DISCOVERY_SPEEDS if self.profile_for(a) in ("discovery","lift-discovery","style-discovery") else (.16,)))
                 for a,_ in self.arms}
+            if self.name=="movement":
+                from emu.live_skill_uphill import UP_LIFT_TARGETS_M
+                for a in base["practice_contract"]:
+                    profile=self.profile_for(a)
+                    base["practice_contract"][a].update(
+                        lift_commands_m=list(UP_LIFT_TARGETS_M if profile=="lift-discovery" else (.012,)),
+                        remove_direct_style_payments=profile=="style-discovery")
         return base
 
 DEFAULT=StudyPlan("original","ladder",tuple(ARMS.items()),tuple(COMMON),
@@ -156,6 +163,16 @@ def discovery_plan():
         tuple(common),240,9868,.25,"results-live-skill-discovery.zip")
 
 
+def movement_plan():
+    base=discovery_plan()
+    wide=dict(base.arms)["W"]
+    return StudyPlan("movement","engagement",(
+        ("W",wide),
+        ("L",(*wide[:-1],"lift-discovery")),
+        ("O",(*wide[:-1],"style-discovery"))),
+        base.common,240,9869,.25,"results-live-skill-movement.zip")
+
+
 def publish_copy(src,dst,digest):
     dst.parent.mkdir(parents=True,exist_ok=True)
     if dst.exists():
@@ -214,19 +231,27 @@ def smoke(root,commit,plan=DEFAULT):
           "--device","cuda","--prisms","--ppo","--full-update",
           "--stair-survival-curriculum","--live-recovery-smoke","--live-uphill-smoke",
           "--benchmark-updates","12"]
-    smoke_profile="discovery" if plan.name=="discovery" else plan.profile
+    smoke_profile="discovery" if plan.name in ("discovery","movement") else plan.profile
     if smoke_profile!="ladder": args+=["--uphill-profile",smoke_profile]
     if plan.name in ("freedom","retention","simplicity"): args+=["--novice-fall-relief"]
-    if plan.name in ("retention","simplicity","cold","discovery"):
+    if plan.name in ("retention","simplicity","cold","discovery","movement"):
         args+=["--recovery-reference-share",".50","--recovery-practice-share",".25"]
+    variants=[args]
+    if plan.name=="movement":
+        variants=[]
+        for profile in ("discovery","lift-discovery","style-discovery"):
+            variant=list(args)
+            variant[variant.index("--uphill-profile")+1]=profile
+            variants.append(variant)
     expected=dict(source_commit=commit,args=args)
+    if plan.name=="movement": expected["variants"]=variants
     if receipt.exists():
         if read(receipt)!=expected:
             raise RuntimeError("Acceptance receipt identity mismatch")
         return
     print("PRECHECK: both mature lesson families, 12 updates",flush=True)
     with timed_stage("acceptance","study"):
-        call(*args)
+        for variant in variants: call(*variant)
         write_new(receipt,expected)
 
 
@@ -341,9 +366,9 @@ def live_coverage(run,commit,plan=DEFAULT,profile=None):
             if (row["source_commit"]!=commit or row["worlds"]!=WORLDS
                     or not plan.parent_step<=row["start_step"]<row["end_step"]<=plan.target
                     or (profile!="ladder" and row.get("uphill_heights_m")!=list(uphill_heights(profile)))
-                    or (profile in ("engagement","discovery") and (row.get("uphill_profile")!=profile
+                    or (profile in ("engagement","discovery","lift-discovery","style-discovery") and (row.get("uphill_profile")!=profile
                          or not isinstance(row.get("uphill_motion_reward_sums"),dict)))
-                    or (profile=="discovery" and row.get("uphill_practice_heights_m")!=list(practice_heights(profile)))
+                    or (profile in ("discovery","lift-discovery","style-discovery") and row.get("uphill_practice_heights_m")!=list(practice_heights(profile)))
                     or (plan.name in ("freedom","retention","simplicity") and not isinstance(row.get("uphill_fall_cost_sums"),dict))
                     or row["world_frames"]!=row["end_step"]-row["start_step"]
                     or (previous is not None and row["start_step"]!=previous)):
@@ -543,7 +568,7 @@ def compare(root,plan=DEFAULT):
             row=dict(training_seed=seed,exam_seed=plan.exam_seed,exam=key[0],
                 task=key[1],gate=key[2],attempts_each=n,parent_pass=p)
             row.update({f"{a}_pass":v for a,v in k.items()})
-            baseline="U" if "U" in k else "F"
+            baseline="U" if "U" in k else "W" if "W" in k else "F"
             row.update({f"{a}_minus_{baseline}_pp":round(100*(v-k[baseline])/n,6)
                         for a,v in k.items() if a!=baseline})
             if "F" in k and "H" in k: row["F_minus_H_pp"]=round(100*(k["F"]-k["H"])/n,6)
@@ -591,7 +616,7 @@ def cliff_windows(root,plan):
                                 cell=cells.get(f"reference_uphill_before_approach_frame/{gate}/{i}",{}) if cohort=="reference" else {}
                                 row[gate+"_frames"]=cell.get("attempts","")
                                 row[gate+"_pass_frames"]=cell.get("passes","")
-                            if profile in ("engagement","discovery"):
+                            if profile in ("engagement","discovery","lift-discovery","style-discovery"):
                                 for s in range(6):
                                     key=f"practice_uphill_stage_{s}"
                                     credit=cells.get(f"{key}_frames/{i}",{})
@@ -625,11 +650,11 @@ def cliff_windows(root,plan):
                                     row[f"stage_{s}_actual_fall_cost"]=-actual
                                     row[f"stage_{s}_fall_age_sum"]=age
                                     row[f"stage_{s}_diverged_falls"]=diverged
-                            if plan.name=="discovery":
+                            if plan.name in ("discovery","movement"):
                                 for speed in (10,16,25):
                                     for gate in gates:
                                         cell=cells.get(f"{prefix}_speed_{speed}/{gate}/{i}",{})
-                                        if profile!="discovery" and speed==16:
+                                        if profile not in ("discovery","lift-discovery","style-discovery") and speed==16:
                                             cell=cells.get(f"{prefix}/{gate}/{i}",{})
                                         row[f"speed_{speed}_{gate}_attempts"]=cell.get("attempts",0)
                                         row[f"speed_{speed}_{gate}_passes"]=cell.get("passes",0)
@@ -694,7 +719,7 @@ def report(root,plan=DEFAULT):
     writer=csv.DictWriter(buf,fieldnames=list(rows[0]))
     writer.writeheader(); writer.writerows(rows)
     cliff=cliff_windows(root,plan) if plan.profile in ("cliff","engagement") else None
-    recovery=recovery_windows(root,plan) if plan.name in ("retention","simplicity","cold","discovery") else None
+    recovery=recovery_windows(root,plan) if plan.name in ("retention","simplicity","cold","discovery","movement") else None
     out=root/plan.result
     tmp=out.with_suffix(".zip.partial")
     if out.exists():
@@ -807,12 +832,12 @@ def main(argv=None):
     p.add_argument("--root",required=True,type=Path)
     p.add_argument("--parent-root",type=Path,
         default=Path.home()/"emu-data/studies/ks150-abc-unattended-v2")
-    p.add_argument("--classroom",choices=("original","cliff","engagement","freedom","retention","simplicity","cold","discovery"),default="original")
+    p.add_argument("--classroom",choices=("original","cliff","engagement","freedom","retention","simplicity","cold","discovery","movement"),default="original")
     a=p.parse_args(argv)
     from scripts.studio_bridge import legacy_eta_monitor
     plan={"original":DEFAULT,"cliff":cliff_plan(),"engagement":engagement_plan(),
           "freedom":freedom_plan(),"retention":retention_plan(),
-          "simplicity":simplicity_plan(),"cold":cold_plan(),"discovery":discovery_plan()}[a.classroom]
+          "simplicity":simplicity_plan(),"cold":cold_plan(),"discovery":discovery_plan(),"movement":movement_plan()}[a.classroom]
     with legacy_eta_monitor(a.root):
         go(a.root,a.parent_root,plan)
 
