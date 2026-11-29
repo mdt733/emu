@@ -1099,7 +1099,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
              motion_sum,abs_yaw_sum,bad_sum,min_gravity,
              slip_sum,energy_sum,tail_motion,tail_yaw,tail_frames,
              quiet_streak,quiet_max,transition_a,transition_b,
-             transition_c)=carry
+             transition_c,near_streak,near_pass,relaxed_streak,relaxed_pass,max_goal_streak)=carry
             # Each world can run its own signed forward / stop / reverse
             # command without a separate GPU compile or long trace.
             cmd_now=jnp.where(
@@ -1216,6 +1216,19 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             goal_window_all=goal_window_all | qualified
             stable_streak=jnp.where(qualified,stable_streak+1,0)
             complete=complete | (stable_streak>=5)
+            if snapshot_frame is not None:
+                # Diagnostic nursery-like gate, using real exam contacts.
+                # Keep official traversal and completion predicates intact.
+                near_ok=(feet_ready & (xy[:,0]>=TILE_M+.10) &
+                         (xy[:,0]<2*TILE_M) & (jnp.abs(xy[:,1]-.5*TILE_M)<=.25) &
+                         (jnp.abs(jnp.arctan2(jnp.sin(m['physical_heading_rad_after_step']),
+                            jnp.cos(m['physical_heading_rad_after_step'])))<=.55) &
+                         upright & supported & clean_contact & jnp.any(valid_feet,axis=1))
+                near_streak=jnp.where(near_ok,near_streak+1,0)
+                near_pass=near_pass | (near_streak>=5)
+                relaxed_streak=jnp.where(safe_without_slip,relaxed_streak+1,0)
+                relaxed_pass=relaxed_pass | (relaxed_streak>=5)
+                max_goal_streak=jnp.maximum(max_goal_streak,stable_streak)
             # Traversal: genuine sustained top contact on EACH foot,
             # followed by 5 frames beyond +60cm, upright and aligned.
             # Dynamic stance slip is allowed; this is not a stop test.
@@ -1272,7 +1285,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                     motion_sum,abs_yaw_sum,bad_sum,min_gravity,
                     slip_sum,energy_sum,tail_motion,tail_yaw,tail_frames,
                     quiet_streak,quiet_max,transition_a,transition_b,
-                    transition_c)
+                    transition_c,near_streak,near_pass,relaxed_streak,relaxed_pass,max_goal_streak)
 
         beginning=(
             es0,jnp.ones((n,),dtype=jnp.bool_),
@@ -1283,7 +1296,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             zero_i,zero_i,false,false,
             zero,zero,zero,jnp.ones((n,),jnp.float32),
             zero,zero,zero,zero,zero,zero_i,zero_i,
-            zero,zero,zero)
+            zero,zero,zero,zero_i,false,zero_i,false,zero_i)
         snapshot=None
         if snapshot_frame is not None:
             # One physical trajectory, two observation windows. The first
@@ -1305,7 +1318,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
          motion_sum,abs_yaw_sum,bad_sum,min_gravity,
          slip_sum,energy_sum,tail_motion,tail_yaw,tail_frames,
          quiet_streak,quiet_max,transition_a,transition_b,
-         transition_c)=finished
+         transition_c,near_streak,near_pass,relaxed_streak,relaxed_pass,max_goal_streak)=finished
         denom=jnp.maximum(frames,1).astype(jnp.float32)
         result=dict(
             actual_lip_m=measured_lip,actual_grade_deg=measured_grade,
@@ -1355,7 +1368,14 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                 snapshot_lead_foot_top=snapshot[3],
                 snapshot_both_feet_top_five=jnp.all(snapshot[5],axis=1),
                 snapshot_traversed_5frame=snapshot[17],
-                snapshot_survived=snapshot[1])
+                snapshot_survived=snapshot[1],
+                near_traversed_5frame=near_pass,
+                destination_without_slip_5frame=relaxed_pass,
+                max_destination_streak_frames=max_goal_streak,
+                snapshot_near_traversed_5frame=snapshot[-4],
+                snapshot_destination_without_slip_5frame=snapshot[-2],
+                snapshot_max_destination_streak_frames=snapshot[-1],
+                snapshot_completed_destination=snapshot[7])
         return result
 
     evaluate_matrix=jax.jit(

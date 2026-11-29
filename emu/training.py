@@ -641,7 +641,17 @@ def train(args: TrainingConfig) -> int:
         except Exception as exc:
             raise RuntimeError(f"--resume network/optimizer restore failed: {exc}") from exc
     p = env.params_array(params)
-
+    if os.environ.get("EMU_INITIAL_AUDIT")=="two-update-v1":
+        if resumed_step or args.resume or args.steps!=2*args.envs*ROLLOUT_STEPS:
+            raise RuntimeError("Initial audit requires an exact cold two-update run")
+        from emu.initial_audit import tree_digest
+        write_json(run_dir/"initial_audit.json",{
+            "params":tree_digest(jax,state.params),
+            "optimizer":tree_digest(jax,state.opt_state),
+            "observations":tree_digest(jax,state.obs),
+            "rng":tree_digest(jax,state.key),
+            "lesson_packet":tree_digest(jax,p)})
+ 
     print(f"{LOG_PREFIX} training start run={run_name} backend=mjx steps={args.steps:,} envs={args.envs} rollout={ROLLOUT_STEPS} epochs={PPO_EPOCHS} device={args.device} jax_backend={jax.default_backend()}", flush=True)
     print(f"{LOG_PREFIX} obs_dim={obs_dim} schema={args.observation_schema} action_dim={ACTION_DIM} regimes=steady/transition/resilience + posture", flush=True)
     if args.terrain_step_max_m:

@@ -1,29 +1,24 @@
 {
   "schema": "emu.launch.v1",
-  "id": "ks150-live-skill-cold-v1",
-  "title": "Cold School · educate from zero",
-  "description": "Three fresh matched seed pairs; 20M foundation, gradual specialist and Academy births, dense uniform recovery, U uniform vs H adaptive uphill. Frozen 40/80/120/160M independent exams after training. ETA companion and console fallback.",
-  "module": "scripts.live_skill_pilot",
+  "id": "ks150-cold-transfer-v1",
+  "title": "Transfer Lab · diagnose the journey",
+  "description": "Frozen six cold graduates: 0.10/0.16/0.25 m/s, same-trajectory 350/1200 frames, near/far/strict destination gates; three two-update initialization audits. No policy retraining.",
+  "module": "scripts.cold_transfer",
   "args": [
-    "--classroom",
-    "cold",
     "--root",
     "{study_root}",
     "--parent-root",
     "{parent_root}"
   ],
-  "parent_study": "ks150-abc-unattended-v2",
-  "result": "results-live-skill-cold.zip",
+  "parent_study": "ks150-live-skill-cold-v1-6052964d9169",
+  "result": "results-cold-transfer.zip",
   "worlds": 4096,
   "students": [
-    "U-s9601",
-    "H-s9601",
-    "H-s9602",
-    "U-s9602",
-    "U-s9603",
-    "H-s9603"
+    "U-audit",
+    "U-repeat-audit",
+    "H-audit"
   ],
   "parent_step": 0,
-  "target_step": 160038912,
+  "target_step": 262144,
   "profile": "h40-spring-only"
 }

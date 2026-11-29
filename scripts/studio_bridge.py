@@ -28,7 +28,7 @@ def studio_state(checkout):
 
 
 def companion_command(checkout, env):
-    if env.get("EMU_STUDIO_UI_REV")=="eta-v2-cold": return None
+    if env.get("EMU_STUDIO_UI_REV")=="eta-v3-transfer": return None
     state=studio_state(checkout)
     if state is None: return None
     checkout=Path(checkout).resolve()
@@ -89,6 +89,7 @@ def console_forecasts(stop,checkout,state,root,proc):
                     e=forecast(focus,rows,s,log,state)
                     if e is not None:
                         pct=100*s["training_done"]/max(1,s["training_total"])
+                        unit="diagnostic cases" if s.get("diagnostic") else "training"
                         finish=time.strftime("%H:%M",time.localtime(e["finish_unix"])) if e.get("finish_unix") else "complete"
                         rate=e.get("rate")
                         current=e.get("current_seconds")
@@ -96,7 +97,7 @@ def console_forecasts(stop,checkout,state,root,proc):
                         for item in e.get("components",[]):
                             grouped[item["kind"]]=grouped.get(item["kind"],0.)+item["seconds"]
                         breakdown="; ".join(f"{kind} {duration(seconds)}" for kind,seconds in grouped.items())
-                        print(f"STUDIO ETA | {pct:.1f}% training | {s['phase']} {s['student'] or ''} | "
+                        print(f"STUDIO ETA | {pct:.1f}% {unit} | {s['phase']} {s['student'] or ''} | "
                               f"remaining {duration(e['remaining_seconds'])} | finish {finish} | "
                               f"range {duration(e['low_seconds'])}–{duration(e['high_seconds'])} | "
                               +(f"current phase {duration(current)} | " if current is not None else "")

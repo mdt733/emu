@@ -1,6 +1,6 @@
 # EMU handover — Live Skill School
 
-**Updated 29 November 2026.** Read this first when resuming the project in a
+**Updated 29 November 2026 — Transfer Lab.** Read this first when resuming the project in a
 new conversation. This file is the current research entry point, not an
 instruction to launch training. Check the live branch head before editing;
 the source IDs below identify implementation/evidence milestones.
@@ -9,10 +9,47 @@ the source IDs below identify implementation/evidence milestones.
 
 **Goal: a good school, not a selected good student.** Main and champion
 frozen. Keep one focused branch. Cold School V1 completed; its manifest is still the registered launch.
-No next training treatment registered yet. Use the branch HEAD and
+Next registered launch: Transfer Lab; no new graduate training treatment. Use the branch HEAD and
 launch.json as the authoritative source; historical source IDs below
 are evidence, not launch instructions. Do not rerun Simplicity merely
 to update Studio. Read the next section before changing anything.
+
+### NEXT: Transfer Lab V1 (no graduate training)
+
+Magic button launches scripts.cold_transfer against the exact completed
+cold study root ks150-live-skill-cold-v1-6052964d9169. Authenticate all
+six 160M actor exports against local training and endpoint receipts.
+Do not modify these actors or checkpoints. For each frozen graduate
+run 3 speeds (.10/.16/.25 m/s), 512 worlds, 20 heights x 20 attempts,
+seed 9867, 1200 frames with 350-frame snapshot from SAME trajectory.
+Long first-life limit 1201. This is diagnostic, NOT an official exam;
+new batch size/replicate indexing differs from prior signed matrix.
+18 cases, 7200 assigned uphill first lives. Same real prism geometry.
+Near nursery-like +10cm gate (5 frames, .25m lane, .55rad heading,
+support and at least one top contact), ordinary +60cm controlled
+traversal, strict destination, and strict destination without slip
+predicate (5 consecutive frames). Official exam predicates unchanged.
+Compare near and far as nested-intent but not logically nested gates
+because requirements differ. No new reward. The strict examiner does
+NOT explicitly command a stop; it requires 5 consecutive supported,
+aligned low-slip frames inside ±7cm X, ±12cm Y around +60cm.
+The classroom terminates much earlier, with wider lane/heading.
+
+Repro audit: U, identical U repeat, H, seed9601, same cold recipe,
+4096 worlds, 2 updates each (786432 total audit steps only).
+Hash initial network/optimizer/observations/RNG and lesson packet,
+final learned arrays and normalizer (not timestamped checkpoint bytes).
+Source correction: uniform/adaptive already share categorical draw
+with exact uniform probabilities; not a known RNG sampling bug.
+Adaptive flag changes compiled paths and packet representation.
+Two-update equality does NOT prove 40M repeatability; divergence
+localizes early differences but not necessarily their cause.
+No graduate PPO updates, no promotion. New module writes case status
+and timing; monitor/console ETA uses measured case durations; old UI
+may mislabel budget/progress; use 8772 or console. Archive
+results-cold-transfer.zip contains raw world rows, two-age curves,
+audit fingerprints and receipts; actor/checkpoint binaries stay local.
+GPU run pending, no invented results.
 
 ### Latest completed evidence: Cold School V1 (29 November)
 

@@ -125,6 +125,9 @@ def forecast(focus,students,status,log,state,now=None):
                     finish_unix=None,current_seconds=0,rate=None,components=[],timeline=[],
                     note="Results archive complete",sample_counts={},stale=False)
     if not active: return None
+    if m.get("module")=="scripts.cold_transfer":
+        from scripts.cold_transfer_contract import diagnostic_eta
+        return diagnostic_eta(focus,now)
     # The phase plan below is specific to this registered runner family.
     if m.get("module")!="scripts.live_skill_pilot": return None
     samples=history_samples(state,focus)
