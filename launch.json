@@ -2,7 +2,7 @@
   "schema": "emu.launch.v1",
   "id": "ks150-cold-transfer-v1",
   "title": "Transfer Lab · diagnose the journey",
-  "description": "Frozen six cold graduates: 0.10/0.16/0.25 m/s, same-trajectory 350/1200 frames, near/far/strict destination gates; three two-update initialization audits. No policy retraining.",
+  "description": "Frozen six cold graduates: 0.10/0.16/0.25 m/s, same-trajectory 350/1200 frames, near/far/strict destination gates; three two-update initialization audits. No graduate retraining.",
   "module": "scripts.cold_transfer",
   "args": [
     "--root",

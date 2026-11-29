@@ -85,7 +85,7 @@ def console_forecasts(stop,checkout,state,root,proc):
                 rows=[student_data(Path(root),n,m["parent_step"],m["target_step"]) for n in m["students"]]
                 s=progress(focus,rows,log,True)
                 signature=(s["phase"],s["student"],s["done"],s["training_done"],s["sealed"])
-                if signature!=last:
+                if signature!=last or s.get("diagnostic"):
                     e=forecast(focus,rows,s,log,state)
                     if e is not None:
                         pct=100*s["training_done"]/max(1,s["training_total"])

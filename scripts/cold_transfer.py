@@ -25,10 +25,12 @@ def checked_actor(parent,name):
     policy=folder/"actor.emupolicy"
     if (receipt["source_commit"]!=COLD_SOURCE or receipt["step"]!=COLD_STEP
         or receipt["initialization"]!="random" or receipt["parent_sha256"] is not None
-        or receipt["seed"]!=int(name.split("-s")[1]) or
+        or receipt["seed"]!=int(name.split("-s")[1])
+        or receipt["artifact_sha256"]!=COLD_ARTIFACTS[name] or
         ep["actor_source"]!=receipt["actor_source"] or
         sha(policy)!=receipt["artifact_sha256"] or ep["artifact_sha256"]!=receipt["artifact_sha256"]):
         raise RuntimeError("Graduate does not match frozen cold receipt: "+name)
+    require_files(folder,receipt["files"])
     require_files(folder,ep["files"])
     return policy,receipt["artifact_sha256"]
 
@@ -39,7 +41,7 @@ def exam(root,parent,name,label,vx):
     case.mkdir(parents=True,exist_ok=True)
     seal=case/"receipt.json"; folder=case/"matrix"
     if not seal.exists():
-        preserve_unsealed(folder); t=time.monotonic()
+        preserve_unsealed(folder); preserve_unsealed(case/"gates.json"); t=time.monotonic()
         call("-m","scripts.v5053_matrix_exam","--school-diagnostic-case","--cold-transfer",
              "--policy",policy,"--output",folder,"--mode","stairs_up","--worlds","512",
              "--levels","20","--trials-per-level","20","--horizon","1200",
@@ -52,10 +54,13 @@ def exam(root,parent,name,label,vx):
         if any(m.get(k)!=v for k,v in expected.items()):
             raise RuntimeError("Transfer exam manifest differs from registration")
         with (folder/"matrix_worlds.csv").open(newline="") as fp: rows=list(csv.DictReader(fp))
-        if len(rows)!=400 or len({int(r["world"]) for r in rows})!=400:
+        if (len(rows)!=400 or {int(r["world"]) for r in rows}!=set(range(400))
+                or any(r["kind"]!="step_up" or abs(float(r["vx"])-vx)>1e-6 for r in rows)):
             raise RuntimeError("Transfer exam denominator mismatch")
         summary=summarize_rows(rows)
-        if len(summary)!=40 or any(r["attempts"]!=20 for r in summary):
+        if ({(r["height_mm"],r["horizon"]) for r in summary}!=
+                {(float(h),t) for h in range(4,81,4) for t in (350,1200)}
+                or any(r["attempts"]!=20 for r in summary)):
             raise RuntimeError("Transfer exam height denominator mismatch")
         write_new(case/"gates.json",summary)
         files={str(p.relative_to(case)):sha(p) for p in (*folder.glob("matrix_*.csv"),folder/"matrix_summary.json",case/"gates.json")}
@@ -66,7 +71,7 @@ def exam(root,parent,name,label,vx):
     return receipt
 
 def audit(root,name,commit):
-    from emu.checkpoint_io import find_resume,load_checkpoint
+    from emu.checkpoint_io import load_checkpoint
     from emu.training_config import TrainingConfig,training_sensor_contract
     from emu.initial_audit import tree_digest
     run=root/"runs"/name; case=root/"cases"/name; case.mkdir(parents=True,exist_ok=True)
@@ -94,6 +99,7 @@ def audit(root,name,commit):
             final={k:tree_digest(jax,p["state"][k]) for k in ("params","opt_state")},
             normalizer=tree_digest(jax,p["obs_norm"]),
             checkpoint_sha256=sha(ck))
+        preserve_unsealed(case/"fingerprints.json")
         write_new(case/"fingerprints.json",result)
         import shutil
         for n in ("training_config.json","run_meta.json","metrics.csv"):
@@ -149,7 +155,11 @@ def go(root,parent):
         if reg.exists():
             if read(reg)!=spec: raise RuntimeError("Diagnostic registration changed")
         else: write_new(reg,spec)
-        if (root/RESULT).is_file(): print("UPLOAD READY:",root/RESULT,flush=True);return
+        if (root/RESULT).is_file():
+            with zipfile.ZipFile(root/RESULT) as z:
+                if z.testzip() is not None or json.loads(z.read("study.json"))!=spec:
+                    raise RuntimeError("Existing diagnostic archive differs from registration")
+            print("UPLOAD READY:",root/RESULT,flush=True);return
         finished={}
         for name,kind in CASES:
             status(root,finished,name)

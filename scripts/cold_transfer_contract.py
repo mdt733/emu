@@ -6,6 +6,15 @@ import time
 
 COLD_SOURCE="6052964d9169c6cc06eee335f5a0aca5bf31a61f"
 COLD_STEP=160038912
+# Frozen export digests independently read from the uploaded Cold V1 ZIP.
+COLD_ARTIFACTS={
+    "U-s9601":"016b1e300439a52192427e62e806a303ec74c5def889c08a95c67f42020ab864",
+    "H-s9601":"b0bc5425cafd62844b7df3ab562f159ee3507a7023f55e6fb29be5945b92e9d7",
+    "U-s9602":"a3ee185ffa0db65c1e90d7adac71c62b84b3959e736539fd5b0e4b3065ed54c0",
+    "H-s9602":"73aae63795fa22449c1b3600e8af2422e7341f08c1b33410a735493463d116fe",
+    "U-s9603":"51569d58eccd6e111afb01dc3008a8814a6f302ad6992d45906c6e38361fc2c1",
+    "H-s9603":"4fead365a07ae3f9af326ec1665efacb40424232681699f2f695597e3fb209b9",
+}
 COLD_STUDENTS=tuple(f"{a}-s{s}" for s in (9601,9602,9603) for a in ("U","H"))
 SPEEDS=(("slow",.10),("classroom",.16),("fast",.25))
 AUDITS=("U-audit","U-repeat-audit","H-audit")

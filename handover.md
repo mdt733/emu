@@ -19,7 +19,8 @@ to update Studio. Read the next section before changing anything.
 Magic button launches scripts.cold_transfer against the exact completed
 cold study root ks150-live-skill-cold-v1-6052964d9169. Authenticate all
 six 160M actor exports against local training and endpoint receipts.
-Do not modify these actors or checkpoints. For each frozen graduate
+Pin each actor artifact digest to the uploaded Cold V1 archive, not merely
+local receipts. Do not modify these actors or checkpoints. For each frozen graduate
 run 3 speeds (.10/.16/.25 m/s), 512 worlds, 20 heights x 20 attempts,
 seed 9867, 1200 frames with 350-frame snapshot from SAME trajectory.
 Long first-life limit 1201. This is diagnostic, NOT an official exam;
@@ -123,7 +124,8 @@ H 437/515,433/543,347/478,343/480,359/544,286/496.
 contact407/471 vs445/496, bilateral321/471 vs365/496,
 survival444/471 vs468/496. 32mm traversal per seed U/H
 69/147 vs84/157,87/167 vs101/175,98/157 vs101/164;
-H wins all three late reference comparisons, modest pooled gap
+H wins the first two late reference comparisons and narrowly loses the
+third (61.6% vs 62.4%), modest pooled gap
 53.9 vs57.7%. Actual teacher first start at 82.84/83.89/82.84M,
 33 starts, 76 fades, 5 stalled pauses, 3 cooldown completes.
 17000 positive stage payments (stage1/2/3/4/5 =
