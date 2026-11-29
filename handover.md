@@ -9,10 +9,60 @@ the source IDs below identify implementation/evidence milestones.
 
 **Goal: a good school, not a selected good student.** Main and champion
 frozen. Keep one focused branch. Cold School V1 and Transfer Lab
-completed; Discovery School V1 has also completed. Movement Discovery V1 completed; manifest still registers it. No next treatment registered yet. Use the branch HEAD and
+completed; Discovery School V1 has also completed. Movement Discovery V1 completed; Physical Capability Lab V1 is now registered. Use the branch HEAD and
 launch.json as the authoritative source; historical source IDs below
 are evidence, not launch instructions. Do not rerun Simplicity merely
 to update Studio. Read the next section before changing anything.
+
+### NEXT: Physical Capability Lab V1
+
+No PPO, no physics/reward changes in free-moving evaluator, no champion
+promotion. Current model SHA 21b5856b...f470. Physical joint limits
+roll +/-25deg, pitch +/-50deg, knee -55/+95deg. Actor target span only
+.38/.48/.58 rad (21.8/27.5/33.2deg); delivered prior-frame request
+is torque-limited at .980665Nm, not guaranteed actual position.
+H40 diagonal geometry with 191mm horizontal/vertical half-link
+components, fixed neutral torso .40m, zero roll/flex: approximate
+planar max forward sole reach .189m within position envelope, less
+than the .22m spawn distance before lip. 80mm high x=.18m is
+geometrically reachable in that simplified pose. Not proof of dynamic
+feasibility or actual servo reach; need to advance/load transfer.
+Current model hip roll spring 2Nm/rad retained; knee 150N/m
+preloaded rocker equivalent. Compare historical 80mm model before
+drawing mechanical conclusions.
+
+Registered root parent ks150-live-skill-movement-v1-5766d06bff83.
+Six final frozen actor hashes pinned from uploaded Movement ZIP.
+One CPU fixture: actual generated XML with freejoint removed (externally
+supported torso only); unchanged spring/actuator ranges and force caps.
+Compare static 2D foot reach at 8/20/32/48/64/80mm and .10/.14/.18/.22/.24m
+under policy position envelope and full physical ROM. Cross-check
+MuJoCo forward kinematics and calculate no-contact required pitch/knee
+torque, equilibrium target, strut length. Actual bounded servo swing
+test on fixed torso, flat floor, virtual foothold (not physical lip);
+18 targets, lift/reach/hold, track actual foot sole and loads. Fixed
+torso support makes it deliberately easier; no dynamic climb proof.
+Full physical ROM sweep is geometry ONLY; never widen policy span
+or motor force in dynamic fixture or evaluator.
+
+18 frozen panels: each of six Movement students, flat .25m/s,
+uphill .16/.25m/s, 128 worlds,120 assigned (20 heights*6), 350 frames,
+seed9870. Same real prism examiner; no scoring changes except extra
+trace diagnostic, explicitly not qualification. At most 2160 assigned
+first lives, no actor/normalizer updates. Export per-world torque
+saturation by actuator, duration, tracking error, per-joint range,
+lip-relative foot bottom, sensor validity. Keep deterministic raw
+selected trajectories (first contact/no contact at six heights;
+flat baseline), no terminal reset data. Raw pre-decision ToF and
+command vs post-integration force/position are labelled. No claim of
+true obstacle detection, substep peak or electrical power. Same-world
+flat and stairs are diagnostic, not exact numerical counterfactuals.
+No sampled action or live classroom reset comparison yet.
+
+Results results-physical-lab.zip. 19 cases, diagnostic ETA based on
+case wall times, directly printed in console. Manifest target_step=1
+is legacy Studio placeholder not training. New companion knows cases.
+Full CPU/MJX/WSL execution pending. Main and champion frozen.
 
 ### Latest completed evidence: Movement Discovery V1 (30 November)
 

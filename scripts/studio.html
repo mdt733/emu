@@ -138,7 +138,7 @@ function render(d){
   $("totalProgress").style.width=overall+"%";put("totalPercent",overall.toFixed(1)+"%");
   put("overallLabel",p?.diagnostic?"Diagnostic campaign":"Overall training");
   put("totalSteps",p?(p.diagnostic?p.training_done+" / "+p.training_total+" sealed cases":million(p.training_done)+" / "+million(p.training_total)+" additional world steps"):"Waiting for training");
-  if(p?.diagnostic)put("budget","18 frozen exam cases + 3 two-update audits");
+  if(p?.diagnostic)put("budget",p.diagnostic_budget||"18 frozen exam cases + 3 two-update audits");
   const phasePct=p&&p.total?100*p.done/p.total:0;
   put("phase",p?(p.phase+(p.student?" · "+p.student:"")):"Waiting");
   put("phasePercent",p&&p.total?(p.lower_bound?"≥ ":"")+phasePct.toFixed(1)+"%":"—");

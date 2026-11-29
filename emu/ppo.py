@@ -1021,7 +1021,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
 
     def evaluate_matrix(params, curriculum_params, obs_mean, obs_std,
                         world_commands, target_mask, eval_key, horizon,
-                        program_codes=None, snapshot_frame=None):
+                        program_codes=None, snapshot_frame=None, mechanical_trace=False):
         """Read-only heterogeneous 2048-world physical capability screen.
 
         One shared REAL eight-prism MJX batch / frozen actor. Each world
@@ -1042,6 +1042,8 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                 type(snapshot_frame) is not int or
                 not 0 < snapshot_frame < horizon):
             raise ValueError("Snapshot must be a frame strictly inside horizon")
+        if mechanical_trace and (snapshot_frame is not None or env.num_envs>128 or horizon>350):
+            raise ValueError('Bounded mechanical trace only')
         commands=jnp.asarray(world_commands,dtype=jnp.float32)
         if commands.shape!=(env.num_envs,3):
             raise ValueError("matrix commands require [worlds,3]")
@@ -1273,7 +1275,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                 (i>=a_end)&(i<b_end),body_speed,0.)
             transition_c=transition_c+w*jnp.where(
                 i>=b_end,m['vx'],0.)
-            return (out.state,live_next,fall_frame,lead_seen,
+            next_carry=(out.state,live_next,fall_frame,lead_seen,
                     foot_streak,feet_seen,stable_streak,complete,
                     best_progress,valid_frames,speed_error,yaw_error,
                     support_sum,gravity_sum,lateral_sum,still_motion,
@@ -1286,6 +1288,27 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                     slip_sum,energy_sum,tail_motion,tail_yaw,tail_frames,
                     quiet_streak,quiet_max,transition_a,transition_b,
                     transition_c,near_streak,near_pass,relaxed_streak,relaxed_pass,max_goal_streak)
+            if not mechanical_trace: return next_carry
+            # Record the actual post-integration state only on healthy
+            # first-life frames. Terminal out.state is already a reset.
+            # Requests and delayed sensor inputs describe the preceding
+            # decision, forces and positions the resulting control frame.
+            tf=HISTORY_LEN-1-env.tof_delay_frames
+            raw=current.sensor_state.samples
+            limit=jnp.broadcast_to(env.servo_actuator_torque_limit_nm,(n,ACTION_DIM))
+            tr=dict(valid=healthy,live_before=live,fall=first_fall,
+                root_xyz=data.qpos[:,:3],root_quat=data.qpos[:,3:7],
+                foot_xyz=feet,foot_bottom_m=bottom,foot_surface_m=top,
+                target_contact=valid_feet,root_vx=m['vx'],gravity_z=m['gravity_z'],
+                support_proxy=m['support'],bad_contact=m['bad_contact'],
+                joint_rad=data.qpos[:,env.act_qpos],joint_rate=data.qvel[:,env.act_qvel],
+                shin_rad=data.qpos[:,env.shin_qpos],requested_rad=action*env.target_span+env.home_target,
+                delivered_rad=data.ctrl[:,:ACTION_DIM],torque_nm=data.actuator_force[:,:ACTION_DIM],
+                torque_limit_nm=limit,passive_joint_nm=data.qfrc_passive[:,env.act_qvel],
+                knee_strut_length_m=data.ten_length[:,env.knee_strut_ids],
+                knee_strut_force_n=jnp.maximum(0.,env.knee_strut_rest_m-data.ten_length[:,env.knee_strut_ids])*env.knee_strut_k,
+                tof_range_m=raw.terrain_ranges_m[:,tf,:],tof_valid=raw.terrain_valid[:,tf,:])
+            return next_carry,tr
 
         beginning=(
             es0,jnp.ones((n,),dtype=jnp.bool_),
@@ -1298,7 +1321,10 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             zero,zero,zero,zero,zero,zero_i,zero_i,
             zero,zero,zero,zero_i,false,zero_i,false,zero_i)
         snapshot=None
-        if snapshot_frame is not None:
+        trace=None
+        if mechanical_trace:
+            finished,trace=jax.lax.scan(lambda c,i:frame_step(i,c),beginning,jnp.arange(horizon))
+        elif snapshot_frame is not None:
             # One physical trajectory, two observation windows. The first
             # segment's exact live/foot/contact state feeds the second one.
             # No extra reset, no replay and no second compiled horizon.
@@ -1376,11 +1402,12 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                 snapshot_destination_without_slip_5frame=snapshot[-2],
                 snapshot_max_destination_streak_frames=snapshot[-1],
                 snapshot_completed_destination=snapshot[7])
+        if mechanical_trace: result['mechanical_trace']=trace
         return result
 
     evaluate_matrix=jax.jit(
         evaluate_matrix,static_argnums=(7,),
-        static_argnames=("snapshot_frame",))
+        static_argnames=("snapshot_frame","mechanical_trace"))
 
     # Trace length, heading gain and sensor-delay queue have fixed JAX
     # specializations. Bias/noise are dynamic data and cannot stale-cache.

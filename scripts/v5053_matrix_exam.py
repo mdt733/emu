@@ -242,7 +242,7 @@ def run_matrix(*,policy:Path,output:Path,mode:str="balanced",
                levels:int=20,trials_per_level:int|None=None,
                device:str="cuda",school_diagnostic:bool=False,
                stair_vx_mps:float|None=None,
-               snapshot_frame:int|None=None, cold_transfer:bool=False):
+               snapshot_frame:int|None=None, cold_transfer:bool=False, physical_lab:bool=False):
     from emu.contracts import ROBOT_XML,OBS_SCHEMA_TERRAIN
     from emu.policy_export import load_exported_actor_for_exam
     from emu.ppo import make_trainer,configure_jax,require_backend
@@ -252,13 +252,15 @@ def run_matrix(*,policy:Path,output:Path,mode:str="balanced",
     from emu.contracts import sensor_observation_contract
     if not 2<=worlds<=4096 or seed<0:
         raise ValueError("Invalid matrix worlds/seed")
+    if physical_lab and (school_diagnostic or cold_transfer or snapshot_frame is not None or worlds!=128 or horizon!=350 or mode not in ('flat','stairs_up') or (mode=='stairs_up' and (stair_vx_mps not in (.16,.25) or levels!=20 or trials_per_level!=6)) or (mode=='flat' and (stair_vx_mps is not None or trials_per_level!=120))):
+        raise ValueError('Invalid registered physical lab panel')
     if cold_transfer and (not school_diagnostic or snapshot_frame!=350 or horizon!=1200):
         raise ValueError("Cold transfer requires same-trajectory 350/1200 snapshot")
     if school_diagnostic:
         if (mode!="stairs_up" or horizon not in (350,1200) or
                 stair_vx_mps not in ((.10,.16,.25) if cold_transfer else (.10,.25)) or worlds>1024):
             raise ValueError("Diagnostic requires uphill 0.10/0.25 m/s, 350/1200 frames and <=1024 worlds")
-    elif not 80<=horizon<=700 or stair_vx_mps is not None:
+    elif not physical_lab and (not 80<=horizon<=700 or stair_vx_mps is not None):
         raise ValueError("Official exam requires 80..700 frames and fixed .25m/s commands")
     if snapshot_frame is not None and (
             not school_diagnostic or snapshot_frame!=350 or horizon!=1200):
@@ -278,6 +280,11 @@ def run_matrix(*,policy:Path,output:Path,mode:str="balanced",
     if output.exists() and (not output.is_dir() or any(output.iterdir())):
         raise FileExistsError("Output directory must be new or empty")
     params,norm,actor=load_exported_actor_for_exam(policy)
+    if physical_lab:
+        from scripts.physical_lab_contract import ACTORS, GRADUATE_SOURCE, GRADUATE_STEP
+        src=actor['source']; name=src.get('run_name')
+        if (name not in ACTORS or src.get('git_commit')!=GRADUATE_SOURCE or src.get('step')!=GRADUATE_STEP or actor['artifact_sha256']!=ACTORS[name] or actor['robot_model_sha256']!=SCHOOL_DIAGNOSTIC_MODEL):
+            raise ValueError('Physical lab requires registered Movement graduate')
     if cold_transfer:
         from scripts.cold_transfer_contract import COLD_SOURCE, COLD_STUDENTS, COLD_STEP, COLD_ARTIFACTS
         src=actor["source"]
@@ -358,7 +365,7 @@ def run_matrix(*,policy:Path,output:Path,mode:str="balanced",
         jnp.asarray(norm["mean"]),jnp.asarray(norm["std"]),
         jnp.asarray(cmd),jnp.asarray(score_mask),
         jax.random.PRNGKey(seed),horizon,
-        snapshot_frame=snapshot_frame))
+        snapshot_frame=snapshot_frame,mechanical_trace=physical_lab))
     wall=time.perf_counter()-started
     # HARD acceptance: no matrix may silently label a random ±lip as an
     # exact 2.5mm/5mm/.. step. Measure the physical mesh-backed surfaces.
@@ -370,10 +377,14 @@ def run_matrix(*,policy:Path,output:Path,mode:str="balanced",
         raise RuntimeError("Physical exact-step discrepancy exceeds 0.5mm")
     if np.max(np.abs(measured_grade-grade))>.30:
         raise RuntimeError("Physical exact-grade discrepancy exceeds 0.30 degrees")
+    trace=measured.pop('mechanical_trace',None)
     detail,curves=reduce_results(trials,measured)
     output.mkdir(parents=True,exist_ok=True)
     save_csv(output/"matrix_worlds.csv",detail)
     save_csv(output/"matrix_curve.csv",curves)
+    if physical_lab:
+        from scripts.physical_lab_trace import save_mechanics
+        save_mechanics(output,trace,detail,measured_step)
     manifest=dict(
         schema="h40_true_prism_heterogeneous_matrix_v5_signed80",
         exam_source_sha256=exam_source_fingerprint(),
@@ -395,6 +406,8 @@ def run_matrix(*,policy:Path,output:Path,mode:str="balanced",
         confidence="Wilson 95% conditional on trial sampling, not independent PPO seeds",
         measured_source="actual physical hfield/prism tile surface; actor never sees privileged goal",
         worlds_csv="matrix_worlds.csv",curve_csv="matrix_curve.csv")
+    if physical_lab:
+        manifest.update(physical_lab=True,qualification_eligible=False,diagnostic_vx_mps=stair_vx_mps,mechanical_trace=True)
     if school_diagnostic:
         manifest.update(
             diagnostic_school=True,qualification_eligible=False,

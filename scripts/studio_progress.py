@@ -21,6 +21,9 @@ MAX_LOG=8*1024*1024
 def progress(focus,students,log,active,log_age=None):
     m=focus["manifest"]
     root=Path(focus["root"])
+    if m.get("module")=="scripts.physical_lab":
+        from scripts.physical_lab_contract import diagnostic_progress
+        return diagnostic_progress(focus,active,log_age)
     if m.get("module")=="scripts.cold_transfer":
         from scripts.cold_transfer_contract import diagnostic_progress
         return diagnostic_progress(focus,active,log_age)
@@ -155,7 +158,7 @@ def partial_archive(focus,log_path,status):
                     p=folder/n;copy(p,str(p.relative_to(root)))
                 for p in sorted((folder/"live_skills").glob("*.jsonl")):
                     copy(p,str(p.relative_to(root)))
-            if m.get("module")=="scripts.cold_transfer":
+            if m.get("module") in ("scripts.cold_transfer","scripts.physical_lab"):
                 copy(root/"diagnostic-progress.json","diagnostic-progress.json")
                 for p in sorted((root/"cases").rglob("*")):
                     if p.is_file() and p.suffix in (".json",".csv"):
