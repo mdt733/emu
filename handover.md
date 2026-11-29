@@ -8,13 +8,107 @@ the source IDs below identify implementation/evidence milestones.
 ## Read first — current status (29 November)
 
 **Goal: a good school, not a selected good student.** Main and champion
-frozen. Keep one focused branch. Simplicity School completed; Cold
-School V1 is the new registered launch. Use the branch HEAD and
+frozen. Keep one focused branch. Cold School V1 completed; its manifest is still the registered launch.
+No next training treatment registered yet. Use the branch HEAD and
 launch.json as the authoritative source; historical source IDs below
 are evidence, not launch instructions. Do not rerun Simplicity merely
 to update Studio. Read the next section before changing anything.
 
-### NEXT: Cold School V1 — qualification of the school itself
+### Latest completed evidence: Cold School V1 (29 November)
+
+Archive results-live-skill-cold.zip, 14547296 bytes, 237 entries,
+CRC clean, source 6052964d9169c6cc06eee335f5a0aca5bf31a61f.
+279 available endpoint/training/matrix/pulse receipt hash checks
+matched (overlap possible); all 18 milestone checkpoint digest
+references match the final training receipts. No binaries bundled,
+so checkpoint bytes not independently hashed here. Six students,
+all zero-age observer lineage, no recorded ancestor or resume in
+run_meta, one segment each, no torn tails, zero recorded rollbacks
+and nan_grad_skips_total. Paired configs differ only run_dir and
+skill_adaptive_uphill. 1221 updates/student, 960233472 total steps.
+Final wall rates 39525–41451/s, PPO 41180–43179/s.
+Training elapsed per student 3861–4049s; aggregate ~6.6h training,
+not full campaign wall time. No Studio log in archive, so actual
+ETA accuracy and browser monitor access remain unverified.
+
+Independent pulse mission counts U/H (6144 per age):
+40M 1855/1138, 80M 4121/4339, 120M 4549/4729, 160M 4727/4799.
+Per seed 9601/9602/9603, U/H (2048 each):
+40M 713/417,428/249,714/472;
+80M 1364/1487,1366/1435,1391/1417;
+120M 1516/1572,1554/1535,1479/1622;
+160M 1520/1566,1659/1595,1548/1638.
+Final H-U +72/6144 (+1.17pp); H wins two of three seeds.
+Final pooled family U/H counts: command 1098/1106 of1152,
+control 758/767 of768, resilience 663/696 of768,
+slope 774/801 of1152, step 666/662 of1536,
+transition 768/767 of768.
+At 80M slope 542/658, step 367/454; 120M slope 716/818,
+step 593/640. At 40M H behind in all three seeds; no uphill
+reference/practice frames yet, no teacher milestone rewards until
+after 80M. At 80M H already leads before first actual diagnosis.
+Do NOT attribute earlier divergence or all later gains causally to
+the adaptive tutor. Nominally same seed and configs except teacher
+flag does not prove identical numerical trajectory. Audit initial
+state hashes, PRNG, inactive teacher parameter paths and short
+repeatability before claiming matched developmental causal benefit.
+Do not infer specific cause from these archives.
+
+Independent signed stair traversal U/H of600 per direction:
+40M up22/29 down57/55; 80M up43/77 down76/125;
+120M up70/95 down147/171; 160M up93/105 down194/176.
+Final uphill per seed U/H 27/40,41/31,25/34; downhill
+60/56,89/75,45/45. At +32mm U/H 2/3 of30; +36mm 0/2;
+none >=40mm. All seven >=32mm successful traversals survived,
+none completed destination.
+Final strict destination completions U/H uphill 2/3, downhill
+1/0 (each arm 1200 signed missions total, 3/1200 each).
+Do not conflate traversal and stable destination arrival.
+Raw final uphill U/H counts: both feet 147/164, goal line
+after both 147/160, goal X window after both 108/124,
+goal_window_after_both 84/99, aligned 82/99,
+safe except slip 82/99, all gates seen 67/88,
+five-frame traversal 93/105, strict completion 2/3.
+Downhill U/H both feet 288/301, goal line 288/300,
+goal_window_after_both 168/160, all gates seen 148/137,
+traversal194/176, strict completion1/0. Need audit exact
+destination semantics (window, speed/stop, stability duration,
+lane, slip, horizon). No claim these counts alone isolate cause.
+Separate mission followthrough/transfer from physical ability.
+
+Live uphill references U/H 25991/26137 episodes, mission
+12788/15157, frame totals 8952020/8937999 (~1.86% global).
+Late windows start >=150000000; traversal counts/attempts
+20/28/29/30/31/32mm:
+U 406/515,405/537,352/525,345/500,323/507,254/471;
+H 437/515,433/543,347/478,343/480,359/544,286/496.
+32mm U/H controlled approach 453/471 vs478/496,
+contact407/471 vs445/496, bilateral321/471 vs365/496,
+survival444/471 vs468/496. 32mm traversal per seed U/H
+69/147 vs84/157,87/167 vs101/175,98/157 vs101/164;
+H wins all three late reference comparisons, modest pooled gap
+53.9 vs57.7%. Actual teacher first start at 82.84/83.89/82.84M,
+33 starts, 76 fades, 5 stalled pauses, 3 cooldown completes.
+17000 positive stage payments (stage1/2/3/4/5 =
+0/2614/6768/2470/5148), total reward 53515.
+Zero U payments. H teacher moved from engagement to later
+traversal/bilateral, not permanently stuck at approach.
+
+Recommendation: H remains a candidate, not a promoted school.
+Prioritize reproducibility audit and frozen-policy diagnostic
+of classroom-to-independent transfer before more billion-step
+experiments. Short matched inactive-tutor CPU/GPU repeatability
+checks and matched speed/horizon/destination gate ablations on
+the existing six frozen final policies (local binaries) can
+avoid retraining. Examine follow-through and command adherence,
+distinguish overly strict destination definition from actual
+robot failure. If training gap confirmed, teach continuing
+the requested mission beyond a crossed lip, use diverse
+unassisted references, preserve general skills and exact held-out
+exams. Do not introduce a new treatment or change launch in
+this review. Main/champion frozen.
+
+### Completed launch contract: Cold School V1 — qualification of the school itself
 
 Three fresh paired random initialization seeds 9601,9602,9603,
 U (uniform uphill) vs H (adaptive uphill), both with identical dense
@@ -49,7 +143,7 @@ Results: results-live-skill-cold.zip. No automatic promotion. At ~40k
 world steps/s training alone ~6.7h, plus compilation and 48 exam
 panels; substantial variation possible. This is a larger overnight
 study; compare all three pairs and learning curves, no cherry picking.
-No full GPU execution yet.
+All six full GPU students and 24 frozen examinations have now completed; see the latest evidence above.
 
 ETA: operator reported seeing no ETA in original dashboard. Old 8770
 server has cached HTML/API, cannot be hot-reloaded through old button.
