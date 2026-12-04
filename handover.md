@@ -1,6 +1,6 @@
 # EMU handover — Live Skill School
 
-**Updated 5 December 2026 — Support Transfer Lab.** Read this first when resuming the project in a
+**Updated 5 December 2026 — Support Transfer Lab results.** Read this first when resuming the project in a
 new conversation. This file is the current research entry point, not an
 instruction to launch training. Check the live branch head before editing;
 the source IDs below identify implementation/evidence milestones.
@@ -9,12 +9,91 @@ the source IDs below identify implementation/evidence milestones.
 
 **Goal: a good school, not a selected good student.** Main and champion
 frozen. Keep one focused branch. Cold School V1 and Transfer Lab
-completed; Discovery School V1 has also completed. Movement Discovery and Physical Capability Lab V1 completed; Support Transfer Lab V1 is now registered. Use the branch HEAD and
+completed; Discovery School V1 has also completed. Movement Discovery and Physical Capability Lab V1 completed; Support Transfer Lab V1 completed; no next treatment registered. Use the branch HEAD and
 launch.json as the authoritative source; historical source IDs below
 are evidence, not launch instructions. Do not rerun Simplicity merely
 to update Studio. Read the next section before changing anything.
 
-### NEXT: Support Transfer Lab V1 (5 December)
+### Latest completed evidence: Support Transfer Lab V1 (5 December)
+
+results-support-transfer.zip 22001123 bytes,31 entries, CRC clean,
+source 323b84940ba4ecd9d7c9ccc8436c9698efd24b6f, current model SHA
+21b5856b...f470. 7 height panels,112 trials,49966 recorded frames,
+sum sealed case time16.765s (not complete Studio elapsed).
+21/21 receipt hashes pass; concatenated panel CSVs exactly match
+summary.csv. Independently checked recorded frame counts, torque
+caps, assistance force/moment caps, exact zero wrench at zero aid,
+and reconstructed final release verdicts from raw NPZ traces.
+No actor or PPO. No Studio log; actual dashboard ETA unverified.
+
+All112 terminated body_contact_or_fall, no release success.
+Aid 1/.5/.25/0 (28 trials each): lead contact28/28/14/0;
+lead loaded0/0/14/0; bilateral top28/22/2/0; release0 all.
+70 trials reached release stage,28 died in shift_to_trailing,
+4 lift_trailing,6 place_trailing,4 center_and_hold.
+All zero-aid runs die at frame53 (1.06s) regardless of height,
+before lifting the lead foot; they are essentially repeated
+initial-balance tests, not independent tall-step challenges.
+At 25% aid, 65mm lateral shift reaches release on all14 trials,
+35mm shift fails earlier in all14. Mirrored right/left results
+are essentially identical under deterministic symmetric setup.
+Bilateral top at .25 only 2/4 at8mm. At .5 both top4/4 at
+0/8/20/32,2/4 at48/64/80. Full aid all heights4/4 bilateral.
+80mm lead-loaded2/4 at .25 aid, peak lead normal fraction .73708.
+This is vertical compressive normal proxy, not measured resultant
+contact force. Full aid can carry much weight; no loaded milestone
+at higher aid does NOT imply worse actual motor capability.
+
+No recorded actuator saturation >=95% in any of the 49966 frames,
+all six joints zero saturation. Max absolute recorded torque
+.882146Nm (90.0% rated), zero-aid subset max .55306Nm (56.4%).
+Measured last reported force, not substep max. Thus these particular
+slow scripted failures are not associated with sampled motor saturation.
+Do not extrapolate to dynamic loaded climb or electrical capability.
+
+Representative 80mm/right/65mm shift/full-aid frame540:
+torso x .09137,z .46288, upright .9993, top loads1.547/1.182N,
+vertical aid2.232N, BW4.96366N. Frame590 aid exactly zero,
+top loads2.723/2.272N, upright .9986, torso z .4543.
+Frame600 upright .9886, x .0526; frame610 upright .9047,x-.0390;
+frame620 upright .3803,x-.2269,z .2406, fall. Both feet briefly
+carry full weight, but standing equilibrium unstable without active
+balance feedback. This is not successful unsupported climbing.
+At 80mm quarter-aid/65mm shift right trial frame341 lead top3.523N
+(~71% BW), trailing normal0, vertical assistance1.518N; trailing
+foot fails to complete transfer and torso falls during release.
+
+Flat zero-aid/right/35mm shift: root starts x-.12,z.40, at
+frame25 x-.096,z.387; frame40 x+.004,z.367,upright.935;
+frame53 x+.255,z.156,upright.362. Stance feet near x-.123 at
+frame40. Fall begins during nominal settle phase, not climb.
+IK residual near zero for desired torso pose is NOT actual balance:
+script solves joint angles at planned upright pose, applies unloaded
+gravity/passive compensation, no closed-loop torso pitch/roll/
+angular velocity/COM stabilization through stance leg. Harness
+contains the only explicit root attitude/position feedback.
+Likely cause is unstable open-loop standing; not proven unique cause.
+Full support release fails in opposite direction (backwards) for
+representative tall trial. Existing trained PPO walking remains
+evidence that unsupported dynamic balance is possible on this model.
+
+Next: build and qualify a closed-loop balance controller BEFORE
+another climb sweep. First free-root flat standing and small lateral
+weight shifts; use actual root attitude/rates/COM/support/contact
+feedback to alter bounded stance motor targets. Check sign and
+authority of pitch/roll corrections, loaded force/torque compensation
+rather than unloaded-only, actual foot contacts and joint motion.
+Use zero-aid hold, perturbation recovery and single-leg load gates;
+do not progress to tall climb until flat control demonstrably works.
+Consider learned balance policy as baseline/teacher or residual if
+script cannot match dynamic stabilization; don't assume static
+standing is required for climbing. Keep external aid recorded and
+zero on qualification. Then reintroduce low/medium/tall real steps
+and only then PPO acquisition scaffolding. No model/actuator changes
+justified by these trials. Main/champion frozen; no new launch code
+in results review.
+
+### Completed launch contract: Support Transfer Lab V1 (5 December)
 
 Mechanics/acquisition diagnostic, zero PPO, no main/champion or canonical
 model changes. Use exact current generated model and original free root,
