@@ -14,6 +14,47 @@ launch.json as the authoritative source; historical source IDs below
 are evidence, not launch instructions. Do not rerun Simplicity merely
 to update Studio. Read the next section before changing anything.
 
+### NEXT: Support Transfer Lab V1 (5 December)
+
+Mechanics/acquisition diagnostic, zero PPO, no main/champion or canonical
+model changes. Use exact current generated model and original free root,
+add real static box step at x=0 in CPU fixture (not prism qualification).
+Same motor cap .980665Nm, six position target spans, delayed delivery,
+springs, mass, joint ranges. No teleport after initial reset. Privileged
+scripted IK on a separate scratch data object, actual root pose, unloaded
+gravity/passive torque compensation; not learned controller, not teaching
+actor privileged height, not claim sim2real. Original rod contact model
+still simplified. No actor weights loaded or edited.
+
+Seven panels 0/8/20/32/48/64/80mm, 16 trials per height: two lead feet,
+two planned lateral shifts (.035/.065m), four torso assistance caps
+1/.5/.25/0. Full duration 640 control frames per attempted trial
+(early termination on fall). External force cap 1.5*aid*bodyweight,
+orientation moment cap .12*aid*bodyweight (Nm); actual applied wrench
+logged, cap fraction NOT percentage bodyweight carried. Zero arm has
+no external wrench ever. Release arm ramps aid to zero during first
+half of final stage then requires 25 consecutive final healthy
+zero-aid frames, true upper-surface contact on both feet, >=.8 BW
+normal load, elevated upright torso and low translational speed.
+This is a standing release, not continuous autonomous walking.
+Stages settle, shift, lift, reach, place, transfer, lift/reach/place
+trailing, center/hold, release. Compare flat control; if even flat
+fails, don't infer mechanical climbing impossibility from script.
+Individual top normal loads, lead contact and lead-loaded gate,
+bilateral upper support, release, joint commands/actual/torques,
+strut lengths, IK error, assistance force/moment all recorded.
+Contact normal vertical proxy excludes tangential components.
+Script failure is NOT proof of mechanical infeasibility; refine
+trajectory/weight shift or control only on evidence. If successful,
+use as acquisition scaffold and then independently verify transfer
+to unaided normal sensor policy, not permanent assistance.
+
+Parent root ks150-physical-lab-v1-0325bea6b71d authenticated
+fixture receipt; no prior policy needed. Results-support-transfer
+ZIP includes summary and complete per-trial traces, case hashes.
+ETA via seven height panels, direct console estimates and Studio.
+No GPU or PPO. Full CPU simulation execution pending locally.
+
 ### Latest completed evidence: Physical Capability Lab V1 (5 December)
 
 results-physical-lab.zip 8195219 bytes,133 entries, CRC clean.

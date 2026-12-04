@@ -35,14 +35,14 @@ def diagnostic_progress(focus,active,log_age=None):
         student_steps={n:int(n in q.get("finished",{})) for n in focus["manifest"]["students"]},
         sealed=done,students_total=total,log_age_seconds=log_age,active=active)
 
-def diagnostic_eta(focus,now=None):
+def diagnostic_eta(focus,now=None,*,cases=CASES,prior_seconds=None):
     now=time.time() if now is None else now
     q=read_status(focus["root"]); finished=q.get("finished",{}); current=q.get("current")
     components=[];timeline=[];running=0.
-    for name,kind in CASES:
+    for name,kind in cases:
         if name in finished: continue
         samples=[v["seconds"] for v in finished.values() if v["kind"]==kind and v["seconds"]>0]
-        mid=median(samples) if samples else (50. if kind=="fixture" else 100.)
+        mid=median(samples) if samples else (prior_seconds if prior_seconds is not None else (50. if kind=="fixture" else 100.))
         lo=min(samples)*.7 if samples else mid*.4
         hi=max(samples)*1.6 if samples else mid*3.
         if name==current:
