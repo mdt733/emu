@@ -61,7 +61,16 @@ shorter approaches or staged residual movement guidance; don't
 blindly increase force. Main/champion frozen. No frozen NN Scaffold
 Lab result required, but preserve completed evidence if it arrives.
 Result results-live-skill-scaffold.zip, parent ks150-abc-unattended-v2.
-Actual GPU training pending.
+Actual GPU training pending. Training host checks each rollout gain
+against the absolute age before observing it; sealing requires actual
+positive assisted practice evidence in S and late zero-gain practice
+in both arms. Local exact Git blobs 782bb0e867edc68012439e790a37fd09643811a1
+and c6155b178085f5417ccc78f1848bbd41ffd35c5f copied and hash-checked.
+3 pytest tests passed (0.51s), including compiled 4096-world CPU JAX
+force helper equivalence, gain boundaries, masking and release.
+Full trainer, observer, smoke and exporter not run locally; MuJoCo,
+Optax and Flax unavailable. Existing Studio preflight may show
+one 12-update substage at a time. No claim of GPU acceptance yet.
 
 ### Previous registered diagnostic: Live NN Scaffold Lab V1 (5 December)
 

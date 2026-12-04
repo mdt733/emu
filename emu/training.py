@@ -779,6 +779,12 @@ def train(args: TrainingConfig) -> int:
     def observe_skills(step):
         if observer is None:
             return
+        from .scaffold_school import PROFILES as scaffold_profiles, school_gain
+        if args.skill_uphill_profile in scaffold_profiles:
+            expected=np.float32(school_gain(step-args.envs*ROLLOUT_STEPS,args.skill_uphill_profile))
+            measured=np.asarray(rollout_metrics['skill_scaffold_gain'])
+            if not np.allclose(measured,expected,atol=1e-7,rtol=0):
+                raise RuntimeError('PPO scaffold gain differs from registered absolute age')
         counts=observer.observe(rollout_metrics, step=step)
         # Lightweight progress record: this rollout already completed
         # and its metrics were transferred. No extra device synchronization.

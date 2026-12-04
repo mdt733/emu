@@ -188,3 +188,12 @@ def test_movement_plan_matched_arms():
     assert [q.profile_for(n) for n in a]==["discovery","lift-discovery","style-discovery"]
     assert q.common==p.discovery_plan().common
     assert "--skill-adaptive-uphill" not in a["W"]
+
+
+def test_scaffold_plan_matched_arms():
+    q=p.scaffold_plan()
+    assert q.target==162004992 and q.updates==320 and q.exam_seed==9871
+    a=dict(q.arms)
+    assert tuple(a)==("W","S") and a["W"][:-1]==a["S"][:-1]
+    assert [q.profile_for(n) for n in a]==["scaffold-control","scaffold-train"]
+    assert q.common==p.discovery_plan().common

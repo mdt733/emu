@@ -366,6 +366,8 @@ def live_coverage(run,commit,plan=DEFAULT,profile=None):
     groups={}
     last=[]
     torn=[]
+    assisted_frames=0
+    late_unaided_frames=0
     for p in sorted((run/"live_skills").glob("segment-*.jsonl")):
         data=p.read_bytes()
         lines=data.splitlines(keepends=True)
@@ -406,6 +408,8 @@ def live_coverage(run,commit,plan=DEFAULT,profile=None):
                     zero=cells.get(f"scaffold_frame/zero_gain/{j}",{}).get("passes",0)
                     if (profile=="scaffold-control" or row["start_step"]>=ZERO_STEP) and (a or zero!=n):
                         raise RuntimeError("Scaffold assistance outside registered age")
+                    assisted_frames+=a
+                    if row["start_step"]>=ZERO_STEP:late_unaided_frames+=zero
             key=(p.name,row["policy_epoch"])
             g=groups.setdefault(key,dict(segment=p.name,policy_epoch=row["policy_epoch"],
                 start_step=row["start_step"],end_step=row["end_step"],world_frames=0,
@@ -425,6 +429,8 @@ def live_coverage(run,commit,plan=DEFAULT,profile=None):
             last.append(row["end_step"])
     if plan.target not in last:
         raise RuntimeError("Missing final live observer window")
+    if plan.name=="scaffold" and (not late_unaided_frames or (profile=="scaffold-train" and not assisted_frames)):
+        raise RuntimeError("Missing assisted or final unaided practice evidence")
     return dict(segments=list(groups.values()),unparsed_interrupted_tails=torn,
                 note="Counts from different segments/epochs may overlap and must not be pooled blindly.")
 
