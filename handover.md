@@ -62,7 +62,16 @@ eventually. Main/champion frozen.
 
 Use magic button, parent movement root
 ks150-live-skill-movement-v1-5766d06bff83, result results-nn-scaffold.zip.
-Full integration and actual MJX evaluation pending.
+Local validation: exact three helper/reducer/test Git blobs
+59b55ef6c2c8c28a1964fddd4fdda6702b1ccfb1,
+a7c3bdb41b417a53f30d2f57c8c67345937ce71b,
+f657314adfd3e34bdcc5031c1c7d87342da4370f tested in an isolated harness.
+Two pytest tests passed (0.08s), plus JAX CPU compiled all three
+350 x128 force schedules, matched NumPy and exact release zeros.
+No local full repository or MJX/GPU integration run; actual force
+retention in simulator state and all physical outcomes remain to
+be tested by registered campaign. Original no-force path omits the
+new argument entirely. No training or qualification result claimed.
 
 ### Latest completed evidence: Support Transfer Lab V1 (5 December)
 

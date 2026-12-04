@@ -1730,7 +1730,9 @@ class EmuMJXEnv(TaskSampler):
         jnp = self.jnp
 
         # 1. The robot moves in the physical world.
-        physics = self._simulate_physics(state, action, params, diagnostic_force=diagnostic_force)
+        physics = (self._simulate_physics(state, action, params)
+                   if diagnostic_force is None else self._simulate_physics(
+                       state, action, params, diagnostic_force=diagnostic_force))
         data = physics.data
         action = physics.action
         ctrl = physics.delivered_ctrl

@@ -33,3 +33,15 @@ def test_release_evidence():
     import pytest
     tr["actual_wrench"][200,0,0]=.1
     with pytest.raises(ValueError):reduce_scaffold(tr,[d],"control",5.)
+
+
+def test_jax_force_schedule():
+    import pytest
+    jax=pytest.importorskip("jax")
+    import jax.numpy as jnp
+    vx=np.linspace(-.5,.6,128,dtype=np.float32);live=np.arange(128)%4!=0
+    for mode in MODES:
+        got=jax.jit(jax.vmap(lambda i:scaffold_force(jnp,i,jnp.asarray(vx),jnp.asarray(live),4.96366,mode)))(jnp.arange(350))
+        expected=np.stack([scaffold_force(np,i,vx,live,4.96366,mode) for i in range(350)])
+        np.testing.assert_allclose(got,expected,atol=2e-7,rtol=1e-6)
+        assert not np.asarray(got)[150:].any()
