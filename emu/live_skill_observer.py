@@ -63,9 +63,9 @@ class LiveSkillObserver:
                            lip_edges_mm=list(LIP_EDGES_MM),
                            grade_edges_deg=list(GRADE_EDGES_DEG),
                            process_start_step=int(start_step))
-        if self.uphill_profile in ('engagement','discovery','lift-discovery','style-discovery'):
+        if self.uphill_profile in ('engagement','discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train'):
             self.header['uphill_profile']=self.uphill_profile
-        if self.uphill_profile in ('discovery','lift-discovery','style-discovery'):
+        if self.uphill_profile in ('discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train'):
             self.header['uphill_practice_heights_m']=list(practice_heights(uphill_profile))
             self.header['uphill_practice_speeds_mps']=list(UP_DISCOVERY_SPEEDS)
             from .live_skill_uphill import UP_LIFT_TARGETS_M
@@ -146,7 +146,7 @@ class LiveSkillObserver:
         # Separate fixed, signed, flat reference tasks from changing ordinary
         # recovery severity. No survival-only verdict can count as settling.
         teacher_counts=[[0,0] for _ in range(6)]
-        self.last_uphill_counts=[[0]*(7 if self.uphill_profile in ('engagement','discovery','lift-discovery','style-discovery') else 6) for _ in range(6)]
+        self.last_uphill_counts=[[0]*(7 if self.uphill_profile in ('engagement','discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train') else 6) for _ in range(6)]
         if 'skill_reference_id' in metrics:
             assigned=np.asarray(metrics['skill_reference_id'])
             if assigned.shape!=done.shape or np.any((assigned<-1)|(assigned>=12)):
@@ -191,10 +191,37 @@ class LiveSkillObserver:
             if assigned_up.shape!=done.shape or np.any((assigned_up<-1)|(assigned_up>=12)):
                 raise ValueError('Invalid uphill rollout cohort')
             self.uphill_frames+=np.bincount(assigned_up[assigned_up>=0].astype(np.int64),minlength=12)
+            if self.uphill_profile in ('scaffold-control','scaffold-train'):
+                from .scaffold_school import UP_BW,FORWARD_BW,RELEASE_AGE,episode_gain
+                gain=np.asarray(metrics['skill_scaffold_gain'])
+                fx=np.asarray(metrics['skill_scaffold_x_bw'])
+                fz=np.asarray(metrics['skill_scaffold_z_bw'])
+                error=np.asarray(metrics['skill_scaffold_wrench_error_bw'])
+                age=np.asarray(metrics['episode_length'])-1.
+                new=np.asarray(metrics['skill_scaffold_new_traversal'])>.5
+                if any(a.shape!=done.shape or not np.isfinite(a).all() for a in (gain,fx,fz,error,age)):
+                    raise ValueError('Invalid scaffold frame telemetry')
+                practice=(assigned_up>=6)&(assigned_up<12)
+                expected=np.where(practice,episode_gain(np,age)*gain,0.)
+                if (np.any((gain<0)|(gain>1)) or np.any(fx<0) or
+                    np.any(fx>FORWARD_BW*expected+1e-6) or
+                    not np.allclose(fz,UP_BW*expected,atol=1e-6,rtol=0) or
+                    np.any(error>1e-5) or np.any(new & ~practice) or
+                    (self.uphill_profile=='scaffold-control' and np.any(gain!=0))):
+                    raise ValueError('Scaffold force escaped registered treatment')
+                cases=assigned_up[practice]%6
+                assisted=(fx>0)|(fz>0)
+                for gate,passed in (
+                    ('assisted',assisted),('zero_gain',gain==0),
+                    ('post_episode_release',age>=RELEASE_AGE),
+                    ('new_traversal',new),
+                    ('new_traversal_after_episode_release',new & (age>=RELEASE_AGE)),
+                    ('new_traversal_zero_gain',new & (gain==0))):
+                    self._binned('scaffold_frame/'+gate,cases,passed[practice])
             # Frame-denominator approach diagnostics; never mission passes.
             # Fixed seam at x=1m, approach line x=.85m. Include retreat
             # frames rather than silently censoring non-engagement.
-            if self.uphill_profile in ('cliff','engagement','discovery','lift-discovery','style-discovery'):
+            if self.uphill_profile in ('cliff','engagement','discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train'):
                 pos=np.asarray(metrics['physical_position_xy_after_step'])
                 heading=np.asarray(metrics['physical_heading_rad_after_step'])
                 vx=np.asarray(metrics['skill_world_vx_after_step'])
@@ -210,7 +237,7 @@ class LiveSkillObserver:
                         ('heading_aligned',np.abs(heading)<=.35),
                         ('command_016',np.abs(cmd-.16)<=.02)):
                     self._binned('reference_uphill_before_approach_frame/'+gate,cases,passed[take])
-                if self.uphill_profile in ('engagement','discovery','lift-discovery','style-discovery'):
+                if self.uphill_profile in ('engagement','discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train'):
                     # Same PPO reward, not a hypothetical reward reconstruction.
                     total=np.asarray(metrics['skill_total_reward'])
                     locomotion=np.asarray(metrics['reward_weighted_locomotion'])
@@ -326,7 +353,7 @@ class LiveSkillObserver:
                         self._binned(prefix+'/'+gate,ids[cohort]%6,(terminal('skill_stair_'+gate)>.5)[cohort])
                     self._binned(prefix+'/mission',ids[cohort]%6,(survived & (terminal('skill_stair_traversed')>.5))[cohort])
                     self._binned(prefix+'/survived',ids[cohort]%6,survived[cohort])
-                    if self.uphill_profile in ('discovery','lift-discovery','style-discovery') and cohort.any():
+                    if self.uphill_profile in ('discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train') and cohort.any():
                         from .live_skill_uphill import UP_DISCOVERY_SPEEDS
                         cmd=terminal('target_cmd_vx')
                         allowed=np.asarray(UP_DISCOVERY_SPEEDS if prefix=='practice_uphill' else (.16,))
@@ -362,7 +389,7 @@ class LiveSkillObserver:
                         int((take & (terminal('skill_stair_'+gate)>.5)).sum())
                         for gate in ('first_contact','first_support','each_foot_five','traversed')]+[
                         int((take & survived & (terminal('skill_stair_traversed')>.5)).sum())]
-                    if self.uphill_profile in ('engagement','discovery','lift-discovery','style-discovery'):
+                    if self.uphill_profile in ('engagement','discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train'):
                         self.last_uphill_counts[case].append(int((take & (terminal('skill_stair_approach')>.5)).sum()))
             academy=academy & ~fixed
         for sign, direction in ((1, "up"), (-1, "down")):
@@ -416,7 +443,7 @@ class LiveSkillObserver:
                    uphill_practice_frames_by_case=self.uphill_frames[6:].tolist(),
                    cells={key: {"attempts": n, "passes": k}
                           for key, (n, k) in sorted(self.counts.items())})
-        if self.uphill_profile in ('engagement','discovery','lift-discovery','style-discovery'):
+        if self.uphill_profile in ('engagement','discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train'):
             row['uphill_motion_reward_sums']={k:list(v) for k,v in self.motion_reward_sums.items()}
             row['uphill_fall_cost_sums']={k:list(v) for k,v in self.fall_cost_sums.items()}
         with self.path.open("a", encoding="utf-8") as f:

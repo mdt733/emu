@@ -1137,7 +1137,9 @@ class EmuMJXEnv(TaskSampler):
         self.skill_uphill_heights=uphill_heights(skill_uphill_profile)
         self.skill_uphill_practice_heights=practice_heights(skill_uphill_profile)
         self.skill_uphill_profile=skill_uphill_profile
-        uphill_share_cap=.25 if skill_uphill_profile in ('cliff','engagement','discovery','lift-discovery','style-discovery') else .15
+        from .scaffold_school import PROFILES as scaffold_profiles
+        self.skill_scaffold_school=skill_uphill_profile in scaffold_profiles
+        uphill_share_cap=.25 if skill_uphill_profile in ('cliff','engagement','discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train') else .15
         if (not np.isfinite([skill_uphill_reference_share,skill_uphill_practice_share]).all()
                 or not 0.<=skill_uphill_reference_share<=uphill_share_cap
                 or not 0.<=skill_uphill_practice_share<=uphill_share_cap
@@ -1151,10 +1153,12 @@ class EmuMJXEnv(TaskSampler):
             raise ValueError('Invalid isolated uphill teaching configuration')
         self.skill_uphill_reference_share=float(skill_uphill_reference_share)
         self.skill_uphill_practice_share=float(skill_uphill_practice_share)
+        if self.skill_scaffold_school and not skill_uphill_practice_share:
+            raise ValueError('Scaffold school requires fixed practice worlds')
         self.skill_uphill_stage=skill_uphill_stage
         if skill_adaptive_uphill and (not skill_uphill_practice_share or skill_uphill_stage!='none'):
             raise ValueError('Adaptive uphill needs practice and no static prerequisite stage')
-        if skill_uphill_profile in ('discovery','lift-discovery','style-discovery') and (skill_adaptive_uphill or skill_uphill_stage!='none'):
+        if skill_uphill_profile in ('discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train') and (skill_adaptive_uphill or skill_uphill_stage!='none'):
             raise ValueError('Discovery practice and sentinel references have different heights; no paired tutor')
         self.skill_adaptive_uphill=bool(skill_adaptive_uphill)
         if skill_novice_fall_relief and (not skill_adaptive_uphill or skill_uphill_profile!='engagement'):
@@ -1673,6 +1677,16 @@ class EmuMJXEnv(TaskSampler):
             raise ValueError('invalid physical terrain override')
         packed=np.concatenate((packed,slope))
         assert packed.shape[0] == UNIFIED_TASK_PARAM_DIM
+        # Preserve historical packet shape/offsets outside these two profiles.
+        gain=float(params.get('skill_scaffold_gain',0.))
+        if not np.isfinite(gain) or not 0.<=gain<=1.:
+            raise ValueError('Invalid scaffold gain')
+        if getattr(self,'skill_scaffold_school',False):
+            if self.skill_uphill_profile=='scaffold-control' and gain!=0.:
+                raise ValueError('Control cannot receive assistance')
+            packed=np.concatenate((packed,np.asarray([gain],dtype=np.float32)))
+        elif gain!=0.:
+            raise ValueError('Scaffold gain outside registered school')
         return jnp.asarray(packed, dtype=jnp.float32)
 
     def reset(self, params: dict[str, float] | None = None):
@@ -1730,9 +1744,18 @@ class EmuMJXEnv(TaskSampler):
         jnp = self.jnp
 
         # 1. The robot moves in the physical world.
-        physics = (self._simulate_physics(state, action, params)
-                   if diagnostic_force is None else self._simulate_physics(
-                       state, action, params, diagnostic_force=diagnostic_force))
+        if getattr(self,'skill_scaffold_school',False):
+            if diagnostic_force is not None:
+                raise ValueError('Cannot combine exam and lesson force')
+            from .scaffold_school import lesson_force
+            bw=float(np.sum(self.mj_model.body_mass)*abs(self.mj_model.opt.gravity[2]))
+            aid=lesson_force(jnp,state.skill_uphill_id,state.ep_len,state.data.qvel[:,0],
+                             state.cmd_target[:,0],params[UNIFIED_TASK_PARAM_DIM],bw)
+            physics=self._simulate_physics(state,action,params,lesson_aid=aid)
+        else:
+            physics = (self._simulate_physics(state, action, params)
+                       if diagnostic_force is None else self._simulate_physics(
+                           state, action, params, diagnostic_force=diagnostic_force))
         data = physics.data
         action = physics.action
         ctrl = physics.delivered_ctrl
@@ -2081,7 +2104,7 @@ class EmuMJXEnv(TaskSampler):
                 approach_seen=stair_state[0],contact_seen=stair_state[1],
                 foot_streak=stair_state[2],feet_seen=stair_state[3],
                 traverse_streak=stair_state[4],traversed=stair_state[5],
-                controlled_mask=(state.skill_uphill_id>=0 if self.skill_uphill_profile in ('engagement','discovery','lift-discovery','style-discovery') else None),
+                controlled_mask=(state.skill_uphill_id>=0 if self.skill_uphill_profile in ('engagement','discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train') else None),
                 world_vx=data.qvel[:,0])
         if self.skill_uphill_reference_share>0.:
             from .live_skill_uphill import assigned_prerequisite_payment
@@ -2176,17 +2199,28 @@ class EmuMJXEnv(TaskSampler):
             timeout=timeout, terminal_fail=terminal_fail, done=done,
             transition_active=transition_active,
             cmd_resampled=cmd_resampled, fall_payment=fall_payment)
-        if self.skill_uphill_profile in ('engagement','discovery','lift-discovery','style-discovery'):
+        if self.skill_uphill_profile in ('engagement','discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train'):
             out_metrics['skill_total_reward']=jnp.nan_to_num(reward)
             out_metrics['skill_full_fall_payment']=full_fall_payment
             out_metrics['skill_fall_relief']=fall_payment-full_fall_payment
             out_metrics['skill_physics_diverged']=physics_diverged.astype(jnp.float32)
-        if self.skill_uphill_profile in ('discovery','lift-discovery','style-discovery'):
+        if self.skill_uphill_profile in ('discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train'):
             out_metrics['skill_lift_command_m']=state.task[:,T.step_height]
             out_metrics['skill_joint_limit_pressure']=metrics['joint_limit_pressure']
             out_metrics['skill_tof_valid_fraction']=jnp.mean(
                 state.sensor_state.samples.terrain_valid[:,HISTORY_LEN-1-self.tof_delay_frames,:].astype(jnp.float32),axis=1)
             out_metrics['skill_style_removed']=style_removed
+        if getattr(self,'skill_scaffold_school',False):
+            # Check actual applied wrench before auto-reset/terrain relocation.
+            actual=physics.data.xfrc_applied[:,self.torso_id,:]
+            expected=jnp.concatenate((physics.push_force+aid,jnp.zeros_like(aid)),axis=1)
+            error=jnp.linalg.norm(actual-expected,axis=1)/bw
+            out_metrics['skill_scaffold_gain']=jnp.full_like(state.ep_len,params[UNIFIED_TASK_PARAM_DIM])
+            out_metrics['skill_scaffold_x_bw']=aid[:,0]/bw
+            out_metrics['skill_scaffold_z_bw']=aid[:,2]/bw
+            out_metrics['skill_scaffold_wrench_error_bw']=jnp.where(physics.diverged,0.,error)
+            out_metrics['skill_scaffold_new_traversal']=((state.skill_uphill_id>=6)&
+                ~state.skill_stair_traversed&stepped.skill_stair_traversed&~terminal_fail).astype(jnp.float32)
         return StepOut(
             new_state, jnp.nan_to_num(obs), jnp.nan_to_num(bootstrap_obs), jnp.nan_to_num(reward), done.astype(jnp.float32),
             # Defense in depth: the rollback above is the real fix for
@@ -2586,7 +2620,7 @@ class EmuMJXEnv(TaskSampler):
         return out_metrics
 
     # ---- Physics and the actuators' actual delivered forces ----
-    def _simulate_physics(self, state: EnvState, action, params, diagnostic_force=None) -> PhysicalFrame:
+    def _simulate_physics(self, state: EnvState, action, params, diagnostic_force=None, lesson_aid=None) -> PhysicalFrame:
         """Deliver the last servo target, apply pushes, and advance MJX.
 
         Returns post-step finite physics, event-specific RNG keys and the next
@@ -2657,6 +2691,10 @@ class EmuMJXEnv(TaskSampler):
             if self.exam_fixture_steps is None or diagnostic_force.shape!=(self.num_envs,3):
                 raise ValueError("Diagnostic force requires exact fixture and [world,3]")
             xfrc=xfrc.at[:,self.torso_id,:3].add(diagnostic_force)
+        if lesson_aid is not None:
+            if not self.skill_scaffold_school or self.exam_fixture_steps is not None or lesson_aid.shape!=(self.num_envs,3):
+                raise ValueError('Lesson force outside registered practice school')
+            xfrc=xfrc.at[:,self.torso_id,:3].add(lesson_aid)
         data = data.replace(xfrc_applied=xfrc)
 
         dynamic_model=self._carpet_dynamic_model(state.carpet_hfields)

@@ -67,11 +67,11 @@ class StudyPlan:
                     updates=self.updates,target=self.target,exam_seed=self.exam_seed,
                     total_additional_steps=len(self.seeds)*len(self.arms)*self.updates*WORLDS*ROLLOUT,
                     uphill_share=self.uphill_share,result=self.result)
-        if self.name in ("discovery","movement"):
+        if self.name in ("discovery","movement","scaffold"):
             from emu.live_skill_uphill import uphill_heights,practice_heights,UP_DISCOVERY_SPEEDS
             base["sentinel_reference_heights_m"]=list(uphill_heights(self.profile))
             base["practice_contract"]={a:dict(heights_m=list(practice_heights(self.profile_for(a))),
-                speeds_mps=list(UP_DISCOVERY_SPEEDS if self.profile_for(a) in ("discovery","lift-discovery","style-discovery") else (.16,)))
+                speeds_mps=list(UP_DISCOVERY_SPEEDS if self.profile_for(a) in ("discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train") else (.16,)))
                 for a,_ in self.arms}
             if self.name=="movement":
                 from emu.live_skill_uphill import UP_LIFT_TARGETS_M
@@ -80,6 +80,12 @@ class StudyPlan:
                     base["practice_contract"][a].update(
                         lift_commands_m=list(UP_LIFT_TARGETS_M if profile=="lift-discovery" else (.012,)),
                         remove_direct_style_payments=profile=="style-discovery")
+        if self.name=="scaffold":
+            from emu.scaffold_school import HOLD_END,ZERO_STEP,FINAL_STEP,UP_BW,FORWARD_BW,RELEASE_AGE
+            if self.target!=FINAL_STEP:raise ValueError("Scaffold schedule target mismatch")
+            base["scaffold_contract"]=dict(hold_end=HOLD_END,zero_step=ZERO_STEP,final_step=FINAL_STEP,
+                up_bw=UP_BW,forward_bw=FORWARD_BW,release_age=RELEASE_AGE,
+                teacher_only=True,control="W",assisted="S")
         return base
 
 DEFAULT=StudyPlan("original","ladder",tuple(ARMS.items()),tuple(COMMON),
@@ -173,6 +179,15 @@ def movement_plan():
         base.common,240,9869,.25,"results-live-skill-movement.zip")
 
 
+def scaffold_plan():
+    base=discovery_plan()
+    wide=dict(base.arms)["W"]
+    return StudyPlan("scaffold","engagement",(
+        ("W",(*wide[:-1],"scaffold-control")),
+        ("S",(*wide[:-1],"scaffold-train"))),
+        base.common,320,9871,.25,"results-live-skill-scaffold.zip")
+
+
 def publish_copy(src,dst,digest):
     dst.parent.mkdir(parents=True,exist_ok=True)
     if dst.exists():
@@ -231,20 +246,20 @@ def smoke(root,commit,plan=DEFAULT):
           "--device","cuda","--prisms","--ppo","--full-update",
           "--stair-survival-curriculum","--live-recovery-smoke","--live-uphill-smoke",
           "--benchmark-updates","12"]
-    smoke_profile="discovery" if plan.name in ("discovery","movement") else plan.profile
+    smoke_profile="discovery" if plan.name in ("discovery","movement","scaffold") else plan.profile
     if smoke_profile!="ladder": args+=["--uphill-profile",smoke_profile]
     if plan.name in ("freedom","retention","simplicity"): args+=["--novice-fall-relief"]
-    if plan.name in ("retention","simplicity","cold","discovery","movement"):
+    if plan.name in ("retention","simplicity","cold","discovery","movement","scaffold"):
         args+=["--recovery-reference-share",".50","--recovery-practice-share",".25"]
     variants=[args]
-    if plan.name=="movement":
+    if plan.name in ("movement","scaffold"):
         variants=[]
-        for profile in ("discovery","lift-discovery","style-discovery"):
+        for profile in (("scaffold-control","scaffold-train") if plan.name=="scaffold" else ("discovery","lift-discovery","style-discovery")):
             variant=list(args)
             variant[variant.index("--uphill-profile")+1]=profile
             variants.append(variant)
     expected=dict(source_commit=commit,args=args)
-    if plan.name=="movement": expected["variants"]=variants
+    if plan.name in ("movement","scaffold"): expected["variants"]=variants
     if receipt.exists():
         if read(receipt)!=expected:
             raise RuntimeError("Acceptance receipt identity mismatch")
@@ -366,9 +381,9 @@ def live_coverage(run,commit,plan=DEFAULT,profile=None):
             if (row["source_commit"]!=commit or row["worlds"]!=WORLDS
                     or not plan.parent_step<=row["start_step"]<row["end_step"]<=plan.target
                     or (profile!="ladder" and row.get("uphill_heights_m")!=list(uphill_heights(profile)))
-                    or (profile in ("engagement","discovery","lift-discovery","style-discovery") and (row.get("uphill_profile")!=profile
+                    or (profile in ("engagement","discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train") and (row.get("uphill_profile")!=profile
                          or not isinstance(row.get("uphill_motion_reward_sums"),dict)))
-                    or (profile in ("discovery","lift-discovery","style-discovery") and row.get("uphill_practice_heights_m")!=list(practice_heights(profile)))
+                    or (profile in ("discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train") and row.get("uphill_practice_heights_m")!=list(practice_heights(profile)))
                     or (plan.name in ("freedom","retention","simplicity") and not isinstance(row.get("uphill_fall_cost_sums"),dict))
                     or row["world_frames"]!=row["end_step"]-row["start_step"]
                     or (previous is not None and row["start_step"]!=previous)):
@@ -378,6 +393,19 @@ def live_coverage(run,commit,plan=DEFAULT,profile=None):
                 n,k=cell["attempts"],cell["passes"]
                 if type(n) is not int or type(k) is not int or not 0<=k<=n:
                     raise RuntimeError("Invalid live observer counts")
+            if plan.name=="scaffold":
+                from emu.scaffold_school import ZERO_STEP
+                for j in range(6):
+                    n=row["uphill_practice_frames_by_case"][j]
+                    cells=row["cells"]
+                    for gate in ("assisted","zero_gain","post_episode_release","new_traversal",
+                                 "new_traversal_after_episode_release","new_traversal_zero_gain"):
+                        cell=cells.get(f"scaffold_frame/{gate}/{j}",{})
+                        if cell.get("attempts",0)!=n:raise RuntimeError("Scaffold frame denominator mismatch")
+                    a=cells.get(f"scaffold_frame/assisted/{j}",{}).get("passes",0)
+                    zero=cells.get(f"scaffold_frame/zero_gain/{j}",{}).get("passes",0)
+                    if (profile=="scaffold-control" or row["start_step"]>=ZERO_STEP) and (a or zero!=n):
+                        raise RuntimeError("Scaffold assistance outside registered age")
             key=(p.name,row["policy_epoch"])
             g=groups.setdefault(key,dict(segment=p.name,policy_epoch=row["policy_epoch"],
                 start_step=row["start_step"],end_step=row["end_step"],world_frames=0,
@@ -616,7 +644,7 @@ def cliff_windows(root,plan):
                                 cell=cells.get(f"reference_uphill_before_approach_frame/{gate}/{i}",{}) if cohort=="reference" else {}
                                 row[gate+"_frames"]=cell.get("attempts","")
                                 row[gate+"_pass_frames"]=cell.get("passes","")
-                            if profile in ("engagement","discovery","lift-discovery","style-discovery"):
+                            if profile in ("engagement","discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train"):
                                 for s in range(6):
                                     key=f"practice_uphill_stage_{s}"
                                     credit=cells.get(f"{key}_frames/{i}",{})
@@ -650,11 +678,11 @@ def cliff_windows(root,plan):
                                     row[f"stage_{s}_actual_fall_cost"]=-actual
                                     row[f"stage_{s}_fall_age_sum"]=age
                                     row[f"stage_{s}_diverged_falls"]=diverged
-                            if plan.name in ("discovery","movement"):
+                            if plan.name in ("discovery","movement","scaffold"):
                                 for speed in (10,16,25):
                                     for gate in gates:
                                         cell=cells.get(f"{prefix}_speed_{speed}/{gate}/{i}",{})
-                                        if profile not in ("discovery","lift-discovery","style-discovery") and speed==16:
+                                        if profile not in ("discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train") and speed==16:
                                             cell=cells.get(f"{prefix}/{gate}/{i}",{})
                                         row[f"speed_{speed}_{gate}_attempts"]=cell.get("attempts",0)
                                         row[f"speed_{speed}_{gate}_passes"]=cell.get("passes",0)
@@ -662,6 +690,12 @@ def cliff_windows(root,plan):
                                     for count in ("attempts","passes"):
                                         if sum(row[f"speed_{speed}_{gate}_{count}"] for speed in (10,16,25))!=row[f"{gate}_{count}"]:
                                             raise RuntimeError("Discovery speed stratification differs from totals")
+                            if plan.name=="scaffold":
+                                for gate in ("assisted","zero_gain","post_episode_release","new_traversal",
+                                             "new_traversal_after_episode_release","new_traversal_zero_gain"):
+                                    cell=cells.get(f"scaffold_frame/{gate}/{i}",{}) if cohort=="practice" else {}
+                                    row[f"scaffold_{gate}_frames"]=cell.get("passes",0)
+                                row["scaffold_practice_frame_denominator"]=cells.get(f"scaffold_frame/assisted/{i}",{}).get("attempts",0) if cohort=="practice" else 0
                             rows.append(row)
     stream=io.StringIO()
     writer=csv.DictWriter(stream,fieldnames=list(rows[0]))
@@ -771,7 +805,7 @@ def report(root,plan=DEFAULT):
     writer=csv.DictWriter(buf,fieldnames=list(rows[0]))
     writer.writeheader(); writer.writerows(rows)
     cliff=cliff_windows(root,plan) if plan.profile in ("cliff","engagement") else None
-    recovery=recovery_windows(root,plan) if plan.name in ("retention","simplicity","cold","discovery","movement") else None
+    recovery=recovery_windows(root,plan) if plan.name in ("retention","simplicity","cold","discovery","movement","scaffold") else None
     movement=movement_windows(root,plan) if plan.name=="movement" else None
     out=root/plan.result
     tmp=out.with_suffix(".zip.partial")
@@ -887,12 +921,12 @@ def main(argv=None):
     p.add_argument("--root",required=True,type=Path)
     p.add_argument("--parent-root",type=Path,
         default=Path.home()/"emu-data/studies/ks150-abc-unattended-v2")
-    p.add_argument("--classroom",choices=("original","cliff","engagement","freedom","retention","simplicity","cold","discovery","movement"),default="original")
+    p.add_argument("--classroom",choices=("original","cliff","engagement","freedom","retention","simplicity","cold","discovery","movement","scaffold"),default="original")
     a=p.parse_args(argv)
     from scripts.studio_bridge import legacy_eta_monitor
     plan={"original":DEFAULT,"cliff":cliff_plan(),"engagement":engagement_plan(),
           "freedom":freedom_plan(),"retention":retention_plan(),
-          "simplicity":simplicity_plan(),"cold":cold_plan(),"discovery":discovery_plan(),"movement":movement_plan()}[a.classroom]
+          "simplicity":simplicity_plan(),"cold":cold_plan(),"discovery":discovery_plan(),"movement":movement_plan(),"scaffold":scaffold_plan()}[a.classroom]
     with legacy_eta_monitor(a.root):
         go(a.root,a.parent_root,plan)
 

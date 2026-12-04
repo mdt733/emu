@@ -623,6 +623,9 @@ def train(args: TrainingConfig) -> int:
             active_uphill=uphill_teacher if teaching_teacher is None else teaching_teacher[1]
             for name,values in (('weight',active_uphill.weights),('stage',active_uphill.stage),('bonus',active_uphill.bonus)):
                 for i,value in enumerate(values): d[f'skill_uphill_{name}_{i}']=float(value)
+        from .scaffold_school import PROFILES as scaffold_profiles, school_gain
+        if args.skill_uphill_profile in scaffold_profiles:
+            d['skill_scaffold_gain']=school_gain(step,args.skill_uphill_profile)
         return d
 
     # --- Initial policy, normalizer and first genuine PPO update ------------

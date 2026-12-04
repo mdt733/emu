@@ -1,6 +1,6 @@
 # EMU handover — Live Skill School
 
-**Updated 5 December 2026 — Live NN Scaffold Lab.** Read this first when resuming the project in a
+**Updated 5 December 2026 — Live NN Scaffold School.** Read this first when resuming the project in a
 new conversation. This file is the current research entry point, not an
 instruction to launch training. Check the live branch head before editing;
 the source IDs below identify implementation/evidence milestones.
@@ -9,12 +9,61 @@ the source IDs below identify implementation/evidence milestones.
 
 **Goal: a good school, not a selected good student.** Main and champion
 frozen. Keep one focused branch. Cold School V1 and Transfer Lab
-completed; Discovery School V1 has also completed. Movement Discovery and Physical Capability Lab V1 completed; Support Transfer Lab V1 completed; Live NN Scaffold Lab V1 registered. Use the branch HEAD and
+completed; Discovery School V1 has also completed. Movement Discovery and Physical Capability Lab V1 completed; Support Transfer Lab V1 completed; Live NN Scaffold School V1 registered (actual PPO). Frozen NN Scaffold Lab remains available at f8c7562; no results yet. Use the branch HEAD and
 launch.json as the authoritative source; historical source IDs below
 are evidence, not launch instructions. Do not rerun Simplicity merely
 to update Studio. Read the next section before changing anything.
 
-### NEXT: Live NN Scaffold Lab V1 (5 December)
+### NEXT: Live NN Scaffold School V1 (5 December)
+
+Operator explicitly requested actual training, not only frozen tests.
+Register two matched arms W/S on both original authenticated A/120M
+parents 9501/9502, 4096 worlds x32 rollout, 320 PPO updates/student.
+120061952 ->162004992, 41943040 new world frames per student,
+167772160 total, exam seed9871. W scaffold-control, S scaffold-train.
+Same wide discovery practice heights8/20/32/48/64/80mm and sampled
+.10/.16/.25m/s, lift .012m, identical reference/ordinary lessons,
+dense uniform recovery, conditional .25/.25 uphill birth allocation.
+No changes to fall cost, motor limits, geometry, actor observation,
+reward coefficients, action distribution, normalizer or optimizer
+algorithm. Parent NN and optimizer restored by existing fork path.
+No change to historical default teacher packet shape; append one
+gain only for these profiles. No privileged actor input.
+
+S teacher-only gain 1 through135790592 (120 updates), linear fade
+to0 at151519232 (240 updates), final10485760 frames (80 updates)
+with no assistance whatsoever. W gain always0. Assistance ONLY
+fixed practice ids6..11: upward cap .50 nominal BW and +X cap
+.20 nominal BW scaled by velocity-command shortfall. Compound
+intervention, cannot isolate unloading vs push. Episode age ramp
+0..25 frames, hold to150, fade to exact0 at200; remaining150 frames
+fully released if survives350. No torque or lateral support, no
+motor command blending; NN responsible for active balance.
+Applied before MJX substeps alongside existing pushes. Verify
+actual wrench from pre-reset physical frame, ignoring rolled-back
+nonfinite state. Force normalized to source nominal mass, not
+randomized effective body weight. Any assisted crossing is NOT
+independent competence. Raw observer checks scope/force envelope,
+per-height counts assisted/zero-gain/after-release frames and new
+traversal events. Event after release may rely on earlier assistance;
+zero-gain event near age boundary may belong to earlier aided life.
+Interpret only late full-zero windows (allow350-frame washout) and
+independent final exam as unaided acquisition evidence. Frame counts
+not equal attempt counts; don't label conditional births frame quota.
+No adaptive schedule or guarantee of successful movement.
+
+GPU preflight both profiles12 updates each; S positive gain first6,
+then exact0 in remaining6, W zero throughout. Final independent pulse
+and signed physical matrix same standard examination as previous
+school, no scaffolding. Compare paired seeds and retention. Avoid
+promoting selected best student. If no acquisition, investigate
+shorter approaches or staged residual movement guidance; don't
+blindly increase force. Main/champion frozen. No frozen NN Scaffold
+Lab result required, but preserve completed evidence if it arrives.
+Result results-live-skill-scaffold.zip, parent ks150-abc-unattended-v2.
+Actual GPU training pending.
+
+### Previous registered diagnostic: Live NN Scaffold Lab V1 (5 December)
 
 Operator correctly reminded us that ball feet are dynamically unstable.
 Do NOT replace the learned balance controller with an open-loop

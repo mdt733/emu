@@ -200,8 +200,8 @@ def one_run_config(args) -> TrainingConfig:
         raise ValueError('Novice fall relief requires adaptive engagement practice')
     from .live_skill_uphill import uphill_heights
     uphill_heights(uphill_profile)
-    uphill_cap=.25 if uphill_profile in ('cliff','engagement','discovery','lift-discovery','style-discovery') else .15
-    if uphill_profile in ('discovery','lift-discovery','style-discovery') and (adaptive_uphill or uphill_stage!='none'):
+    uphill_cap=.25 if uphill_profile in ('cliff','engagement','discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train') else .15
+    if uphill_profile in ('discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train') and (adaptive_uphill or uphill_stage!='none'):
         raise ValueError('Discovery uses uniform practice, not height-matched tutor')
     if adaptive_uphill and (not uphill_practice or uphill_stage!='none'):
         raise ValueError('Adaptive uphill requires practice and no static stage')
