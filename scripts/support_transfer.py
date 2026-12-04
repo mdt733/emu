@@ -46,6 +46,9 @@ def go(root,parent):
             expected={(str(h),a,s,l) for a in AIDS for s in SHIFTS for l in ("right","left")}
             if len(data)!=16 or {(x["height_mm"],float(x["aid_cap_fraction"]),float(x["shift_m"]),x["lead"]) for x in data}!=expected:
                 raise RuntimeError("Trial denominator mismatch")
+                for row in data:
+                if float(row["aid_cap_fraction"])==0. and (float(row["max_assistance_force_n"])!=0. or float(row["max_assistance_moment_nm"])!=0.):
+                    raise RuntimeError("Zero assistance trial is not clean")
             rows.extend(data);finished[name]=q;status(root,finished)
             e=diagnostic_eta(dict(root=str(root)))
             print(f"SUPPORT ETA {len(finished)}/{len(CASES)} sealed | remaining {duration(e['remaining_seconds'])} | finish {time.strftime('%H:%M',time.localtime(e['finish_unix']))} | range {duration(e['low_seconds'])}–{duration(e['high_seconds'])}",flush=True)

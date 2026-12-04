@@ -49,10 +49,15 @@ class Fixture:
         self.bw=float(np.sum(m.body_mass)*abs(m.opt.gravity[2]))
         self.jac=np.zeros((3,m.nv));self.jacr=np.zeros_like(self.jac)
         self.previous_q=np.zeros(6)
-    def solve(self,feet):
-        """IK on a scratch model at actual free-root pose; no qpos writes to plant."""
+    def solve(self,root_target,feet):
+        """Solve at DESIRED torso pose, so stance motor targets drive the shift.
+
+        Using actual torso pose alone would let the harness do the moving.
+        Only scratch qpos is edited; actual passive shin flex is retained.
+        """
         m,d,s,mj=self.model,self.data,self.scratch,self.mj
         s.qpos[:]=d.qpos;s.qvel[:]=0.
+        s.qpos[:3]=root_target;s.qpos[3:7]=(1.,0.,0.,0.)
         s.qpos[self.qa]=self.previous_q
         for _ in range(9):
             mj.mj_forward(m,s)
@@ -83,9 +88,10 @@ class Fixture:
                 normal=np.asarray(c.frame).reshape(3,3)[0]
                 # Count vertical component of compressive normal load;
                 # friction and edge support deliberately excluded from top.
-                up=max(0.,float(raw[0])*abs(float(normal[2])))
+                nz=float(normal[2])*(1. if g==g2 else -1.)
+                up=max(0.,float(raw[0])*nz)
                 loads[leg]+=up
-                if (other==self.top and abs(float(normal[2]))>=.8
+                if (other==self.top and nz>=.8
                     and abs(float(c.pos[2])-self.h)<=.008
                     and d.geom_xpos[g,0]>=self.radius):
                     top[leg]+=up
@@ -104,7 +110,8 @@ class Fixture:
         plan=knots(self.h,lead,shift,self.radius)
         mj.mj_resetData(m,d);d.qpos[:3]=plan[0][0];mj.mj_forward(m,d)
         self.previous_q[:]=0.
-        delivered=np.zeros(6);trace=[];max_sat=np.zeros(6,int);sat=np.zeros(6,int)
+        delivered=np.zeros(6);trace=[];max_sat=np.zeros(6,int);sat=np.zeros(6,int);sat_run=np.zeros(6,int)
+        max_force=0.;max_moment=0.
         events={k:None for k in ("lead_contact","lead_loaded","both_top","released_hold")}
         streak={k:0 for k in events};best=np.zeros(2);fall=None
         stage_name="settle";frame=0
@@ -115,14 +122,22 @@ class Fixture:
                 a,b=plan[stage_index],plan[stage_index+1]
                 root_target=(1-u)*a[0]+u*b[0]
                 feet_target=(1-u)*a[1]+u*b[1]
-                request,ik_error=self.solve(feet_target)
+                request,ik_error=self.solve(root_target,feet_target)
                 assistance=aid_at(aid,stage,t)
                 wrench=self.assistance(root_target,assistance)
                 d.xfrc_applied[:]=0.;d.xfrc_applied[self.root]=wrench
                 d.ctrl[:]=delivered # same one-control-frame delivery delay
                 applied=delivered.copy();delivered=request.copy()
+                if (np.linalg.norm(wrench[:3])>1.5*assistance*self.bw+1e-9 or
+                    np.linalg.norm(wrench[3:])>.12*assistance*self.bw+1e-9):
+                    raise RuntimeError("Assistance cap exceeded")
+                max_force=max(max_force,float(np.linalg.norm(wrench[:3])))
+                max_moment=max(max_moment,float(np.linalg.norm(wrench[3:])))
+                t0=float(d.time)
                 for _ in range(self.substeps):mj.mj_step(m,d)
                 mj.mj_forward(m,d);frame+=1
+                if abs(float(d.time)-t0-DT)>1e-8:
+                    fall="physics_reset";break
                 if not (np.isfinite(d.qpos).all() and np.isfinite(d.qvel).all() and np.isfinite(d.actuator_force).all()):
                     fall="nonfinite";break
                 if np.any(np.abs(d.actuator_force)>self.limits+1e-5):raise RuntimeError("Motor force cap exceeded")
@@ -135,12 +150,12 @@ class Fixture:
                     lead_contact=top[lead]>=.05*self.bw,
                     lead_loaded=events["lead_contact"] is not None and top[lead]>=.65*self.bw and loads[1-lead]<=.20*self.bw,
                     both_top=events["lead_contact"] is not None and np.min(top)>=.05*self.bw and top.sum()>=.20*self.bw,
-                    released_hold=assistance==0. and safe and vel<=.12 and np.min(top)>=.10*self.bw and top.sum()>=.80*self.bw)
+                    released_hold=stage=="release" and assistance==0. and safe and vel<=.12 and np.min(top)>=.10*self.bw and top.sum()>=.80*self.bw)
                 for key,ok in cond.items():
                     streak[key]=update_streak(streak[key],ok)
                     if streak[key]>=(25 if key=="released_hold" else 10) and events[key] is None:events[key]=frame
                 motor=np.abs(d.actuator_force)>=.95*self.limits
-                sat+=motor;max_sat=np.maximum(max_sat,sat)
+                sat+=motor;sat_run=np.where(motor,sat_run+1,0);max_sat=np.maximum(max_sat,sat_run)
                 trace.append(np.r_[frame,stage_index,assistance,d.qpos[:7],d.qvel[:6],
                     root_target,feet_target.ravel(),d.geom_xpos[self.feet].ravel(),
                     request,applied,d.qpos[self.qa],d.qvel[self.da],d.actuator_force,
@@ -155,10 +170,12 @@ class Fixture:
             **{k+"_frame":v for k,v in events.items()},
             peak_right_top_bw=float(best[0]),peak_left_top_bw=float(best[1]),
             final_root_x_m=float(d.qpos[0]),final_root_z_m=float(d.qpos[2]),
-            zero_assistance_entire_trial=aid==0.,
+            max_assistance_force_n=max_force,max_assistance_moment_nm=max_moment,
+            zero_assistance_entire_trial=aid==0. and max_force==0. and max_moment==0.,
             unsupported_sequence_success=aid==0. and not fall and events["released_hold"] is not None and streak["released_hold"]>=25,
             release_success=not fall and events["released_hold"] is not None and streak["released_hold"]>=25)
-        for j,name in enumerate(JOINTS):result[name+"_sat_frames"]=int(sat[j])
+        for j,name in enumerate(JOINTS):
+            result[name+"_sat_frames"]=int(sat[j]);result[name+"_max_sat_run_frames"]=int(max_sat[j])
         return result,tr
 
 def run(height,output):
@@ -186,7 +203,7 @@ def run(height,output):
         geometry="original free-root model plus static box step; flat floor control at 0mm",
         assistance="external torso force <=1.5*aid*BW, torque <=.12*aid*BW; tapered to zero halfway through release",
         contact_load="vertical component of compressive normal force, no friction component",
-        controller="privileged scripted IK, scratch qpos only, unloaded passive/gravity compensation, existing delayed position targets",
+        controller="privileged scripted IK at desired torso pose, scratch qpos only, actual passive shin flex, unloaded passive/gravity compensation, existing delayed position targets",
         released_hold="25 consecutive final zero-aid frames, upright, root elevated, both top contacts >=.1BW, total >=.8BW, root speed <=.12",
         no_optimizer_updates=True,mujoco=fixture.mj.mj_versionString()),indent=2)+"\n")
 

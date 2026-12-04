@@ -1,6 +1,6 @@
 # EMU handover — Live Skill School
 
-**Updated 5 December 2026 — Physical Capability Lab results.** Read this first when resuming the project in a
+**Updated 5 December 2026 — Support Transfer Lab.** Read this first when resuming the project in a
 new conversation. This file is the current research entry point, not an
 instruction to launch training. Check the live branch head before editing;
 the source IDs below identify implementation/evidence milestones.
@@ -9,7 +9,7 @@ the source IDs below identify implementation/evidence milestones.
 
 **Goal: a good school, not a selected good student.** Main and champion
 frozen. Keep one focused branch. Cold School V1 and Transfer Lab
-completed; Discovery School V1 has also completed. Movement Discovery and Physical Capability Lab V1 completed; manifest still registers Physical Lab. No next treatment registered yet. Use the branch HEAD and
+completed; Discovery School V1 has also completed. Movement Discovery and Physical Capability Lab V1 completed; Support Transfer Lab V1 is now registered. Use the branch HEAD and
 launch.json as the authoritative source; historical source IDs below
 are evidence, not launch instructions. Do not rerun Simplicity merely
 to update Studio. Read the next section before changing anything.
@@ -21,7 +21,9 @@ model changes. Use exact current generated model and original free root,
 add real static box step at x=0 in CPU fixture (not prism qualification).
 Same motor cap .980665Nm, six position target spans, delayed delivery,
 springs, mass, joint ranges. No teleport after initial reset. Privileged
-scripted IK on a separate scratch data object, actual root pose, unloaded
+scripted IK on a separate scratch data object at the desired torso pose,
+with actual passive shin flex. Stance commands drive planned weight shift,
+not only external harness motion. Unloaded
 gravity/passive torque compensation; not learned controller, not teaching
 actor privileged height, not claim sim2real. Original rod contact model
 still simplified. No actor weights loaded or edited.
@@ -54,6 +56,11 @@ fixture receipt; no prior policy needed. Results-support-transfer
 ZIP includes summary and complete per-trial traces, case hashes.
 ETA via seven height panels, direct console estimates and Studio.
 No GPU or PPO. Full CPU simulation execution pending locally.
+Control-frame time discontinuity is marked physics_reset and fails the
+trial. Trace includes requested and delivered targets, actual wrench,
+max assistance and contiguous torque saturation. Zero aid receipt
+validated against actual max wrench. Release evaluated only in release
+stage, not earlier standing on the upper surface.
 
 ### Latest completed evidence: Physical Capability Lab V1 (5 December)
 

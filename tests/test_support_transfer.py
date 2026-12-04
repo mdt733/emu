@@ -24,3 +24,10 @@ def test_assistance_contract():
             assert 0<=q<=a
             assert np.linalg.norm(capped([10.,-20.,30.],q))<=q+1e-12
     assert len(CASES)*len(AIDS)*len(SHIFTS)*len(LEADS)==112
+
+
+def test_streak_and_budget():
+    assert sum(FRAMES)==640
+    assert update_streak(24,True)==25
+    assert update_streak(24,False)==0
+    assert np.all(capped([10.,-20.,30.],0.)==0.)
