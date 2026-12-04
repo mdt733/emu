@@ -1021,7 +1021,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
 
     def evaluate_matrix(params, curriculum_params, obs_mean, obs_std,
                         world_commands, target_mask, eval_key, horizon,
-                        program_codes=None, snapshot_frame=None, mechanical_trace=False):
+                        program_codes=None, snapshot_frame=None, mechanical_trace=False, scaffold_mode=None):
         """Read-only heterogeneous 2048-world physical capability screen.
 
         One shared REAL eight-prism MJX batch / frozen actor. Each world
@@ -1044,6 +1044,11 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             raise ValueError("Snapshot must be a frame strictly inside horizon")
         if mechanical_trace and (snapshot_frame is not None or env.num_envs>128 or horizon>350):
             raise ValueError('Bounded mechanical trace only')
+        if scaffold_mode is not None:
+            from .nn_scaffold import MODES, scaffold_force, RELEASE_FRAME
+            if scaffold_mode not in MODES or not mechanical_trace or horizon!=350 or env.num_envs!=128:
+                raise ValueError("Unregistered NN scaffold diagnostic")
+            nominal_bw=float(np.sum(env.mj_model.body_mass)*abs(env.mj_model.opt.gravity[2]))
         commands=jnp.asarray(world_commands,dtype=jnp.float32)
         if commands.shape!=(env.num_envs,3):
             raise ValueError("matrix commands require [worlds,3]")
@@ -1142,7 +1147,14 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             ob=hist.reshape((n,obs_dim))
             action=jnp.clip(mlp(params['pi'],
                 normalize_obs(ob,obs_mean,obs_std,obs_norm_mask)),-1.,1.)
-            out=env.step(current,action,curriculum_params)
+            if scaffold_mode is None:
+                out=env.step(current,action,curriculum_params)
+            else:
+                # All six requests come from the frozen NN, every frame.
+                # External force is not an actor input or a servo override.
+                aid_force=scaffold_force(jnp,i,current.data.qvel[:,0],live,
+                                         nominal_bw,scaffold_mode)
+                out=env.step_jit(current,action,curriculum_params,aid_force)
             m=out.metrics
             healthy=live & (m['episode_fell']<.5) & (m['episode_done']<.5)
             first_fall=(live & (m['episode_fell']>.5) & (fall_frame<0))
@@ -1308,6 +1320,10 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                 knee_strut_length_m=data.ten_length[:,env.knee_strut_ids],
                 knee_strut_force_n=jnp.maximum(0.,env.knee_strut_rest_m-data.ten_length[:,env.knee_strut_ids])*env.knee_strut_k,
                 tof_range_m=raw.terrain_ranges_m[:,tf,:],tof_valid=raw.terrain_valid[:,tf,:])
+            if scaffold_mode is not None:
+                tr.update(aid_force_n=aid_force,
+                    actual_wrench=out.state.data.xfrc_applied[:,env.torso_id,:],
+                    heading_rad=m['physical_heading_rad_after_step'])
             return next_carry,tr
 
         beginning=(
@@ -1407,7 +1423,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
 
     evaluate_matrix=jax.jit(
         evaluate_matrix,static_argnums=(7,),
-        static_argnames=("snapshot_frame","mechanical_trace"))
+        static_argnames=("snapshot_frame","mechanical_trace","scaffold_mode"))
 
     # Trace length, heading gain and sensor-delay queue have fixed JAX
     # specializations. Bias/noise are dynamic data and cannot stale-cache.

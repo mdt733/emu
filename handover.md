@@ -1,6 +1,6 @@
 # EMU handover — Live Skill School
 
-**Updated 5 December 2026 — Support Transfer Lab results.** Read this first when resuming the project in a
+**Updated 5 December 2026 — Live NN Scaffold Lab.** Read this first when resuming the project in a
 new conversation. This file is the current research entry point, not an
 instruction to launch training. Check the live branch head before editing;
 the source IDs below identify implementation/evidence milestones.
@@ -9,10 +9,60 @@ the source IDs below identify implementation/evidence milestones.
 
 **Goal: a good school, not a selected good student.** Main and champion
 frozen. Keep one focused branch. Cold School V1 and Transfer Lab
-completed; Discovery School V1 has also completed. Movement Discovery and Physical Capability Lab V1 completed; Support Transfer Lab V1 completed; no next treatment registered. Use the branch HEAD and
+completed; Discovery School V1 has also completed. Movement Discovery and Physical Capability Lab V1 completed; Support Transfer Lab V1 completed; Live NN Scaffold Lab V1 registered. Use the branch HEAD and
 launch.json as the authoritative source; historical source IDs below
 are evidence, not launch instructions. Do not rerun Simplicity merely
 to update Studio. Read the next section before changing anything.
+
+### NEXT: Live NN Scaffold Lab V1 (5 December)
+
+Operator correctly reminded us that ball feet are dynamically unstable.
+Do NOT replace the learned balance controller with an open-loop
+script or demand static standing on top. Use existing frozen NN for
+all six motor requests every frame. First investigate temporary physical
+assistance without motor blending, new actor inputs, new reward or PPO.
+Scripted support transfer proved reachable assisted movement, NOT
+that frozen actor will use it. A failed frozen experiment does not
+exclude learning with scaffolding.
+
+Six authenticated Movement graduates, three matched modes each,
+128 worlds, 126 assigned (original 20 heights 4..80mm x6 at .25m/s
+plus six flat controls occupying old padding slots), seed9870,
+350 control frames. Control no force, unload upward .25 nominal BW,
+engage same plus positive forward force up to .15 BW proportional
+to world vx shortfall from .25m/s. No lateral force or applied moment.
+Nominal BW from source CPU model, not per-world randomized mass.
+Ramp in 25 frames, plateau to100, taper to exact zero at index150;
+200 zero-assistance frames after release, 4s. No reset assistance.
+Original actor sensors, normalizer, target span, delay, motor cap,
+physics, reward and command untouched. Diagnostic-only optional force
+in exact fixture path, standard train/exam omit argument. No force
+in actor channels. Even engage can physically push robot; do not
+label assisted crossing as unaided autonomous acquisition.
+
+Measure actual requested/applied wrench; check scope and force caps,
+record first-life foot-contact flags and release origin. Require
+both feet independently verified 5 consecutive real top-contact
+frames (may be during assistance), then 5 consecutive healthy
+upright/aligned/support frames beyond seam+10cm AND >=10cm forward
+advance from release position. Full-horizon survival also required
+for post-release mission. Separate post-release reconfirmed bilateral,
+first contact after release, early contact, progress, impulses, fall,
+historical traversal. Continued locomotion, not static arrival.
+All assigned per-world CSV plus compact raw evidence NPZ and selected
+mechanical traces. No PPO. Comparison uses fixed matched reset keys,
+not bitwise counterfactual guarantee. Flat controls help interpret
+unload disruption. At most 2268 assigned first lives. No assisted
+result qualifies as historical independent exam. If frozen actor
+does not engage, next teach physical exploration with bounded support
+or residual motion hints; do not assume merely pushing is sufficient.
+If assistance enables useful movements, test gradual fade during PPO
+and independent retention/transfer across specialties, cold school
+eventually. Main/champion frozen.
+
+Use magic button, parent movement root
+ks150-live-skill-movement-v1-5766d06bff83, result results-nn-scaffold.zip.
+Full integration and actual MJX evaluation pending.
 
 ### Latest completed evidence: Support Transfer Lab V1 (5 December)
 

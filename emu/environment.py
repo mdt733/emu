@@ -1720,7 +1720,7 @@ class EmuMJXEnv(TaskSampler):
         # process birth; ordinary timeout staggering is unchanged.
         return state._replace(step_i=jnp.where((state.skill_reference_id>=0)|(state.skill_uphill_id>=0),0,step_i))
 
-    def _step_impl(self, state: EnvState, action, params) -> StepOut:
+    def _step_impl(self, state: EnvState, action, params, diagnostic_force=None) -> StepOut:
         """Advance a control frame and publish a truthful PPO transition.
 
         Physics first; lesson timing second; then score the command visible
@@ -1730,7 +1730,7 @@ class EmuMJXEnv(TaskSampler):
         jnp = self.jnp
 
         # 1. The robot moves in the physical world.
-        physics = self._simulate_physics(state, action, params)
+        physics = self._simulate_physics(state, action, params, diagnostic_force=diagnostic_force)
         data = physics.data
         action = physics.action
         ctrl = physics.delivered_ctrl
@@ -2584,7 +2584,7 @@ class EmuMJXEnv(TaskSampler):
         return out_metrics
 
     # ---- Physics and the actuators' actual delivered forces ----
-    def _simulate_physics(self, state: EnvState, action, params) -> PhysicalFrame:
+    def _simulate_physics(self, state: EnvState, action, params, diagnostic_force=None) -> PhysicalFrame:
         """Deliver the last servo target, apply pushes, and advance MJX.
 
         Returns post-step finite physics, event-specific RNG keys and the next
@@ -2649,6 +2649,12 @@ class EmuMJXEnv(TaskSampler):
                                 jnp.where(push_active[:, None], state.push_force, 0.0))
         push_steps_left = jnp.where(should_start, push_dur, jnp.maximum(0.0, state.push_steps_left.astype(jnp.float32) - 1.0)).astype(jnp.int32)
         xfrc = jnp.zeros_like(data.xfrc_applied).at[:, self.torso_id, 0:3].set(push_force)
+        if diagnostic_force is not None:
+            # Frozen exact-fixture diagnostic only. Ordinary training and
+            # historical exam calls omit this argument. No target changes.
+            if self.exam_fixture_steps is None or diagnostic_force.shape!=(self.num_envs,3):
+                raise ValueError("Diagnostic force requires exact fixture and [world,3]")
+            xfrc=xfrc.at[:,self.torso_id,:3].add(diagnostic_force)
         data = data.replace(xfrc_applied=xfrc)
 
         dynamic_model=self._carpet_dynamic_model(state.carpet_hfields)

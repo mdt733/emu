@@ -242,7 +242,7 @@ def run_matrix(*,policy:Path,output:Path,mode:str="balanced",
                levels:int=20,trials_per_level:int|None=None,
                device:str="cuda",school_diagnostic:bool=False,
                stair_vx_mps:float|None=None,
-               snapshot_frame:int|None=None, cold_transfer:bool=False, physical_lab:bool=False):
+               snapshot_frame:int|None=None, cold_transfer:bool=False, physical_lab:bool=False, scaffold_mode:str|None=None):
     from emu.contracts import ROBOT_XML,OBS_SCHEMA_TERRAIN
     from emu.policy_export import load_exported_actor_for_exam
     from emu.ppo import make_trainer,configure_jax,require_backend
@@ -252,6 +252,10 @@ def run_matrix(*,policy:Path,output:Path,mode:str="balanced",
     from emu.contracts import sensor_observation_contract
     if not 2<=worlds<=4096 or seed<0:
         raise ValueError("Invalid matrix worlds/seed")
+    if scaffold_mode is not None:
+        from emu.nn_scaffold import MODES
+        if scaffold_mode not in MODES or not physical_lab or mode!="stairs_up" or stair_vx_mps!=.25:
+            raise ValueError("Scaffold is a registered frozen physical diagnostic only")
     if physical_lab and (school_diagnostic or cold_transfer or snapshot_frame is not None or worlds!=128 or horizon!=350 or mode not in ('flat','stairs_up') or (mode=='stairs_up' and (stair_vx_mps not in (.16,.25) or levels!=20 or trials_per_level!=6)) or (mode=='flat' and (stair_vx_mps is not None or trials_per_level!=120))):
         raise ValueError('Invalid registered physical lab panel')
     if cold_transfer and (not school_diagnostic or snapshot_frame!=350 or horizon!=1200):
@@ -271,6 +275,11 @@ def run_matrix(*,policy:Path,output:Path,mode:str="balanced",
     trials=assignments(worlds,mode=mode,levels=levels,
                        trials_per_level=trials_per_level,
                        diagnostic_vx_mps=stair_vx_mps)
+    if scaffold_mode is not None:
+        # Keep the 120 original matched uphill reset-key positions, add
+        # six flat controls using the first six formerly padding worlds.
+        for i in range(120,126):
+            trials[i]=Trial(i,"flat_control",1,i-120,.25,0.,0.,0.,0.,0.)
     policy=policy.expanduser().resolve()
     output=output.expanduser().resolve()
     if not policy.is_file() or policy.suffix!=".emupolicy":
@@ -365,7 +374,7 @@ def run_matrix(*,policy:Path,output:Path,mode:str="balanced",
         jnp.asarray(norm["mean"]),jnp.asarray(norm["std"]),
         jnp.asarray(cmd),jnp.asarray(score_mask),
         jax.random.PRNGKey(seed),horizon,
-        snapshot_frame=snapshot_frame,mechanical_trace=physical_lab))
+        snapshot_frame=snapshot_frame,mechanical_trace=physical_lab,scaffold_mode=scaffold_mode))
     wall=time.perf_counter()-started
     # HARD acceptance: no matrix may silently label a random ±lip as an
     # exact 2.5mm/5mm/.. step. Measure the physical mesh-backed surfaces.
@@ -385,6 +394,10 @@ def run_matrix(*,policy:Path,output:Path,mode:str="balanced",
     if physical_lab:
         from scripts.physical_lab_trace import save_mechanics
         save_mechanics(output,trace,detail,measured_step)
+    if scaffold_mode is not None:
+        from scripts.nn_scaffold_trace import save_scaffold
+        save_scaffold(output,trace,detail,scaffold_mode,
+                      float(np.sum(env.mj_model.body_mass)*abs(env.mj_model.opt.gravity[2])))
     manifest=dict(
         schema="h40_true_prism_heterogeneous_matrix_v5_signed80",
         exam_source_sha256=exam_source_fingerprint(),
@@ -408,6 +421,10 @@ def run_matrix(*,policy:Path,output:Path,mode:str="balanced",
         worlds_csv="matrix_worlds.csv",curve_csv="matrix_curve.csv")
     if physical_lab:
         manifest.update(physical_lab=True,qualification_eligible=False,diagnostic_vx_mps=stair_vx_mps,mechanical_trace=True)
+    if scaffold_mode is not None:
+        from emu.nn_scaffold import RELEASE_FRAME
+        manifest.update(scaffold_mode=scaffold_mode,release_frame_index=RELEASE_FRAME,
+                        qualification_eligible=False,all_motor_commands_from_actor=True)
     if school_diagnostic:
         manifest.update(
             diagnostic_school=True,qualification_eligible=False,
