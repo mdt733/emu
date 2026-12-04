@@ -1,20 +1,99 @@
 # EMU handover — Live Skill School
 
-**Updated 30 November 2026 — Movement Discovery results.** Read this first when resuming the project in a
+**Updated 5 December 2026 — Physical Capability Lab results.** Read this first when resuming the project in a
 new conversation. This file is the current research entry point, not an
 instruction to launch training. Check the live branch head before editing;
 the source IDs below identify implementation/evidence milestones.
 
-## Read first — current status (30 November)
+## Read first — current status (5 December)
 
 **Goal: a good school, not a selected good student.** Main and champion
 frozen. Keep one focused branch. Cold School V1 and Transfer Lab
-completed; Discovery School V1 has also completed. Movement Discovery V1 completed; Physical Capability Lab V1 is now registered. Use the branch HEAD and
+completed; Discovery School V1 has also completed. Movement Discovery and Physical Capability Lab V1 completed; manifest still registers Physical Lab. No next treatment registered yet. Use the branch HEAD and
 launch.json as the authoritative source; historical source IDs below
 are evidence, not launch instructions. Do not rerun Simplicity merely
 to update Studio. Read the next section before changing anything.
 
-### NEXT: Physical Capability Lab V1
+### Latest completed evidence: Physical Capability Lab V1 (5 December)
+
+results-physical-lab.zip 8195219 bytes,133 entries, CRC clean.
+Source 0325bea6b71d05416a682c3d32cfb234eb891598; all19 case
+receipts match progress,112/112 file SHA256 checks pass. All18
+panel manifests match registered six Movement actor digests,
+first-life only, no optimizer updates. Actor binaries not bundled.
+Recorded case wall sum487.06s (8m07s), fixture .4s, first two
+panels71.3/72.3s, subsequent20.7–22.4s. No Studio log, no
+independent actual ETA display verification.
+
+Supported torso CPU MuJoCo3.17 fixture, model21b5856b...f470,
+identical .980665Nm caps. Static geometry policy target envelope
+14/30 targets within2mm, full physical ROM30/30; all 3 targets
+at80mm and .10/.14/.18m forward reachable in policy envelope.
+At80mm x=.18 static sole error .062mm, required hip pitch -.01756Nm,
+knee -.59471Nm, equilibrium target -.46256/-.21317rad. At .22/.24m
+policy geometric errors34.35/54.15mm; full ROM .22/.24 both <1mm
+but equilibrium pitch command outside policy span. Full ROM is
+kinematic only. In actual supported swing,15/18 targets held within5mm
+final10 frames; only 8/20/32mm at180mm forward missed. At80mm
+100/140/180mm forward final sole heights80.254/79.788/79.610mm,
+mean last10 frame errors1.361/1.405/1.304mm; peak heights
+97.525/97.462/97.405mm. Zero hip pitch or knee >=95% recorded
+torque frames in all18 supported tests. This establishes available
+unloaded movement under existing caps, not unsupported dynamic
+80mm climb, actual collision clearance or loaded weight transfer.
+No basis to declare spring prevents unloaded swing.
+
+Frozen dynamic panels each720 trials, flat/.16/.25 uphill,
+valid healthy first-life frames252000/250502/248791.
+Any motor>=95% cap frames195013/192969/197388 (77.39/77.03/79.34%);
+all six simultaneous4/22/43. Per motor saturation percentages,
+right roll,pitch,knee,left roll,pitch,knee:
+flat5.28,17.76,46.49,6.90,12.41,49.81;
+.16 5.30,13.40,50.11,6.77,11.28,53.74;
+.25 6.06,16.62,51.01,7.35,13.87,53.08.
+Frame-weighted mean absolute delivered-to-actual joint angle
+error degrees flat3.14,5.26,13.04,3.36,4.58,12.82;
+.16 3.22,4.70,13.48,3.33,4.25,13.19;
+.25 3.36,5.20,13.69,3.46,4.72,13.32.
+Longest contiguous observed knee saturation max27 frames (.54s),
+flat max21 (.42s). Last reported control-frame force only, not
+substep peak or electrical power. Ordinary gait is already
+torque-limited frequently, but causality of failure not established.
+Flat survival720/720; .16 709/720; .25 695/720.
+Uphill leading/bilateral/traversal .16 251/201/115,
+.25 278/170/115. 36 attempts per height per speed.
+32mm .16 lead/traversal0/0 vs .25 21/5; 36mm .25 lead4,
+40mm .25 lead1, no traversals >=36mm. No lead >=44mm.
+Median best root forward progress (initial x=.78, lip1.0):
+flat1.557m; at28mm .16/.25 .880/1.473m;
+32mm .006/.649m;36 .009/.037;48 .001/.038;
+64 .001/.014;80 .001/.010. At80 maximum root advance
+.002/.048m, no near-lip sole clearance. At48/64/80 across both
+speeds near-lip foot-frame counts39/18/31, zero clear above upper
+surface. Most policies do not physically approach taller lip,
+rather than attempting a committed high swing and failing under load.
+83 selected representative traces; illustrative not unbiased sample.
+At80 representative median start .78m, median max root .782/.794m,
+median end .692/.631m for .16/.25. Don't infer intent from retreat.
+Raw sensor validity/ToF data available, not yet reconstructed ray
+intersection or proof of recognition.
+
+Next: controlled physical support-transfer lab, progressively unload
+external torso support and place foot using real contact with a step,
+test standing-load transfer/raising trailing foot with rated forces.
+Preserve current model and target limits; scripted motion successful
+under support is not autonomous competence. Also isolate frozen
+perception response to obstacle geometry and mean vs sampled actor
+under classroom reset (still open). Goal is a feasible motor sequence
+with useful acquisition lessons, not another height distribution
+or arbitrary lift-command sweep. If transfer feasible, explore graded
+physical scaffolding with full release and no privileged actor
+channels; protect independent general locomotion. If loaded transfer
+fails, diagnose per-joint load, springs, posture, torque/speed and
+support before proposing model changes. Historical 80mm recipe
+still unverified. No new launch or training treatment in review.
+
+### Completed launch contract: Physical Capability Lab V1
 
 No PPO, no physics/reward changes in free-moving evaluator, no champion
 promotion. Current model SHA 21b5856b...f470. Physical joint limits
