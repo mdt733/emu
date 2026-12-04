@@ -60,7 +60,19 @@ Control-frame time discontinuity is marked physics_reset and fails the
 trial. Trace includes requested and delivered targets, actual wrench,
 max assistance and contiguous torque saturation. Zero aid receipt
 validated against actual max wrench. Release evaluated only in release
-stage, not earlier standing on the upper surface.
+stage, not earlier standing on the upper surface. Independent panel
+validation rechecks motor targets, torque caps, assistance and final
+release gates from saved trace arrays. Parent fixture receipt hash
+pinned to actual uploaded Physical Lab archive.
+
+Local validation: exact Git blob 3432bbd8f83b620cb124594967224a9d5faf987d
+and test blob 7b7a2df037d0f91484ee6025d5e735a9fe2062f4 copied into
+isolated NumPy harness with stubbed progress imports; 3 pytest tests
+passed (0.07s). Covered mirrored trajectories, lift/reach/release
+knots, cap math, release timing, zero aid and registered trial budget.
+No MuJoCo installation in assistant container, so actual CPU physical
+trials, IK/contact controller, full runner and Studio integration not
+executed locally. No feasibility claim beyond previous supported test.
 
 ### Latest completed evidence: Physical Capability Lab V1 (5 December)
 
