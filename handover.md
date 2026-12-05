@@ -5,6 +5,22 @@ manifest is the authoritative entry point. Main and champion frozen.
 
 ## Current next experiment: Adaptive Scaffold School V3
 
+### 6 December 07:44 setup failure and registration fix
+
+Operator log from 72b82f19bf23: W-s9501 fork verification passed;
+A-s9501 rejected at emu/run.py:215 before GPU acceptance or PPO.
+Cause: separate CLI configuration validator had omitted scaffold-adaptive
+from the .25 share-cap and discovery-profile lists. Use the shared
+UPHILL_PROFILES / DISCOVERY_PROFILES / uphill_share_cap registry across
+CLI, one_run_config, environment and GPU smoke; also enforce scaffold
+practice presence at the host boundary. No learning or model change.
+The regression now exercises all four generated study CLI arguments
+through the actual parser and one_run_config, plus invalid share and
+conflicting teacher flags. Full CLI test is committed; local validation
+scope recorded below. Use Get update & run (new source-pinned root),
+not Resume last run on the failed revision. Original checkpoint unchanged.
+
+
 V2 completed on 5 December, source 7360525e630dee5877315274e2289d5288259681.
 Both uploaded ZIPs are identical; archive CRC clean, 80 entries. Actual
 robot mass .50598006kg, nominal weight 4.96366439N, excluded body mass

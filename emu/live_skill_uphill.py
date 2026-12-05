@@ -14,6 +14,14 @@ UP_DISCOVERY_HEIGHTS_M=(.008,.020,.032,.048,.064,.080)
 UP_DISCOVERY_SPEEDS=(.10,.16,.25)
 DISCOVERY_PROFILES=('discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train','scaffold-adaptive')
 UP_LIFT_TARGETS_M=(.012,.036,.060)
+UPHILL_PROFILES=('ladder','cliff','engagement',*DISCOVERY_PROFILES)
+
+
+def uphill_share_cap(profile):
+    """Shared host CLI, environment and GPU smoke classroom budget."""
+    if profile not in UPHILL_PROFILES:
+        raise ValueError('Unknown uphill lesson profile')
+    return .15 if profile=='ladder' else .25
 
 
 def uphill_heights(profile='ladder'):

@@ -197,3 +197,56 @@ def test_scaffold_plan_matched_arms():
     assert tuple(a)==("W","A") and a["W"][:-1]==a["A"][:-1]
     assert [q.profile_for(n) for n in a]==["scaffold-control","scaffold-adaptive"]
     assert q.common==p.discovery_plan().common
+
+
+def test_scaffold_manifest_real_cli_config(tmp_path, monkeypatch):
+    """Exercise the real parser AND one_run_config for every registered student.
+
+    Merely checking profile strings in the study plan missed the V3 setup
+    failure. Never launch training, write checkpoints or require a GPU here.
+    """
+    from emu import checkpoint_io, run
+    from emu.cli import main
+    plan=p.scaffold_plan()
+    manifest=json.loads((Path(__file__).resolve().parents[1]/"launch.json").read_text())
+    assert manifest["id"]=="ks150-live-skill-scaffold-v3"
+    assert manifest["result"]==plan.result
+    monkeypatch.setattr(checkpoint_io,"find_resume",lambda _:None)
+    configs=[]
+    def capture(ns):
+        configs.append(run.one_run_config(ns))
+        return 0
+    monkeypatch.setattr(run,"train_one",capture)
+    for seed in plan.seeds:
+        for arm,_ in plan.arms:
+            args=p.train_args(tmp_path,arm,seed,tmp_path/"parents"/str(seed),plan)
+            assert main(["train","--check-resume-only",*args])==0
+            cfg=configs[-1]
+            assert cfg.skill_uphill_profile==plan.profile_for(arm)
+            assert cfg.skill_uphill_reference_share==cfg.skill_uphill_practice_share==.25
+            assert cfg.live_skill_observer and not cfg.skill_adaptive_uphill
+            assert cfg.envs==4096 and cfg.steps==plan.target and cfg.seed==seed
+    assert len(configs)==4
+    args=p.train_args(tmp_path,"A",plan.seeds[0],tmp_path/"parent",plan)
+    for flag,bad in (("--skill-uphill-reference-share",".251"),
+                     ("--skill-uphill-practice-share",".251"),
+                     ("--skill-uphill-practice-share","0")):
+        invalid=list(args)
+        invalid[invalid.index(flag)+1]=bad
+        with pytest.raises(ValueError,match="uphill reference/practice|Scaffold school requires"):
+            main(["train","--check-resume-only",*invalid])
+    with pytest.raises(ValueError,match="Discovery uses uniform practice"):
+        main(["train","--check-resume-only",*args,"--skill-adaptive-uphill"])
+    with pytest.raises(ValueError,match="Discovery uses uniform practice"):
+        main(["train","--check-resume-only",*args,"--skill-uphill-stage","first_support"])
+
+
+def test_uphill_profile_budget_registry():
+    from emu.live_skill_uphill import UPHILL_PROFILES, DISCOVERY_PROFILES, uphill_share_cap
+    from emu.scaffold_school import PROFILES
+    assert len(set(UPHILL_PROFILES))==len(UPHILL_PROFILES)
+    assert set(PROFILES)<=set(DISCOVERY_PROFILES)<=set(UPHILL_PROFILES)
+    assert uphill_share_cap("ladder")==.15
+    assert all(uphill_share_cap(profile)==.25 for profile in UPHILL_PROFILES if profile!="ladder")
+    with pytest.raises(ValueError,match="Unknown uphill"):
+        uphill_share_cap("unregistered")

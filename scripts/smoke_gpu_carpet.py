@@ -73,7 +73,8 @@ def main():
     p.add_argument("--full-update",action="store_true")
     p.add_argument("--live-uphill-smoke",action="store_true",
                    help="active fixed-height uphill reference/practice prism acceptance")
-    p.add_argument("--uphill-profile",choices=("ladder","cliff","engagement","discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train","scaffold-adaptive"),default="ladder")
+    from emu.live_skill_uphill import UPHILL_PROFILES, DISCOVERY_PROFILES, uphill_share_cap
+    p.add_argument("--uphill-profile",choices=UPHILL_PROFILES,default="ladder")
     p.add_argument("--novice-fall-relief",action="store_true")
     p.add_argument("--recovery-reference-share",type=float,default=.15)
     p.add_argument("--recovery-practice-share",type=float,default=.15)
@@ -199,9 +200,9 @@ def main():
         school_kwargs.update(skill_reference_recovery_share=a.recovery_reference_share,
                              skill_practice_recovery_share=a.recovery_practice_share)
     if a.live_uphill_smoke:
-        share=.25 if a.uphill_profile in ("cliff","engagement","discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train","scaffold-adaptive") else .15
+        share=uphill_share_cap(a.uphill_profile)
         school_kwargs.update(live_skill_observer=True,skill_uphill_reference_share=share,
-                             skill_uphill_practice_share=share,skill_adaptive_uphill=a.uphill_profile not in ('discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train','scaffold-adaptive'),
+                             skill_uphill_practice_share=share,skill_adaptive_uphill=a.uphill_profile not in DISCOVERY_PROFILES,
                              skill_uphill_profile=a.uphill_profile,
                              skill_novice_fall_relief=a.novice_fall_relief)
     env=EmuMJXEnv(
@@ -222,7 +223,7 @@ def main():
                 athletic_rehearsal_frac=0.)
     if a.live_recovery_smoke:
         params.update({f"skill_practice_weight_{i}":1./6 for i in range(6)})
-    if a.live_uphill_smoke and a.uphill_profile not in ("discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train","scaffold-adaptive"):
+    if a.live_uphill_smoke and a.uphill_profile not in DISCOVERY_PROFILES:
         params.update({f"skill_uphill_weight_{i}":1./6 for i in range(6)})
         params.update({f"skill_uphill_stage_{i}":float((2,4,5)[i%3] if a.uphill_profile=="engagement" else 2) for i in range(6)})
         params.update({f"skill_uphill_bonus_{i}":4. for i in range(6)})
@@ -300,7 +301,7 @@ def main():
         np.testing.assert_allclose(np.asarray(state.data.qpos)[active,:2],
             np.broadcast_to([TILE_M-UP_APPROACH_M,.5*TILE_M],(int(active.sum()),2)),atol=1e-6)
         speeds=np.asarray(state.task)[:,T.vx]
-        if a.uphill_profile in ("discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train","scaffold-adaptive"):
+        if a.uphill_profile in DISCOVERY_PROFILES:
             np.testing.assert_allclose(speeds[(ids>=0)&(ids<6)],UP_VX,atol=1e-6)
             for case in range(6,12):
                 for vx in UP_DISCOVERY_SPEEDS:
@@ -316,7 +317,7 @@ def main():
             np.testing.assert_allclose(speeds[active],UP_VX,atol=1e-6)
         for field in ("carpet_up","carpet_down","carpet_slope","carpet_yprofile"):
             assert np.all(np.asarray(getattr(state,field))[active]==0.),field
-        if a.uphill_profile not in ("discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train","scaffold-adaptive"):
+        if a.uphill_profile not in DISCOVERY_PROFILES:
             # Reallocate practice and fade credit, without changing fixed births.
             fixed=(ids>=0)&(ids<6); practice=ids>=6
             changed=dict(params,**{f"skill_uphill_weight_{i}":(7./12 if i==4 else 1./12) for i in range(6)},
@@ -518,7 +519,7 @@ def main():
                 live_observer.header["scaffold_weight_audit"]=env.scaffold_weight_audit
             live_teachers=[]
             if a.live_recovery_smoke: live_teachers.append(RecoveryTeacher())
-            if a.live_uphill_smoke and a.uphill_profile not in ('discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train','scaffold-adaptive'): live_teachers.append(UphillTeacher(a.uphill_profile))
+            if a.live_uphill_smoke and a.uphill_profile not in DISCOVERY_PROFILES: live_teachers.append(UphillTeacher(a.uphill_profile))
         def check_observer(metrics,step):
             if live_observer is None:
                 return
@@ -560,7 +561,7 @@ def main():
             assert ids.shape==(32,a.worlds) and active.any()
             np.testing.assert_allclose(m["skill_first_birth_lip_m"][active],
                 assigned_height(np,ids[active].astype(int),UP_HEIGHTS_M,practice_heights(a.uphill_profile)),atol=5e-5)
-            if a.uphill_profile in ("discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train","scaffold-adaptive"):
+            if a.uphill_profile in DISCOVERY_PROFILES:
                 extra={k:np.asarray(v) for k,v in jax.device_get({k:metrics[k] for k in (
                     "skill_style_removed","reward_weighted_clearance","reward_weighted_smoothness")}).items()}
                 removed=extra["skill_style_removed"]
@@ -714,7 +715,7 @@ def main():
                     else:
                         active_params=dict(active_params,skill_scaffold_gain=0.)
                     packet=env.params_array(active_params)
-                if a.live_uphill_smoke and a.uphill_profile not in ("discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train","scaffold-adaptive") and i==6:
+                if a.live_uphill_smoke and a.uphill_profile not in DISCOVERY_PROFILES and i==6:
                     # A real teacher change during active lives: existing birth
                     # credit is retained, subsequent births receive faded credit.
                     # Preserve the actual mixed role/recovery packet when both

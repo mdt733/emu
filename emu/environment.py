@@ -1134,16 +1134,17 @@ class EmuMJXEnv(TaskSampler):
         self.live_skill_observer=bool(live_skill_observer)
         self.skill_reference_recovery_share = float(skill_reference_recovery_share)
         self.skill_practice_recovery_share=float(skill_practice_recovery_share)
-        from .live_skill_uphill import UP_STAGE_NAMES, uphill_heights, practice_heights
+        from .live_skill_uphill import (UP_STAGE_NAMES, uphill_heights, practice_heights,
+                                       DISCOVERY_PROFILES, uphill_share_cap)
         self.skill_uphill_heights=uphill_heights(skill_uphill_profile)
         self.skill_uphill_practice_heights=practice_heights(skill_uphill_profile)
         self.skill_uphill_profile=skill_uphill_profile
         from .scaffold_school import PROFILES as scaffold_profiles
         self.skill_scaffold_school=skill_uphill_profile in scaffold_profiles
-        uphill_share_cap=.25 if skill_uphill_profile in ('cliff','engagement','discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train','scaffold-adaptive') else .15
+        share_cap=uphill_share_cap(skill_uphill_profile)
         if (not np.isfinite([skill_uphill_reference_share,skill_uphill_practice_share]).all()
-                or not 0.<=skill_uphill_reference_share<=uphill_share_cap
-                or not 0.<=skill_uphill_practice_share<=uphill_share_cap
+                or not 0.<=skill_uphill_reference_share<=share_cap
+                or not 0.<=skill_uphill_practice_share<=share_cap
                 or (skill_uphill_practice_share and not skill_uphill_reference_share)
                 or skill_uphill_stage not in UP_STAGE_NAMES
                 or (skill_uphill_stage!='none' and not skill_uphill_practice_share)
@@ -1159,7 +1160,7 @@ class EmuMJXEnv(TaskSampler):
         self.skill_uphill_stage=skill_uphill_stage
         if skill_adaptive_uphill and (not skill_uphill_practice_share or skill_uphill_stage!='none'):
             raise ValueError('Adaptive uphill needs practice and no static prerequisite stage')
-        if skill_uphill_profile in ('discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train','scaffold-adaptive') and (skill_adaptive_uphill or skill_uphill_stage!='none'):
+        if skill_uphill_profile in DISCOVERY_PROFILES and (skill_adaptive_uphill or skill_uphill_stage!='none'):
             raise ValueError('Discovery practice and sentinel references have different heights; no paired tutor')
         self.skill_adaptive_uphill=bool(skill_adaptive_uphill)
         if skill_novice_fall_relief and (not skill_adaptive_uphill or skill_uphill_profile!='engagement'):

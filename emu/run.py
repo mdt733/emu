@@ -198,10 +198,12 @@ def one_run_config(args) -> TrainingConfig:
     novice_fall_relief=bool(getattr(args,'skill_novice_fall_relief',False))
     if novice_fall_relief and (not adaptive_uphill or uphill_profile!='engagement'):
         raise ValueError('Novice fall relief requires adaptive engagement practice')
-    from .live_skill_uphill import uphill_heights
-    uphill_heights(uphill_profile)
-    uphill_cap=.25 if uphill_profile in ('cliff','engagement','discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train') else .15
-    if uphill_profile in ('discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train') and (adaptive_uphill or uphill_stage!='none'):
+    from .live_skill_uphill import DISCOVERY_PROFILES, uphill_share_cap
+    from .scaffold_school import PROFILES as scaffold_profiles
+    uphill_cap=uphill_share_cap(uphill_profile)
+    if uphill_profile in scaffold_profiles and not uphill_practice:
+        raise ValueError('Scaffold school requires fixed practice worlds')
+    if uphill_profile in DISCOVERY_PROFILES and (adaptive_uphill or uphill_stage!='none'):
         raise ValueError('Discovery uses uniform practice, not height-matched tutor')
     if adaptive_uphill and (not uphill_practice or uphill_stage!='none'):
         raise ValueError('Adaptive uphill requires practice and no static stage')
