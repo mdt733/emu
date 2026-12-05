@@ -192,7 +192,7 @@ def test_movement_plan_matched_arms():
 
 def test_scaffold_plan_matched_arms():
     q=p.scaffold_plan()
-    assert q.target==162004992 and q.updates==320 and q.exam_seed==9871
+    assert q.target==162004992 and q.updates==320 and q.exam_seed==9872
     a=dict(q.arms)
     assert tuple(a)==("W","S") and a["W"][:-1]==a["S"][:-1]
     assert [q.profile_for(n) for n in a]==["scaffold-control","scaffold-train"]

@@ -508,6 +508,8 @@ def main():
                 field_shape=live_field.shape,field_bounds=live_field.bounds,
                 recovery_bins=RECOVERY_BINS,edge_directions=EDGE_DIRS,
                 source_commit="bounded_gpu_acceptance",uphill_profile=a.uphill_profile)
+            if a.uphill_profile in ("scaffold-control","scaffold-train"):
+                live_observer.header["scaffold_weight_audit"]=env.scaffold_weight_audit
             live_teachers=[]
             if a.live_recovery_smoke: live_teachers.append(RecoveryTeacher())
             if a.live_uphill_smoke and a.uphill_profile not in ('discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train'): live_teachers.append(UphillTeacher(a.uphill_profile))

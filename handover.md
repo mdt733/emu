@@ -88,6 +88,14 @@ attempts with <20% survival. This is a catastrophic experiment
 watchdog, not a learning reward or graduation gate. Flush raw
 evidence before abort; do not auto-resume broken study.
 Full MuJoCo/MJX preflight and training still pending.
+Local exact Git blobs ed79cd1f5a06aa4c60e94b1b74e6ad452dfc8c90,
+875515681dd33d3e9e006b53e03de8cd0f6eddc4,
+48a90858ff9332b484a57c86fa98de845625ed49 hash-matched and tested:
+2 pytest tests passed (0.08s). Synthetic hierarchy includes heavy
+terrain bodies; validates subtree exclusion, absolute force units,
+wrong mass rejection and catastrophe guard. MuJoCo unavailable here;
+actual world mass, force and GPU integration remain unverified.
+Durable scaffold_abort.json prevents blind restart of aborted V2.
 
 ### Historical V1 registered design (5 December)
 

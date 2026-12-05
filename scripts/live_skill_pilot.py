@@ -895,6 +895,10 @@ def go(root,parent_root,plan=DEFAULT):
                 raise RuntimeError("Study source/recipe registration differs")
         else:
             write_new(lock,spec)
+        if plan.name=="scaffold":
+            aborts=sorted((root/"runs").glob("*/scaffold_abort.json"))
+            if aborts:
+                raise RuntimeError("Catastrophic scaffold abort recorded; inspect evidence before a new registered experiment: "+str(aborts[0]))
         with timed_stage("setup","study"):
             parents={s:None if plan.cold else stage_parent(root,parent_root,s) for s in plan.seeds}
             # Verify each actual launch using production CLI before expensive GPU work.

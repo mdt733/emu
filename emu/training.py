@@ -794,6 +794,8 @@ def train(args: TrainingConfig) -> int:
             failure=catastrophic_lesson_failure(observer.counts,step<ZERO_STEP)
             if failure:
                 observer.flush(reason="scaffold_catastrophic_abort",force=True)
+                write_json(run_dir/"scaffold_abort.json",dict(step=int(step),reason=failure,
+                    weight_audit=env.scaffold_weight_audit))
                 raise RuntimeError(f"SCAFFOLD STOP at {step}: {failure}; preserve evidence, do not auto-resume")
         # Lightweight progress record: this rollout already completed
         # and its metrics were transferred. No extra device synchronization.
