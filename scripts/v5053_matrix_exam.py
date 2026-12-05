@@ -102,8 +102,8 @@ def trial_spec(kind: str, level: int, levels: int, replicate: int, world: int,
         vx=.25
         step=-.08*f
     if diagnostic_vx_mps is not None:
-        if kind!="step_up" or diagnostic_vx_mps not in (.10,.25):
-            raise ValueError("Diagnostic speed requires uphill 0.10 or 0.25 m/s")
+        if kind!="step_up" or diagnostic_vx_mps not in (.10,.16,.25):
+            raise ValueError("Diagnostic speed requires uphill 0.10, 0.16 or 0.25 m/s")
         vx=diagnostic_vx_mps
     return Trial(world,kind,level,replicate,vx,vy,yaw,step,grade,kick)
 
@@ -242,7 +242,7 @@ def run_matrix(*,policy:Path,output:Path,mode:str="balanced",
                levels:int=20,trials_per_level:int|None=None,
                device:str="cuda",school_diagnostic:bool=False,
                stair_vx_mps:float|None=None,
-               snapshot_frame:int|None=None):
+               snapshot_frame:int|None=None, cold_transfer:bool=False, physical_lab:bool=False, scaffold_mode:str|None=None):
     from emu.contracts import ROBOT_XML,OBS_SCHEMA_TERRAIN
     from emu.policy_export import load_exported_actor_for_exam
     from emu.ppo import make_trainer,configure_jax,require_backend
@@ -252,11 +252,19 @@ def run_matrix(*,policy:Path,output:Path,mode:str="balanced",
     from emu.contracts import sensor_observation_contract
     if not 2<=worlds<=4096 or seed<0:
         raise ValueError("Invalid matrix worlds/seed")
+    if scaffold_mode is not None:
+        from emu.nn_scaffold import MODES
+        if scaffold_mode not in MODES or not physical_lab or mode!="stairs_up" or stair_vx_mps!=.25:
+            raise ValueError("Scaffold is a registered frozen physical diagnostic only")
+    if physical_lab and (school_diagnostic or cold_transfer or snapshot_frame is not None or worlds!=128 or horizon!=350 or mode not in ('flat','stairs_up') or (mode=='stairs_up' and (stair_vx_mps not in (.16,.25) or levels!=20 or trials_per_level!=6)) or (mode=='flat' and (stair_vx_mps is not None or trials_per_level!=120))):
+        raise ValueError('Invalid registered physical lab panel')
+    if cold_transfer and (not school_diagnostic or snapshot_frame!=350 or horizon!=1200):
+        raise ValueError("Cold transfer requires same-trajectory 350/1200 snapshot")
     if school_diagnostic:
         if (mode!="stairs_up" or horizon not in (350,1200) or
-                stair_vx_mps not in (.10,.25) or worlds>1024):
+                stair_vx_mps not in ((.10,.16,.25) if cold_transfer else (.10,.25)) or worlds>1024):
             raise ValueError("Diagnostic requires uphill 0.10/0.25 m/s, 350/1200 frames and <=1024 worlds")
-    elif not 80<=horizon<=700 or stair_vx_mps is not None:
+    elif not physical_lab and (not 80<=horizon<=700 or stair_vx_mps is not None):
         raise ValueError("Official exam requires 80..700 frames and fixed .25m/s commands")
     if snapshot_frame is not None and (
             not school_diagnostic or snapshot_frame!=350 or horizon!=1200):
@@ -267,6 +275,11 @@ def run_matrix(*,policy:Path,output:Path,mode:str="balanced",
     trials=assignments(worlds,mode=mode,levels=levels,
                        trials_per_level=trials_per_level,
                        diagnostic_vx_mps=stair_vx_mps)
+    if scaffold_mode is not None:
+        # Keep the 120 original matched uphill reset-key positions, add
+        # six flat controls using the first six formerly padding worlds.
+        for i in range(120,126):
+            trials[i]=Trial(i,"flat_control",1,i-120,.25,0.,0.,0.,0.,0.)
     policy=policy.expanduser().resolve()
     output=output.expanduser().resolve()
     if not policy.is_file() or policy.suffix!=".emupolicy":
@@ -276,7 +289,20 @@ def run_matrix(*,policy:Path,output:Path,mode:str="balanced",
     if output.exists() and (not output.is_dir() or any(output.iterdir())):
         raise FileExistsError("Output directory must be new or empty")
     params,norm,actor=load_exported_actor_for_exam(policy)
-    if school_diagnostic and (
+    if physical_lab:
+        from scripts.physical_lab_contract import ACTORS, GRADUATE_SOURCE, GRADUATE_STEP
+        src=actor['source']; name=src.get('run_name')
+        if (name not in ACTORS or src.get('git_commit')!=GRADUATE_SOURCE or src.get('step')!=GRADUATE_STEP or actor['artifact_sha256']!=ACTORS[name] or actor['robot_model_sha256']!=SCHOOL_DIAGNOSTIC_MODEL):
+            raise ValueError('Physical lab requires registered Movement graduate')
+    if cold_transfer:
+        from scripts.cold_transfer_contract import COLD_SOURCE, COLD_STUDENTS, COLD_STEP, COLD_ARTIFACTS
+        src=actor["source"]
+        if (src.get("git_commit")!=COLD_SOURCE or src.get("run_name") not in COLD_STUDENTS
+                or src.get("seed")!=int(src["run_name"].split("-s")[1])
+                or src.get("step")!=COLD_STEP or actor["robot_model_sha256"]!=SCHOOL_DIAGNOSTIC_MODEL
+                or actor["artifact_sha256"]!=COLD_ARTIFACTS[src["run_name"]]):
+            raise ValueError("Require one of the six frozen Cold School V1 graduates")
+    if school_diagnostic and not cold_transfer and (
             actor["source"].get("git_commit")!=SCHOOL_DIAGNOSTIC_SOURCE or
             actor["source"].get("seed")!=736 or
             actor["source"].get("step")!=120061952 or
@@ -348,7 +374,7 @@ def run_matrix(*,policy:Path,output:Path,mode:str="balanced",
         jnp.asarray(norm["mean"]),jnp.asarray(norm["std"]),
         jnp.asarray(cmd),jnp.asarray(score_mask),
         jax.random.PRNGKey(seed),horizon,
-        snapshot_frame=snapshot_frame))
+        snapshot_frame=snapshot_frame,mechanical_trace=physical_lab,scaffold_mode=scaffold_mode))
     wall=time.perf_counter()-started
     # HARD acceptance: no matrix may silently label a random ±lip as an
     # exact 2.5mm/5mm/.. step. Measure the physical mesh-backed surfaces.
@@ -360,10 +386,19 @@ def run_matrix(*,policy:Path,output:Path,mode:str="balanced",
         raise RuntimeError("Physical exact-step discrepancy exceeds 0.5mm")
     if np.max(np.abs(measured_grade-grade))>.30:
         raise RuntimeError("Physical exact-grade discrepancy exceeds 0.30 degrees")
+    trace=measured.pop('mechanical_trace',None)
     detail,curves=reduce_results(trials,measured)
     output.mkdir(parents=True,exist_ok=True)
     save_csv(output/"matrix_worlds.csv",detail)
     save_csv(output/"matrix_curve.csv",curves)
+    if physical_lab:
+        from scripts.physical_lab_trace import save_mechanics
+        save_mechanics(output,trace,detail,measured_step)
+    if scaffold_mode is not None:
+        from scripts.nn_scaffold_trace import save_scaffold
+        from emu.robot_weight import robot_weight_audit
+        weight=robot_weight_audit(env.mj_model,env.torso_id)
+        save_scaffold(output,trace,detail,scaffold_mode,weight["nominal_robot_weight_n"])
     manifest=dict(
         schema="h40_true_prism_heterogeneous_matrix_v5_signed80",
         exam_source_sha256=exam_source_fingerprint(),
@@ -385,6 +420,12 @@ def run_matrix(*,policy:Path,output:Path,mode:str="balanced",
         confidence="Wilson 95% conditional on trial sampling, not independent PPO seeds",
         measured_source="actual physical hfield/prism tile surface; actor never sees privileged goal",
         worlds_csv="matrix_worlds.csv",curve_csv="matrix_curve.csv")
+    if physical_lab:
+        manifest.update(physical_lab=True,qualification_eligible=False,diagnostic_vx_mps=stair_vx_mps,mechanical_trace=True)
+    if scaffold_mode is not None:
+        from emu.nn_scaffold import RELEASE_FRAME
+        manifest.update(scaffold_mode=scaffold_mode,release_frame_index=RELEASE_FRAME,
+                        qualification_eligible=False,all_motor_commands_from_actor=True,scaffold_weight_audit=weight)
     if school_diagnostic:
         manifest.update(
             diagnostic_school=True,qualification_eligible=False,
@@ -392,6 +433,7 @@ def run_matrix(*,policy:Path,output:Path,mode:str="balanced",
             episode_limit_frames=SCHOOL_DIAGNOSTIC_EPISODE_LIMIT,
             diagnostic_scope="one first lip and fixed speed, no Academy governor",
             historical_heldout=False)
+        if cold_transfer: manifest['cold_transfer']=True
         if snapshot_frame is not None:
             manifest.update(
                 same_rollout_snapshot_frame=snapshot_frame,
@@ -966,6 +1008,7 @@ def main(argv=None):
                    help="two frozen KS150 GPU exams; capture 350 within same 1200 frames")
     p.add_argument("--school-diagnostic-summarize",action="store_true",
                    help="aggregate four existing cases on CPU without rerunning GPU physics")
+    p.add_argument("--cold-transfer",action="store_true",help=argparse.SUPPRESS)
     p.add_argument("--school-diagnostic-case",action="store_true",
                    help=argparse.SUPPRESS)
     p.add_argument("--stair-vx-mps",type=float,default=None,

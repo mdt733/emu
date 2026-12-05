@@ -1021,7 +1021,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
 
     def evaluate_matrix(params, curriculum_params, obs_mean, obs_std,
                         world_commands, target_mask, eval_key, horizon,
-                        program_codes=None, snapshot_frame=None):
+                        program_codes=None, snapshot_frame=None, mechanical_trace=False, scaffold_mode=None):
         """Read-only heterogeneous 2048-world physical capability screen.
 
         One shared REAL eight-prism MJX batch / frozen actor. Each world
@@ -1042,6 +1042,14 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                 type(snapshot_frame) is not int or
                 not 0 < snapshot_frame < horizon):
             raise ValueError("Snapshot must be a frame strictly inside horizon")
+        if mechanical_trace and (snapshot_frame is not None or env.num_envs>128 or horizon>350):
+            raise ValueError('Bounded mechanical trace only')
+        if scaffold_mode is not None:
+            from .nn_scaffold import MODES, scaffold_force, RELEASE_FRAME
+            if scaffold_mode not in MODES or not mechanical_trace or horizon!=350 or env.num_envs!=128:
+                raise ValueError("Unregistered NN scaffold diagnostic")
+            from .robot_weight import robot_weight_audit
+            nominal_bw=robot_weight_audit(env.mj_model,env.torso_id)['nominal_robot_weight_n']
         commands=jnp.asarray(world_commands,dtype=jnp.float32)
         if commands.shape!=(env.num_envs,3):
             raise ValueError("matrix commands require [worlds,3]")
@@ -1099,7 +1107,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
              motion_sum,abs_yaw_sum,bad_sum,min_gravity,
              slip_sum,energy_sum,tail_motion,tail_yaw,tail_frames,
              quiet_streak,quiet_max,transition_a,transition_b,
-             transition_c)=carry
+             transition_c,near_streak,near_pass,relaxed_streak,relaxed_pass,max_goal_streak)=carry
             # Each world can run its own signed forward / stop / reverse
             # command without a separate GPU compile or long trace.
             cmd_now=jnp.where(
@@ -1140,7 +1148,14 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             ob=hist.reshape((n,obs_dim))
             action=jnp.clip(mlp(params['pi'],
                 normalize_obs(ob,obs_mean,obs_std,obs_norm_mask)),-1.,1.)
-            out=env.step(current,action,curriculum_params)
+            if scaffold_mode is None:
+                out=env.step(current,action,curriculum_params)
+            else:
+                # All six requests come from the frozen NN, every frame.
+                # External force is not an actor input or a servo override.
+                aid_force=scaffold_force(jnp,i,current.data.qvel[:,0],live,
+                                         nominal_bw,scaffold_mode)
+                out=env.step_jit(current,action,curriculum_params,aid_force)
             m=out.metrics
             healthy=live & (m['episode_fell']<.5) & (m['episode_done']<.5)
             first_fall=(live & (m['episode_fell']>.5) & (fall_frame<0))
@@ -1216,6 +1231,19 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             goal_window_all=goal_window_all | qualified
             stable_streak=jnp.where(qualified,stable_streak+1,0)
             complete=complete | (stable_streak>=5)
+            if snapshot_frame is not None:
+                # Diagnostic nursery-like gate, using real exam contacts.
+                # Keep official traversal and completion predicates intact.
+                near_ok=(feet_ready & (xy[:,0]>=TILE_M+.10) &
+                         (xy[:,0]<2*TILE_M) & (jnp.abs(xy[:,1]-.5*TILE_M)<=.25) &
+                         (jnp.abs(jnp.arctan2(jnp.sin(m['physical_heading_rad_after_step']),
+                            jnp.cos(m['physical_heading_rad_after_step'])))<=.55) &
+                         upright & supported & clean_contact & jnp.any(valid_feet,axis=1))
+                near_streak=jnp.where(near_ok,near_streak+1,0)
+                near_pass=near_pass | (near_streak>=5)
+                relaxed_streak=jnp.where(safe_without_slip,relaxed_streak+1,0)
+                relaxed_pass=relaxed_pass | (relaxed_streak>=5)
+                max_goal_streak=jnp.maximum(max_goal_streak,stable_streak)
             # Traversal: genuine sustained top contact on EACH foot,
             # followed by 5 frames beyond +60cm, upright and aligned.
             # Dynamic stance slip is allowed; this is not a stop test.
@@ -1260,7 +1288,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                 (i>=a_end)&(i<b_end),body_speed,0.)
             transition_c=transition_c+w*jnp.where(
                 i>=b_end,m['vx'],0.)
-            return (out.state,live_next,fall_frame,lead_seen,
+            next_carry=(out.state,live_next,fall_frame,lead_seen,
                     foot_streak,feet_seen,stable_streak,complete,
                     best_progress,valid_frames,speed_error,yaw_error,
                     support_sum,gravity_sum,lateral_sum,still_motion,
@@ -1272,7 +1300,32 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                     motion_sum,abs_yaw_sum,bad_sum,min_gravity,
                     slip_sum,energy_sum,tail_motion,tail_yaw,tail_frames,
                     quiet_streak,quiet_max,transition_a,transition_b,
-                    transition_c)
+                    transition_c,near_streak,near_pass,relaxed_streak,relaxed_pass,max_goal_streak)
+            if not mechanical_trace: return next_carry
+            # Record the actual post-integration state only on healthy
+            # first-life frames. Terminal out.state is already a reset.
+            # Requests and delayed sensor inputs describe the preceding
+            # decision, forces and positions the resulting control frame.
+            tf=HISTORY_LEN-1-env.tof_delay_frames
+            raw=current.sensor_state.samples
+            limit=jnp.broadcast_to(env.servo_actuator_torque_limit_nm,(n,ACTION_DIM))
+            tr=dict(valid=healthy,live_before=live,fall=first_fall,
+                root_xyz=data.qpos[:,:3],root_quat=data.qpos[:,3:7],
+                foot_xyz=feet,foot_bottom_m=bottom,foot_surface_m=top,
+                target_contact=valid_feet,root_vx=m['vx'],gravity_z=m['gravity_z'],
+                support_proxy=m['support'],bad_contact=m['bad_contact'],
+                joint_rad=data.qpos[:,env.act_qpos],joint_rate=data.qvel[:,env.act_qvel],
+                shin_rad=data.qpos[:,env.shin_qpos],requested_rad=action*env.target_span+env.home_target,
+                delivered_rad=data.ctrl[:,:ACTION_DIM],torque_nm=data.actuator_force[:,:ACTION_DIM],
+                torque_limit_nm=limit,passive_joint_nm=data.qfrc_passive[:,env.act_qvel],
+                knee_strut_length_m=data.ten_length[:,env.knee_strut_ids],
+                knee_strut_force_n=jnp.maximum(0.,env.knee_strut_rest_m-data.ten_length[:,env.knee_strut_ids])*env.knee_strut_k,
+                tof_range_m=raw.terrain_ranges_m[:,tf,:],tof_valid=raw.terrain_valid[:,tf,:])
+            if scaffold_mode is not None:
+                tr.update(aid_force_n=aid_force,
+                    actual_wrench=out.state.data.xfrc_applied[:,env.torso_id,:],
+                    heading_rad=m['physical_heading_rad_after_step'])
+            return next_carry,tr
 
         beginning=(
             es0,jnp.ones((n,),dtype=jnp.bool_),
@@ -1283,9 +1336,12 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             zero_i,zero_i,false,false,
             zero,zero,zero,jnp.ones((n,),jnp.float32),
             zero,zero,zero,zero,zero,zero_i,zero_i,
-            zero,zero,zero)
+            zero,zero,zero,zero_i,false,zero_i,false,zero_i)
         snapshot=None
-        if snapshot_frame is not None:
+        trace=None
+        if mechanical_trace:
+            finished,trace=jax.lax.scan(lambda c,i:frame_step(i,c),beginning,jnp.arange(horizon))
+        elif snapshot_frame is not None:
             # One physical trajectory, two observation windows. The first
             # segment's exact live/foot/contact state feeds the second one.
             # No extra reset, no replay and no second compiled horizon.
@@ -1305,7 +1361,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
          motion_sum,abs_yaw_sum,bad_sum,min_gravity,
          slip_sum,energy_sum,tail_motion,tail_yaw,tail_frames,
          quiet_streak,quiet_max,transition_a,transition_b,
-         transition_c)=finished
+         transition_c,near_streak,near_pass,relaxed_streak,relaxed_pass,max_goal_streak)=finished
         denom=jnp.maximum(frames,1).astype(jnp.float32)
         result=dict(
             actual_lip_m=measured_lip,actual_grade_deg=measured_grade,
@@ -1355,12 +1411,20 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                 snapshot_lead_foot_top=snapshot[3],
                 snapshot_both_feet_top_five=jnp.all(snapshot[5],axis=1),
                 snapshot_traversed_5frame=snapshot[17],
-                snapshot_survived=snapshot[1])
+                snapshot_survived=snapshot[1],
+                near_traversed_5frame=near_pass,
+                destination_without_slip_5frame=relaxed_pass,
+                max_destination_streak_frames=max_goal_streak,
+                snapshot_near_traversed_5frame=snapshot[-4],
+                snapshot_destination_without_slip_5frame=snapshot[-2],
+                snapshot_max_destination_streak_frames=snapshot[-1],
+                snapshot_completed_destination=snapshot[7])
+        if mechanical_trace: result['mechanical_trace']=trace
         return result
 
     evaluate_matrix=jax.jit(
         evaluate_matrix,static_argnums=(7,),
-        static_argnames=("snapshot_frame",))
+        static_argnames=("snapshot_frame","mechanical_trace","scaffold_mode"))
 
     # Trace length, heading gain and sensor-delay queue have fixed JAX
     # specializations. Bias/noise are dynamic data and cannot stale-cache.
