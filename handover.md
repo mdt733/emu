@@ -51,9 +51,13 @@ mission and survival. Sealing checks dose totals against original
 practice counts. ZIP adds scaffold_doses.csv and raw teacher decisions.
 GPU preflight exercises both profiles; adaptive first six updates
 with mixed doses, then zero for new births; old lives keep their
-birth dose. Local isolated core test suite: five tests passed, including
+birth dose. Local isolated core test suite: six tests passed, including
 4096-world compiled CPU JAX assignment equivalence, independent
-axis decisions, generation exclusion, restoration and mission gating.
+axis decisions, generation exclusion, restoration, mission gating,
+and two-axis absolute force with JIT NumPy equivalence. Exact local
+Git blob hashes verified for core e4808ba1195fd72e066cf9b5e8fc1167c4289ebd,
+force helper e818d29d8f88d7786c0028d46efbca86bcc10623 and test suite
+b8f8d3bf77a58b9419037541a7b87c6f1a9a155d.
 Full repository and actual MuJoCo/MJX GPU integration not executed here.
 No automatic launch, no main/champion change. Use Studio's Get update
 & run after selecting V3. Expected results-live-skill-scaffold-v3.zip.

@@ -66,3 +66,20 @@ def test_repair_after_fresh_zero_dose_regression():
     assert not t.observe(b)[0]['repair']
     assert t.observe(b)[0]['repair']
     assert t.table[0]==[4,4,2]
+
+
+def test_two_axis_absolute_force():
+    from emu.scaffold_school import lesson_force
+    ids=np.array([-1,0,6,7,8,9,10,11])
+    age=np.array([50,50,50,50,50,200,12,50])
+    code=np.array([-1,-1,20,4,0,24,24,24])
+    up,forward=decode(np,code)
+    cmd=np.full(8,.16)
+    vx=np.array([0,0,0,0,0,0,0,.16])
+    bw=4.9636643886
+    expected=np.array([[0,0,0],[0,0,0],[0,0,.5*bw],[.2*bw,0,0],[0,0,0],[0,0,0],[.2*bw*.48,0,.5*bw*.48],[0,0,.5*bw]])
+    np.testing.assert_allclose(lesson_force(np,ids,age,vx,cmd,up,bw,forward_gain=forward),expected)
+    jax=pytest.importorskip('jax')
+    import jax.numpy as jnp
+    f=jax.jit(lambda i,a,v,c,b:lesson_force(jnp,i,a,v,c,*decode(jnp,b)[:1],bw,forward_gain=decode(jnp,b)[1]))
+    np.testing.assert_allclose(f(ids,age,vx,cmd,code),expected,atol=3e-7,rtol=1e-6)
