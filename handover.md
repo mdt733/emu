@@ -1,5 +1,67 @@
 # EMU handover — Live Skill School
 
+**Updated 6 December 2026 — Adaptive Scaffold School V3.** Current launch
+manifest is the authoritative entry point. Main and champion frozen.
+
+## Current next experiment: Adaptive Scaffold School V3
+
+V2 completed on 5 December, source 7360525e630dee5877315274e2289d5288259681.
+Both uploaded ZIPs are identical; archive CRC clean, 80 entries. Actual
+robot mass .50598006kg, nominal weight 4.96366439N, excluded body mass
+4159.99990463kg, legacy overestimate 8222.6677. Full caps 2.48183219N
+up and .99273288N forward. All four students completed. Independent
+pulse parent/W/S at seeds9501 1608/1530/1532, 9502 1543/1623/1826 of2048.
+Pooled3151/3153/3358 of4096. Signed uphill parent/W/S55/72/68 of400;
+down144/167/193 of400. At32mm W4/20, S1/20; S one36mm traversal, no
+taller independent traversal. Broad improvement largely one seed;
+no promotion. Tall practice crossings occurred with correctly
+calibrated assistance, but vanished with the fixed fade. Assistance
+is not established unaided mastery.
+
+V3 registers W control vs A adaptive from the original authenticated
+A/120M parents 9501 and 9502, 320 updates each, 4096 worlds x32 rollout,
+120061952->162004992, total167772160 new steps; independent exam seed9873.
+Same uniform wide practice heights 8/20/32/48/64/80mm, three speeds,
+ordinary lessons and dense recovery as V2. No change to model, rewards,
+observations, optimizer, torque cap or motor authority. Compare W/A
+within V3; V2 is historical evidence not a third matched treatment.
+
+Each case starts with up/forward gain levels4/4. Gain ladder 0,.25,.5,
+.75,1 of the already corrected respective force caps. Independent
+folded birth RNG allocates 50% baseline,15% one lower vertical level,
+15% one lower forward level,20% zero both. Duplicate doses merge
+when an axis is already zero. Birth code stores case-specific generation
+and both levels; changes affect new births only. Existing within-life
+25-frame ramp and release at age200 unchanged. A zero-dose life has
+no assistance at ANY age. No force for ordinary or sentinel lessons.
+Dose probes are independent marginal axis tests, not full factorial.
+At least 30 completed lives for every distinct current dose, two fresh
+nonoverlapping blocks at >=60% full mission AND >=80% current baseline
+mission rate before promotion to a reduced dose. Prefer proven zero,
+else one-axis reduction. If confirmed new baseline drops below40% on
+two fresh blocks, restore previous dose. No stale old-generation votes.
+No imposed global fade or guarantee of graduation; all final independent
+exams are completely unaided. Late zero-dose practice remains required
+for sealing. Keep the catastrophic abort guard and actual weight audit.
+
+Teacher state included in checkpoint/resume/rollback. Observer audits
+birth code continuity, absolute force envelope, scope and actual wrench;
+raw dose counts include approach, contact, support, bilateral, traversal,
+mission and survival. Sealing checks dose totals against original
+practice counts. ZIP adds scaffold_doses.csv and raw teacher decisions.
+GPU preflight exercises both profiles; adaptive first six updates
+with mixed doses, then zero for new births; old lives keep their
+birth dose. Local isolated core test suite: five tests passed, including
+4096-world compiled CPU JAX assignment equivalence, independent
+axis decisions, generation exclusion, restoration and mission gating.
+Full repository and actual MuJoCo/MJX GPU integration not executed here.
+No automatic launch, no main/champion change. Use Studio's Get update
+& run after selecting V3. Expected results-live-skill-scaffold-v3.zip.
+
+---
+
+## Historical handover through 5 December
+
 **Updated 5 December 2026 — Scaffold V1 force defect; corrected V2.** Read this first when resuming the project in a
 new conversation. This file is the current research entry point, not an
 instruction to launch training. Check the live branch head before editing;
@@ -69,7 +131,7 @@ f8c7562; if run, treat old result as invalid calibrated force.
 No conclusion that physical scaffolding is intrinsically harmful.
 No training from damaged S checkpoints.
 
-### NEXT: Live NN Scaffold School V2 (5 December)
+### Historical registered design: Live NN Scaffold School V2 (5 December)
 
 Correct both training and frozen paths to explicit torso descendant
 mass, cross-check compiler subtree mass; compare compiled mass

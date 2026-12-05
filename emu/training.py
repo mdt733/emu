@@ -512,20 +512,28 @@ def train(args: TrainingConfig) -> int:
 
     teacher=RecoveryTeacher() if args.skill_adaptive_recovery else None
     uphill_teacher=UphillTeacher(args.skill_uphill_profile) if args.skill_adaptive_uphill else None
+    from .adaptive_scaffold import AdaptiveScaffold, PROFILE as adaptive_scaffold_profile, KEY as scaffold_key
+    scaffold_teacher=AdaptiveScaffold() if args.skill_uphill_profile==adaptive_scaffold_profile else None
+    if scaffold_teacher is not None and not args.live_skill_observer:
+        raise ValueError('Adaptive scaffold requires live skill observer')
     same_run_resume=bool(args.resume and (args.resume=='auto' or
         Path(args.resume).resolve().parent==(run_dir/'checkpoints').resolve()))
     if teacher is not None and same_run_resume and resumed_payload is not None:
         teacher=RecoveryTeacher.from_state_dict(parent_meta.get('live_recovery_teacher'),resumed_step)
     if uphill_teacher is not None and same_run_resume and resumed_payload is not None:
         uphill_teacher=UphillTeacher.from_state_dict(parent_meta.get('live_uphill_teacher'),resumed_step,args.skill_uphill_profile)
+    if scaffold_teacher is not None and same_run_resume and resumed_payload is not None:
+        scaffold_teacher=AdaptiveScaffold.from_state_dict(parent_meta.get('adaptive_scaffold_teacher'),resumed_step)
     def teacher_meta(step):
         out={}
         if teacher is not None: out['live_recovery_teacher']=teacher.state_dict(step)
         if uphill_teacher is not None: out['live_uphill_teacher']=uphill_teacher.state_dict(step)
+        if scaffold_teacher is not None: out['adaptive_scaffold_teacher']=scaffold_teacher.state_dict(step)
         return out
     def restore_teachers(m):
         return (RecoveryTeacher.from_state_dict(m.get('live_recovery_teacher'),m['step']) if teacher is not None else None,
-                UphillTeacher.from_state_dict(m.get('live_uphill_teacher'),m['step'],args.skill_uphill_profile) if uphill_teacher is not None else None)
+                UphillTeacher.from_state_dict(m.get('live_uphill_teacher'),m['step'],args.skill_uphill_profile) if uphill_teacher is not None else None,
+                 AdaptiveScaffold.from_state_dict(m.get('adaptive_scaffold_teacher'),m['step']) if scaffold_teacher is not None else None)
 
     def params_with_field(
         step: int, *, teaching_field: CapabilityField | None = None,
@@ -624,7 +632,10 @@ def train(args: TrainingConfig) -> int:
             for name,values in (('weight',active_uphill.weights),('stage',active_uphill.stage),('bonus',active_uphill.bonus)):
                 for i,value in enumerate(values): d[f'skill_uphill_{name}_{i}']=float(value)
         from .scaffold_school import PROFILES as scaffold_profiles, school_gain
-        if args.skill_uphill_profile in scaffold_profiles:
+        if scaffold_teacher is not None:
+            active_scaffold=scaffold_teacher if teaching_teacher is None else teaching_teacher[2]
+            d[scaffold_key]=active_scaffold.packet()
+        elif args.skill_uphill_profile in scaffold_profiles:
             d['skill_scaffold_gain']=school_gain(step,args.skill_uphill_profile)
         return d
 
@@ -782,16 +793,16 @@ def train(args: TrainingConfig) -> int:
         if observer is None:
             return
         from .scaffold_school import PROFILES as scaffold_profiles, school_gain
-        if args.skill_uphill_profile in scaffold_profiles:
+        if args.skill_uphill_profile in scaffold_profiles and scaffold_teacher is None:
             expected=np.float32(school_gain(step-args.envs*ROLLOUT_STEPS,args.skill_uphill_profile))
             measured=np.asarray(rollout_metrics['skill_scaffold_gain'])
             if not np.allclose(measured,expected,atol=1e-7,rtol=0):
                 raise RuntimeError('PPO scaffold gain differs from registered absolute age')
         counts=observer.observe(rollout_metrics, step=step)
-        if args.skill_uphill_profile=='scaffold-train':
+        if args.skill_uphill_profile in ('scaffold-train',adaptive_scaffold_profile):
             from .scaffold_school import ZERO_STEP
             from .scaffold_guard import catastrophic_lesson_failure
-            failure=catastrophic_lesson_failure(observer.counts,step<ZERO_STEP)
+            failure=catastrophic_lesson_failure(observer.counts,scaffold_teacher is not None or step<ZERO_STEP)
             if failure:
                 observer.flush(reason="scaffold_catastrophic_abort",force=True)
                 write_json(run_dir/"scaffold_abort.json",dict(step=int(step),reason=failure,
@@ -806,6 +817,16 @@ def train(args: TrainingConfig) -> int:
                 import json
                 with (run_dir/'live_skills'/('teacher-'+observer.path.name)).open('a',encoding='utf-8') as f:
                     f.write(json.dumps(dict(step=step,policy_epoch=observer.epoch,**plan),allow_nan=False)+'\n')
+        if scaffold_teacher is not None:
+            decisions=scaffold_teacher.observe(observer.last_scaffold_counts)
+            if decisions:
+                import json
+                with (run_dir/'live_skills'/('scaffold-teacher-'+observer.path.name)).open('a',encoding='utf-8') as f:
+                    for decision in decisions:
+                        f.write(json.dumps(dict(step=step,policy_epoch=observer.epoch,**decision),allow_nan=False)+'\n')
+                for decision in decisions:
+                    if decision['new']!=decision['old']:
+                        print('SCAFFOLD TEACHER '+json.dumps(decision,sort_keys=True),flush=True)
         if uphill_teacher is not None:
             plan=uphill_teacher.observe(observer.last_uphill_counts,args.envs*ROLLOUT_STEPS)
             if plan is not None:
@@ -969,12 +990,12 @@ def train(args: TrainingConfig) -> int:
                 task_params_for_field=lambda new_field,new_teacher=None: params_with_field(
                     total_steps, teaching_field=new_field,teaching_teacher=new_teacher),
                 log_prefix=LOG_PREFIX,expected_refresher_pin=refresher_pin,
-                restore_teacher=restore_teachers if teacher is not None or uphill_teacher is not None else None)
+                restore_teacher=restore_teachers if teacher is not None or uphill_teacher is not None or scaffold_teacher is not None else None)
             if restored is not None:
                 if observer is not None:
                     observer.rollback()
-                if teacher is not None or uphill_teacher is not None:
-                    teacher,uphill_teacher=restored.teacher
+                if teacher is not None or uphill_teacher is not None or scaffold_teacher is not None:
+                    teacher,uphill_teacher,scaffold_teacher=restored.teacher
                 rollback_count += 1
                 print(f'{LOG_PREFIX} rollback_count={rollback_count} '
                       f'at step={total_steps:,} (step clock is NOT rewound)',

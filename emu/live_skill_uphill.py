@@ -12,7 +12,7 @@ UP_CLIFF_HEIGHTS_M=(.020,.028,.029,.030,.031,.032)
 # the ordinary terrain and Academy governors keep their original caps.
 UP_DISCOVERY_HEIGHTS_M=(.008,.020,.032,.048,.064,.080)
 UP_DISCOVERY_SPEEDS=(.10,.16,.25)
-DISCOVERY_PROFILES=('discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train')
+DISCOVERY_PROFILES=('discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train','scaffold-adaptive')
 UP_LIFT_TARGETS_M=(.012,.036,.060)
 
 

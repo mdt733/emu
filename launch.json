@@ -1,8 +1,8 @@
 {
   "schema": "emu.launch.v1",
-  "id": "ks150-live-skill-scaffold-v2",
-  "title": "Live NN Scaffold School V2 · corrected physical force",
-  "description": "Robot-subtree weight corrected, absolute force audit, catastrophic lesson abort guard. Four matched 4096-world PPO students with final 10.49M unassisted. Previous V1 invalid as a calibrated intervention.",
+  "id": "ks150-live-skill-scaffold-v3",
+  "title": "Adaptive Scaffold School V3 · evidence-driven physical assistance",
+  "description": "Two-axis birth-locked assistance, independent height teachers, continual zero-dose probes, fresh competence and repair decisions. Four matched 4096-world PPO students; final independent unaided exams.",
   "module": "scripts.live_skill_pilot",
   "args": [
     "--classroom",
@@ -13,12 +13,12 @@
     "{parent_root}"
   ],
   "parent_study": "ks150-abc-unattended-v2",
-  "result": "results-live-skill-scaffold-v2.zip",
+  "result": "results-live-skill-scaffold-v3.zip",
   "worlds": 4096,
   "students": [
     "W-s9501",
-    "S-s9501",
-    "S-s9502",
+    "A-s9501",
+    "A-s9502",
     "W-s9502"
   ],
   "parent_step": 120061952,

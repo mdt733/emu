@@ -232,6 +232,7 @@ class EnvState(NamedTuple):
     skill_uphill_id: Any  # -1 ordinary, 0..5 reference, 6..11 practice
     skill_uphill_birth_stage: Any
     skill_uphill_birth_bonus: Any
+    skill_scaffold_birth_code: Any  # generation*25 + up_level*5 + forward_level, -1 outside adaptive practice
     skill_stair_approach_seen: Any
     skill_stair_contact_seen: Any
     skill_stair_foot_streak: Any
@@ -1139,7 +1140,7 @@ class EmuMJXEnv(TaskSampler):
         self.skill_uphill_profile=skill_uphill_profile
         from .scaffold_school import PROFILES as scaffold_profiles
         self.skill_scaffold_school=skill_uphill_profile in scaffold_profiles
-        uphill_share_cap=.25 if skill_uphill_profile in ('cliff','engagement','discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train') else .15
+        uphill_share_cap=.25 if skill_uphill_profile in ('cliff','engagement','discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train','scaffold-adaptive') else .15
         if (not np.isfinite([skill_uphill_reference_share,skill_uphill_practice_share]).all()
                 or not 0.<=skill_uphill_reference_share<=uphill_share_cap
                 or not 0.<=skill_uphill_practice_share<=uphill_share_cap
@@ -1158,7 +1159,7 @@ class EmuMJXEnv(TaskSampler):
         self.skill_uphill_stage=skill_uphill_stage
         if skill_adaptive_uphill and (not skill_uphill_practice_share or skill_uphill_stage!='none'):
             raise ValueError('Adaptive uphill needs practice and no static prerequisite stage')
-        if skill_uphill_profile in ('discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train') and (skill_adaptive_uphill or skill_uphill_stage!='none'):
+        if skill_uphill_profile in ('discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train','scaffold-adaptive') and (skill_adaptive_uphill or skill_uphill_stage!='none'):
             raise ValueError('Discovery practice and sentinel references have different heights; no paired tutor')
         self.skill_adaptive_uphill=bool(skill_adaptive_uphill)
         if skill_novice_fall_relief and (not skill_adaptive_uphill or skill_uphill_profile!='engagement'):
@@ -1688,7 +1689,14 @@ class EmuMJXEnv(TaskSampler):
             raise ValueError('invalid physical terrain override')
         packed=np.concatenate((packed,slope))
         assert packed.shape[0] == UNIFIED_TASK_PARAM_DIM
-        # Preserve historical packet shape/offsets outside these two profiles.
+        # Preserve historical packet shape/offsets outside registered profiles.
+        from .adaptive_scaffold import PROFILE, KEY, pack_table
+        if getattr(self,'skill_uphill_profile','ladder')==PROFILE:
+            if float(params.get('skill_scaffold_gain',0.))!=0.:
+                raise ValueError('Adaptive scaffold cannot use fixed gain')
+            return jnp.asarray(np.concatenate((packed,pack_table(params.get(KEY)))),dtype=jnp.float32)
+        if KEY in params:
+            raise ValueError('Adaptive scaffold table outside registered profile')
         gain=float(params.get('skill_scaffold_gain',0.))
         if not np.isfinite(gain) or not 0.<=gain<=1.:
             raise ValueError('Invalid scaffold gain')
@@ -1760,8 +1768,16 @@ class EmuMJXEnv(TaskSampler):
                 raise ValueError('Cannot combine exam and lesson force')
             from .scaffold_school import lesson_force
             bw=self.scaffold_weight_audit['nominal_robot_weight_n']
-            aid=lesson_force(jnp,state.skill_uphill_id,state.ep_len,state.data.qvel[:,0],
-                             state.cmd_target[:,0],params[UNIFIED_TASK_PARAM_DIM],bw)
+            if self.skill_uphill_profile=='scaffold-adaptive':
+                from .adaptive_scaffold import decode
+                up_gain,forward_gain=decode(jnp,state.skill_scaffold_birth_code)
+                gain=jnp.maximum(up_gain,forward_gain)
+                aid=lesson_force(jnp,state.skill_uphill_id,state.ep_len,state.data.qvel[:,0],
+                    state.cmd_target[:,0],up_gain,bw,forward_gain=forward_gain)
+            else:
+                gain=jnp.full_like(state.ep_len,params[UNIFIED_TASK_PARAM_DIM])
+                aid=lesson_force(jnp,state.skill_uphill_id,state.ep_len,state.data.qvel[:,0],
+                    state.cmd_target[:,0],params[UNIFIED_TASK_PARAM_DIM],bw)
             physics=self._simulate_physics(state,action,params,lesson_aid=aid)
         else:
             physics = (self._simulate_physics(state, action, params)
@@ -2115,7 +2131,7 @@ class EmuMJXEnv(TaskSampler):
                 approach_seen=stair_state[0],contact_seen=stair_state[1],
                 foot_streak=stair_state[2],feet_seen=stair_state[3],
                 traverse_streak=stair_state[4],traversed=stair_state[5],
-                controlled_mask=(state.skill_uphill_id>=0 if self.skill_uphill_profile in ('engagement','discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train') else None),
+                controlled_mask=(state.skill_uphill_id>=0 if self.skill_uphill_profile in ('engagement','discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train','scaffold-adaptive') else None),
                 world_vx=data.qvel[:,0])
         if self.skill_uphill_reference_share>0.:
             from .live_skill_uphill import assigned_prerequisite_payment
@@ -2210,12 +2226,12 @@ class EmuMJXEnv(TaskSampler):
             timeout=timeout, terminal_fail=terminal_fail, done=done,
             transition_active=transition_active,
             cmd_resampled=cmd_resampled, fall_payment=fall_payment)
-        if self.skill_uphill_profile in ('engagement','discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train'):
+        if self.skill_uphill_profile in ('engagement','discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train','scaffold-adaptive'):
             out_metrics['skill_total_reward']=jnp.nan_to_num(reward)
             out_metrics['skill_full_fall_payment']=full_fall_payment
             out_metrics['skill_fall_relief']=fall_payment-full_fall_payment
             out_metrics['skill_physics_diverged']=physics_diverged.astype(jnp.float32)
-        if self.skill_uphill_profile in ('discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train'):
+        if self.skill_uphill_profile in ('discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train','scaffold-adaptive'):
             out_metrics['skill_lift_command_m']=state.task[:,T.step_height]
             out_metrics['skill_joint_limit_pressure']=metrics['joint_limit_pressure']
             out_metrics['skill_tof_valid_fraction']=jnp.mean(
@@ -2226,7 +2242,9 @@ class EmuMJXEnv(TaskSampler):
             actual=physics.data.xfrc_applied[:,self.torso_id,:]
             expected=jnp.concatenate((physics.push_force+aid,jnp.zeros_like(aid)),axis=1)
             error=jnp.linalg.norm(actual-expected,axis=1)/bw
-            out_metrics['skill_scaffold_gain']=jnp.full_like(state.ep_len,params[UNIFIED_TASK_PARAM_DIM])
+            out_metrics['skill_scaffold_gain']=gain
+            if self.skill_uphill_profile=='scaffold-adaptive':
+                out_metrics['skill_scaffold_birth_code']=state.skill_scaffold_birth_code
             out_metrics['skill_scaffold_x_bw']=aid[:,0]/bw
             out_metrics['skill_scaffold_z_bw']=aid[:,2]/bw
             out_metrics['skill_scaffold_wrench_error_bw']=jnp.where(physics.diverged,0.,error)
@@ -3348,6 +3366,11 @@ class EmuMJXEnv(TaskSampler):
             stages=jnp.full((6,),stage,dtype=jnp.int32)
             bonuses=jnp.full((6,),4. if stage else 0.,dtype=jnp.float32)
         uphill_stage,uphill_bonus=birth_credit(jnp,uphill_id,stages,bonuses)
+        scaffold_code=jnp.full(uphill_id.shape,-1,dtype=jnp.int32)
+        if self.skill_uphill_profile=='scaffold-adaptive':
+            from .adaptive_scaffold import birth_code
+            draw=jax.vmap(lambda k:jax.random.uniform(jax.random.fold_in(k,50617),()))(keys)
+            scaffold_code=birth_code(jnp,uphill_id,draw,params[UNIFIED_TASK_PARAM_DIM:])
         if self.skill_uphill_reference_share>0.:
             task=uphill_task(jnp,task,T,uphill_id,self.vx_hi_max,self.phase_speed_gain,
                 speed=assigned_speed(jax,jnp,keys,uphill_id,self.skill_uphill_profile),
@@ -3471,6 +3494,7 @@ class EmuMJXEnv(TaskSampler):
             skill_reference_settled=jnp.zeros((self.num_envs,),dtype=jnp.bool_),
             skill_uphill_id=uphill_id,
             skill_uphill_birth_stage=uphill_stage,skill_uphill_birth_bonus=uphill_bonus,
+            skill_scaffold_birth_code=scaffold_code,
             skill_stair_approach_seen=jnp.zeros((self.num_envs,),dtype=jnp.bool_),
             skill_stair_contact_seen=jnp.zeros((self.num_envs,),dtype=jnp.bool_),
             skill_stair_foot_streak=jnp.zeros((self.num_envs,2),dtype=jnp.int32),

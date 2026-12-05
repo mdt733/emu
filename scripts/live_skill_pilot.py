@@ -71,7 +71,7 @@ class StudyPlan:
             from emu.live_skill_uphill import uphill_heights,practice_heights,UP_DISCOVERY_SPEEDS
             base["sentinel_reference_heights_m"]=list(uphill_heights(self.profile))
             base["practice_contract"]={a:dict(heights_m=list(practice_heights(self.profile_for(a))),
-                speeds_mps=list(UP_DISCOVERY_SPEEDS if self.profile_for(a) in ("discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train") else (.16,)))
+                speeds_mps=list(UP_DISCOVERY_SPEEDS if self.profile_for(a) in ("discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train","scaffold-adaptive") else (.16,)))
                 for a,_ in self.arms}
             if self.name=="movement":
                 from emu.live_skill_uphill import UP_LIFT_TARGETS_M
@@ -81,11 +81,16 @@ class StudyPlan:
                         lift_commands_m=list(UP_LIFT_TARGETS_M if profile=="lift-discovery" else (.012,)),
                         remove_direct_style_payments=profile=="style-discovery")
         if self.name=="scaffold":
-            from emu.scaffold_school import HOLD_END,ZERO_STEP,FINAL_STEP,UP_BW,FORWARD_BW,RELEASE_AGE
-            if self.target!=FINAL_STEP:raise ValueError("Scaffold schedule target mismatch")
-            base["scaffold_contract"]=dict(hold_end=HOLD_END,zero_step=ZERO_STEP,final_step=FINAL_STEP,
+            from emu.scaffold_school import FINAL_STEP,UP_BW,FORWARD_BW,RELEASE_AGE
+            from emu.adaptive_scaffold import MIN_ATTEMPTS,PASS_RATE,RELATIVE_RATE,CONFIRMATIONS,REPAIR_RATE
+            if self.target!=FINAL_STEP:raise ValueError("Scaffold budget mismatch")
+            base["scaffold_contract"]=dict(final_step=FINAL_STEP,
                 up_bw=UP_BW,forward_bw=FORWARD_BW,release_age=RELEASE_AGE,
-                teacher_only=True,control="W",assisted="S",
+                teacher_only=True,control="W",assisted="A",birth_locked=True,
+                gain_levels=[0,.25,.50,.75,1.],birth_shares=[.50,.15,.15,.20],
+                minimum_attempts_per_dose=MIN_ATTEMPTS,mission_rate=PASS_RATE,
+                relative_mission_rate=RELATIVE_RATE,confirmations=CONFIRMATIONS,
+                repair_rate=REPAIR_RATE,forced_global_fade=False,
                 nominal_weight="torso subtree only, independently verified against source XML",
                 absolute_weight_bounds_kg=[.40,.65],early_abort="easy practice or reference catastrophic")
         return base
@@ -186,8 +191,8 @@ def scaffold_plan():
     wide=dict(base.arms)["W"]
     return StudyPlan("scaffold","engagement",(
         ("W",(*wide[:-1],"scaffold-control")),
-        ("S",(*wide[:-1],"scaffold-train"))),
-        base.common,320,9872,.25,"results-live-skill-scaffold-v2.zip")
+        ("A",(*wide[:-1],"scaffold-adaptive"))),
+        base.common,320,9873,.25,"results-live-skill-scaffold-v3.zip")
 
 
 def publish_copy(src,dst,digest):
@@ -256,7 +261,7 @@ def smoke(root,commit,plan=DEFAULT):
     variants=[args]
     if plan.name in ("movement","scaffold"):
         variants=[]
-        for profile in (("scaffold-control","scaffold-train") if plan.name=="scaffold" else ("discovery","lift-discovery","style-discovery")):
+        for profile in (("scaffold-control","scaffold-adaptive") if plan.name=="scaffold" else ("discovery","lift-discovery","style-discovery")):
             variant=list(args)
             variant[variant.index("--uphill-profile")+1]=profile
             variants.append(variant)
@@ -385,9 +390,9 @@ def live_coverage(run,commit,plan=DEFAULT,profile=None):
             if (row["source_commit"]!=commit or row["worlds"]!=WORLDS
                     or not plan.parent_step<=row["start_step"]<row["end_step"]<=plan.target
                     or (profile!="ladder" and row.get("uphill_heights_m")!=list(uphill_heights(profile)))
-                    or (profile in ("engagement","discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train") and (row.get("uphill_profile")!=profile
+                    or (profile in ("engagement","discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train","scaffold-adaptive") and (row.get("uphill_profile")!=profile
                          or not isinstance(row.get("uphill_motion_reward_sums"),dict)))
-                    or (profile in ("discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train") and row.get("uphill_practice_heights_m")!=list(practice_heights(profile)))
+                    or (profile in ("discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train","scaffold-adaptive") and row.get("uphill_practice_heights_m")!=list(practice_heights(profile)))
                     or (plan.name in ("freedom","retention","simplicity") and not isinstance(row.get("uphill_fall_cost_sums"),dict))
                     or row["world_frames"]!=row["end_step"]-row["start_step"]
                     or (previous is not None and row["start_step"]!=previous)):
@@ -413,10 +418,18 @@ def live_coverage(run,commit,plan=DEFAULT,profile=None):
                         if cell.get("attempts",0)!=n:raise RuntimeError("Scaffold frame denominator mismatch")
                     a=cells.get(f"scaffold_frame/assisted/{j}",{}).get("passes",0)
                     zero=cells.get(f"scaffold_frame/zero_gain/{j}",{}).get("passes",0)
-                    if (profile=="scaffold-control" or row["start_step"]>=ZERO_STEP) and (a or zero!=n):
+                    if (profile=="scaffold-control" or (profile=="scaffold-train" and row["start_step"]>=ZERO_STEP)) and (a or zero!=n):
                         raise RuntimeError("Scaffold assistance outside registered age")
                     assisted_frames+=a
                     if row["start_step"]>=ZERO_STEP:late_unaided_frames+=zero
+                    if profile=="scaffold-adaptive":
+                        from emu.adaptive_scaffold import GATES
+                        for gate in GATES:
+                            prefix=f"scaffold_dose/{j}/"
+                            matching=[v for k,v in cells.items() if k.startswith(prefix) and k.endswith("/"+gate)]
+                            original=cells.get(f"practice_uphill/{gate}/{j}",{})
+                            if any(sum(v[key] for v in matching)!=original.get(key,0) for key in ("attempts","passes")):
+                                raise RuntimeError("Adaptive dose terminal totals differ from practice")
             key=(p.name,row["policy_epoch"])
             g=groups.setdefault(key,dict(segment=p.name,policy_epoch=row["policy_epoch"],
                 start_step=row["start_step"],end_step=row["end_step"],world_frames=0,
@@ -436,7 +449,7 @@ def live_coverage(run,commit,plan=DEFAULT,profile=None):
             last.append(row["end_step"])
     if plan.target not in last:
         raise RuntimeError("Missing final live observer window")
-    if plan.name=="scaffold" and (not late_unaided_frames or (profile=="scaffold-train" and not assisted_frames)):
+    if plan.name=="scaffold" and (not late_unaided_frames or (profile in ("scaffold-train","scaffold-adaptive") and not assisted_frames)):
         raise RuntimeError("Missing assisted or final unaided practice evidence")
     return dict(segments=list(groups.values()),unparsed_interrupted_tails=torn,
                 note="Counts from different segments/epochs may overlap and must not be pooled blindly.")
@@ -657,7 +670,7 @@ def cliff_windows(root,plan):
                                 cell=cells.get(f"reference_uphill_before_approach_frame/{gate}/{i}",{}) if cohort=="reference" else {}
                                 row[gate+"_frames"]=cell.get("attempts","")
                                 row[gate+"_pass_frames"]=cell.get("passes","")
-                            if profile in ("engagement","discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train"):
+                            if profile in ("engagement","discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train","scaffold-adaptive"):
                                 for s in range(6):
                                     key=f"practice_uphill_stage_{s}"
                                     credit=cells.get(f"{key}_frames/{i}",{})
@@ -695,7 +708,7 @@ def cliff_windows(root,plan):
                                 for speed in (10,16,25):
                                     for gate in gates:
                                         cell=cells.get(f"{prefix}_speed_{speed}/{gate}/{i}",{})
-                                        if profile not in ("discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train") and speed==16:
+                                        if profile not in ("discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train","scaffold-adaptive") and speed==16:
                                             cell=cells.get(f"{prefix}/{gate}/{i}",{})
                                         row[f"speed_{speed}_{gate}_attempts"]=cell.get("attempts",0)
                                         row[f"speed_{speed}_{gate}_passes"]=cell.get("passes",0)
@@ -812,6 +825,39 @@ def movement_windows(root,plan):
     return stream.getvalue()
 
 
+def scaffold_dose_windows(root,plan):
+    """Actual terminal counts by birth dose/generation, never pooled across epochs."""
+    from emu.adaptive_scaffold import CODES,GATES
+    from emu.live_skill_uphill import UP_DISCOVERY_HEIGHTS_M
+    rows=[]
+    for seed in plan.seeds:
+        for arm,_ in plan.arms:
+            if plan.profile_for(arm)!="scaffold-adaptive":continue
+            name=f"{arm}-s{seed}"
+            for path in sorted((root/"evidence"/name/"live_skills").glob("segment-*.jsonl")):
+                for line in path.read_bytes().splitlines(keepends=True):
+                    try: raw=json.loads(line)
+                    except ValueError:
+                        if line.endswith(b"\n"):raise
+                        continue
+                    for key,cell in sorted(raw["cells"].items()):
+                        if not key.startswith("scaffold_dose/"):continue
+                        _,case,code,gate=key.split("/")
+                        case,code=int(case),int(code)
+                        if not 0<=case<6 or not 0<=code<=25024 or gate not in GATES:
+                            raise RuntimeError("Invalid dose export identity")
+                        rows.append(dict(student=name,segment=path.name,policy_epoch=raw["policy_epoch"],
+                            start_step=raw["start_step"],end_step=raw["end_step"],
+                            height_mm=round(1000*UP_DISCOVERY_HEIGHTS_M[case]),generation=code//CODES,
+                            upward_gain=(code%CODES//5)/4,forward_gain=(code%5)/4,
+                            gate=gate,attempts=cell["attempts"],passes=cell["passes"]))
+    if not rows:raise RuntimeError("Missing adaptive scaffold terminal evidence")
+    stream=io.StringIO()
+    writer=csv.DictWriter(stream,fieldnames=list(rows[0]))
+    writer.writeheader();writer.writerows(rows)
+    return stream.getvalue()
+
+
 def report(root,plan=DEFAULT):
     rows=compare(root,plan)
     buf=io.StringIO()
@@ -820,6 +866,7 @@ def report(root,plan=DEFAULT):
     cliff=cliff_windows(root,plan) if plan.profile in ("cliff","engagement") else None
     recovery=recovery_windows(root,plan) if plan.name in ("retention","simplicity","cold","discovery","movement","scaffold") else None
     movement=movement_windows(root,plan) if plan.name=="movement" else None
+    doses=scaffold_dose_windows(root,plan) if plan.name=="scaffold" else None
     out=root/plan.result
     tmp=out.with_suffix(".zip.partial")
     if out.exists():
@@ -829,6 +876,7 @@ def report(root,plan=DEFAULT):
                     or (cliff is not None and z.read("cliff_windows.csv").decode()!=cliff)
                     or (recovery is not None and z.read("recovery_windows.csv").decode()!=recovery)
                     or (movement is not None and z.read("movement_windows.csv").decode()!=movement)
+                    or (doses is not None and z.read("scaffold_doses.csv").decode()!=doses)
                     or z.testzip() is not None):
                 raise RuntimeError("Existing results archive differs")
         return out
@@ -839,6 +887,7 @@ def report(root,plan=DEFAULT):
         if cliff is not None: z.writestr("cliff_windows.csv",cliff)
         if recovery is not None: z.writestr("recovery_windows.csv",recovery)
         if movement is not None: z.writestr("movement_windows.csv",movement)
+        if doses is not None: z.writestr("scaffold_doses.csv",doses)
         z.writestr("README.md","Matched "+plan.name+" pilot. Raw live windows and teacher decisions "
           "are training evidence, not independent trials. Exams use the same registered "
           "seed across matched students and ages. Do not pool restart/rollback epochs blindly. "
