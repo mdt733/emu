@@ -487,6 +487,9 @@ def main():
         active_params=(abc_ppo_params if a.abc_refresher_smoke else
                        live_ppo_params if a.live_recovery_smoke else params)
         if a.uphill_profile in ("scaffold-control","scaffold-train"):
+            from emu.robot_weight import check_audit
+            bw=check_audit(env.scaffold_weight_audit)
+            assert 1.94<=.50*bw<=3.22 and .776<=.20*bw<=1.29
             active_params=dict(active_params,skill_scaffold_gain=float(a.uphill_profile=="scaffold-train"))
         packet=env.params_array(active_params)
         initial=trainer["make_initial_state"](active_params)

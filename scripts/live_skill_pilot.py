@@ -85,7 +85,9 @@ class StudyPlan:
             if self.target!=FINAL_STEP:raise ValueError("Scaffold schedule target mismatch")
             base["scaffold_contract"]=dict(hold_end=HOLD_END,zero_step=ZERO_STEP,final_step=FINAL_STEP,
                 up_bw=UP_BW,forward_bw=FORWARD_BW,release_age=RELEASE_AGE,
-                teacher_only=True,control="W",assisted="S")
+                teacher_only=True,control="W",assisted="S",
+                nominal_weight="torso subtree only, independently verified against source XML",
+                absolute_weight_bounds_kg=[.40,.65],early_abort="easy practice or reference catastrophic")
         return base
 
 DEFAULT=StudyPlan("original","ladder",tuple(ARMS.items()),tuple(COMMON),
@@ -185,7 +187,7 @@ def scaffold_plan():
     return StudyPlan("scaffold","engagement",(
         ("W",(*wide[:-1],"scaffold-control")),
         ("S",(*wide[:-1],"scaffold-train"))),
-        base.common,320,9871,.25,"results-live-skill-scaffold.zip")
+        base.common,320,9872,.25,"results-live-skill-scaffold-v2.zip")
 
 
 def publish_copy(src,dst,digest):
@@ -397,6 +399,11 @@ def live_coverage(run,commit,plan=DEFAULT,profile=None):
                     raise RuntimeError("Invalid live observer counts")
             if plan.name=="scaffold":
                 from emu.scaffold_school import ZERO_STEP
+                from emu.robot_weight import check_audit
+                audit=row["scaffold_weight_audit"]
+                check_audit(audit)
+                if not abs(audit["source_robot_mass_kg"]-audit["robot_mass_kg"])<=1e-7:
+                    raise RuntimeError("Robot source weight audit differs")
                 for j in range(6):
                     n=row["uphill_practice_frames_by_case"][j]
                     cells=row["cells"]

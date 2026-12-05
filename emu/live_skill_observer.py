@@ -193,6 +193,8 @@ class LiveSkillObserver:
             self.uphill_frames+=np.bincount(assigned_up[assigned_up>=0].astype(np.int64),minlength=12)
             if self.uphill_profile in ('scaffold-control','scaffold-train'):
                 from .scaffold_school import UP_BW,FORWARD_BW,RELEASE_AGE,episode_gain
+                from .robot_weight import check_audit
+                check_audit(self.header["scaffold_weight_audit"])
                 gain=np.asarray(metrics['skill_scaffold_gain'])
                 fx=np.asarray(metrics['skill_scaffold_x_bw'])
                 fz=np.asarray(metrics['skill_scaffold_z_bw'])

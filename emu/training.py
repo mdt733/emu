@@ -776,6 +776,8 @@ def train(args: TrainingConfig) -> int:
                     field_evidence_from_taught=args.field_evidence_from_taught,
                     uphill_profile=args.skill_uphill_profile)
                 if args.live_skill_observer else None)
+    if observer is not None and getattr(env,'skill_scaffold_school',False):
+        observer.header['scaffold_weight_audit']=env.scaffold_weight_audit
     def observe_skills(step):
         if observer is None:
             return
@@ -786,6 +788,13 @@ def train(args: TrainingConfig) -> int:
             if not np.allclose(measured,expected,atol=1e-7,rtol=0):
                 raise RuntimeError('PPO scaffold gain differs from registered absolute age')
         counts=observer.observe(rollout_metrics, step=step)
+        if args.skill_uphill_profile=='scaffold-train':
+            from .scaffold_school import ZERO_STEP
+            from .scaffold_guard import catastrophic_lesson_failure
+            failure=catastrophic_lesson_failure(observer.counts,step<ZERO_STEP)
+            if failure:
+                observer.flush(reason="scaffold_catastrophic_abort",force=True)
+                raise RuntimeError(f"SCAFFOLD STOP at {step}: {failure}; preserve evidence, do not auto-resume")
         # Lightweight progress record: this rollout already completed
         # and its metrics were transferred. No extra device synchronization.
         print(f'STUDIO TRAIN {run_name} {step}',flush=True)

@@ -396,8 +396,9 @@ def run_matrix(*,policy:Path,output:Path,mode:str="balanced",
         save_mechanics(output,trace,detail,measured_step)
     if scaffold_mode is not None:
         from scripts.nn_scaffold_trace import save_scaffold
-        save_scaffold(output,trace,detail,scaffold_mode,
-                      float(np.sum(env.mj_model.body_mass)*abs(env.mj_model.opt.gravity[2])))
+        from emu.robot_weight import robot_weight_audit
+        weight=robot_weight_audit(env.mj_model,env.torso_id)
+        save_scaffold(output,trace,detail,scaffold_mode,weight["nominal_robot_weight_n"])
     manifest=dict(
         schema="h40_true_prism_heterogeneous_matrix_v5_signed80",
         exam_source_sha256=exam_source_fingerprint(),
@@ -424,7 +425,7 @@ def run_matrix(*,policy:Path,output:Path,mode:str="balanced",
     if scaffold_mode is not None:
         from emu.nn_scaffold import RELEASE_FRAME
         manifest.update(scaffold_mode=scaffold_mode,release_frame_index=RELEASE_FRAME,
-                        qualification_eligible=False,all_motor_commands_from_actor=True)
+                        qualification_eligible=False,all_motor_commands_from_actor=True,scaffold_weight_audit=weight)
     if school_diagnostic:
         manifest.update(
             diagnostic_school=True,qualification_eligible=False,

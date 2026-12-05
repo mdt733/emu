@@ -1505,6 +1505,17 @@ class EmuMJXEnv(TaskSampler):
         self.foot_bodies = jnp.asarray(self.ids['feet_bodies'], dtype=jnp.int32)
         self.bad_bodies = jnp.asarray(self.ids['bad_bodies'], dtype=jnp.int32)
         self.torso_id = int(self.ids['torso'])
+        if self.skill_scaffold_school:
+            from .robot_weight import robot_weight_audit
+            import json
+            self.scaffold_weight_audit=robot_weight_audit(self.mj_model,self.torso_id)
+            source_model=mujoco.MjModel.from_xml_path(self.robot_xml)
+            source_id=mujoco.mj_name2id(source_model,mujoco.mjtObj.mjOBJ_BODY,'torso')
+            source_audit=robot_weight_audit(source_model,source_id)
+            if not np.isclose(self.scaffold_weight_audit['robot_mass_kg'],source_audit['robot_mass_kg'],atol=1e-8,rtol=1e-7):
+                raise ValueError('Terrain compilation altered robot mass')
+            self.scaffold_weight_audit['source_robot_mass_kg']=source_audit['robot_mass_kg']
+            print('SCAFFOLD WEIGHT AUDIT '+json.dumps(self.scaffold_weight_audit,sort_keys=True),flush=True)
 
         # JIT compile per env-count.  This is the compile boundary that makes the
         # trainer fast after the first warm-up update.
@@ -1748,7 +1759,7 @@ class EmuMJXEnv(TaskSampler):
             if diagnostic_force is not None:
                 raise ValueError('Cannot combine exam and lesson force')
             from .scaffold_school import lesson_force
-            bw=float(np.sum(self.mj_model.body_mass)*abs(self.mj_model.opt.gravity[2]))
+            bw=self.scaffold_weight_audit['nominal_robot_weight_n']
             aid=lesson_force(jnp,state.skill_uphill_id,state.ep_len,state.data.qvel[:,0],
                              state.cmd_target[:,0],params[UNIFIED_TASK_PARAM_DIM],bw)
             physics=self._simulate_physics(state,action,params,lesson_aid=aid)

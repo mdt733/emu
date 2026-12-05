@@ -1048,7 +1048,8 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             from .nn_scaffold import MODES, scaffold_force, RELEASE_FRAME
             if scaffold_mode not in MODES or not mechanical_trace or horizon!=350 or env.num_envs!=128:
                 raise ValueError("Unregistered NN scaffold diagnostic")
-            nominal_bw=float(np.sum(env.mj_model.body_mass)*abs(env.mj_model.opt.gravity[2]))
+            from .robot_weight import robot_weight_audit
+            nominal_bw=robot_weight_audit(env.mj_model,env.torso_id)['nominal_robot_weight_n']
         commands=jnp.asarray(world_commands,dtype=jnp.float32)
         if commands.shape!=(env.num_envs,3):
             raise ValueError("matrix commands require [worlds,3]")

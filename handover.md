@@ -1,6 +1,6 @@
 # EMU handover — Live Skill School
 
-**Updated 5 December 2026 — Live NN Scaffold School.** Read this first when resuming the project in a
+**Updated 5 December 2026 — Scaffold V1 force defect; corrected V2.** Read this first when resuming the project in a
 new conversation. This file is the current research entry point, not an
 instruction to launch training. Check the live branch head before editing;
 the source IDs below identify implementation/evidence milestones.
@@ -9,12 +9,87 @@ the source IDs below identify implementation/evidence milestones.
 
 **Goal: a good school, not a selected good student.** Main and champion
 frozen. Keep one focused branch. Cold School V1 and Transfer Lab
-completed; Discovery School V1 has also completed. Movement Discovery and Physical Capability Lab V1 completed; Support Transfer Lab V1 completed; Live NN Scaffold School V1 registered (actual PPO). Frozen NN Scaffold Lab remains available at f8c7562; no results yet. Use the branch HEAD and
+completed; Discovery School V1 has also completed. Movement Discovery and Physical Capability Lab V1 completed; Support Transfer Lab V1 completed; Live NN Scaffold School V1 completed but INVALID as a calibrated intervention; corrected V2 registered. Frozen NN Scaffold Lab remains available at f8c7562; no results yet. Use the branch HEAD and
 launch.json as the authoritative source; historical source IDs below
 are evidence, not launch instructions. Do not rerun Simplicity merely
 to update Studio. Read the next section before changing anything.
 
-### NEXT: Live NN Scaffold School V1 (5 December)
+### Latest result: Live NN Scaffold School V1 — invalid force scale
+
+Archive results-live-skill-scaffold.zip,4191548 bytes,80 entries, CRC
+clean. Source ba3b3816c2f3f9263803692f0c58a1089a8a4be3. 80 available
+receipt file hashes and 6 pulse ZIP hashes passed (overlapping checks);
+38 absent ancestor file references. 4 students,320 updates each,
+41943040 frames/student,167772160 total,40 raw windows/student,
+one epoch0 segment each, zero recorded rollback/NaN skip. Reconstructed
+1920 cliff CSV rows,24960 raw gate/frame comparisons exact. Paired
+configs differ only run_dir and skill_uphill_profile.
+Final measured PPO 41730–42986/s, elapsed1042–1080s/student.
+
+Independent pulse parent/W/S seed9501 1628/1549/494 of2048;
+9502 1545/1530/78. Pooled3173/3079/572 of4096. Families:
+command734/740/115 of768; control511/512/65 of512; resilience440/427/1
+of512; slope553/484/203 of768; steps425/410/141 of1024;
+transition510/506/47 of512. Survival3793/3982/3152. Signed traversal
+up63/41/4 of400; down152/112/14 of400. No S +32mm or greater
+independent traversal; one W +36mm. Strict2/1/0 of800.
+Independent catastrophic loss both S seeds; no promotion.
+
+Practice per phase hold/fade/zero (completed attempts,recorded
+practice frames,approach,first contact,bilateral,traversal,mission,survive):
+W hold3926,957902,1682,1342,1174,1047,1043,2332;
+fade3530,1055767,1901,1414,1253,1098,1097,2824;
+zero2392,780967,1235,1030,871,753,752,2118.
+S hold4322,12764,0,0,0,0,0,0;
+fade5861,611121,0,0,0,0,0,77;
+zero6745,808595,3376,2762,542,87,76,1032.
+S hold 8441 assisted frames, fade493675, zero0. No new traversals
+during either assisted phase. Hold frames/terminal ratio2.95,
+not exact lifetime due to boundary/partial lives. At >=48mm zero
+phase S3439 attempts,702 first contacts,30 bilateral,1 traversal
+at64mm,0 missions,47 survived. W no tall traversal. 64mm single
+event not established independent skill, died; not a reason to
+promote. Reference mission hold/fade/zero W1069/3968,1789/3670,
+1456/2356; S774/3992,1327/6891,120/6007. Sampled fall rates
+rise near fade end (~148M): S9502 max1.0, final.542; S9501
+final.181. Final forward frontier W1.228/1.314, S.431/.060m/s.
+No Studio log, no actor/checkpoint binaries.
+
+Root defect found by source inspection: bw=sum(mj_model.body_mass)
+included ALL compiled bodies, including eight .325m³ mocap
+terrain prisms with inferred mass at default1000kg/m³ density.
+The nominal robot weight from Physical Lab fixture is4.96366N.
+V1 intended up .50BW (~2.48N), forward .20BW (~.993N);
+actual absolute force absent in archive. Likely gross overestimate
+(e.g. 2600kg prism mass if compiled with default density),
+must verify compiled mass on actual machine; do not assert exact
+legacy force from ratio telemetry. Ratio checks shared the wrong
+denominator. Same defect in frozen NN scaffold diagnostic source
+f8c7562; if run, treat old result as invalid calibrated force.
+No conclusion that physical scaffolding is intrinsically harmful.
+No training from damaged S checkpoints.
+
+### NEXT: Live NN Scaffold School V2 (5 December)
+
+Correct both training and frozen paths to explicit torso descendant
+mass, cross-check compiler subtree mass; compare compiled mass
+against original generated robot XML; require .40-.65kg and
+9.7-9.9m/s². Record exact robot/world/excluded mass, gravity,
+legacy overestimate and actual absolute force caps in preflight
+console and every training observer header; final sealing checks
+header and original-source mass. Keep intervention schedule and
+same A/120M parents, seeds, 320 updates, ordinary lessons, caps and
+teacher-only force semantics. New source-pinned root and ZIP
+results-live-skill-scaffold-v2.zip, exam seed9872.
+Abort S on >=40 easy (8/20mm) completed practice attempts in
+current observer window with <5% approach AND <5% survival
+during assisted period; also abort on >=100 unassisted sentinel
+attempts with <20% survival. This is a catastrophic experiment
+watchdog, not a learning reward or graduation gate. Flush raw
+evidence before abort; do not auto-resume broken study.
+Full MuJoCo/MJX preflight and training still pending.
+
+### Historical V1 registered design (5 December)
 
 Operator explicitly requested actual training, not only frozen tests.
 Register two matched arms W/S on both original authenticated A/120M

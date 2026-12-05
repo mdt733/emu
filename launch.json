@@ -1,8 +1,8 @@
 {
   "schema": "emu.launch.v1",
-  "id": "ks150-live-skill-scaffold-v1",
-  "title": "Live NN Scaffold School · learn with assistance, then without",
-  "description": "Four matched 4096-world PPO students. W ordinary wide practice; S bounded temporary practice assistance, age fade and 10.49M completely unaided consolidation. Same NN control, ordinary school and independent exams.",
+  "id": "ks150-live-skill-scaffold-v2",
+  "title": "Live NN Scaffold School V2 · corrected physical force",
+  "description": "Robot-subtree weight corrected, absolute force audit, catastrophic lesson abort guard. Four matched 4096-world PPO students with final 10.49M unassisted. Previous V1 invalid as a calibrated intervention.",
   "module": "scripts.live_skill_pilot",
   "args": [
     "--classroom",
@@ -13,7 +13,7 @@
     "{parent_root}"
   ],
   "parent_study": "ks150-abc-unattended-v2",
-  "result": "results-live-skill-scaffold.zip",
+  "result": "results-live-skill-scaffold-v2.zip",
   "worlds": 4096,
   "students": [
     "W-s9501",
