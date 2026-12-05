@@ -16,8 +16,13 @@ CLI, one_run_config, environment and GPU smoke; also enforce scaffold
 practice presence at the host boundary. No learning or model change.
 The regression now exercises all four generated study CLI arguments
 through the actual parser and one_run_config, plus invalid share and
-conflicting teacher flags. Full CLI test is committed; local validation
-scope recorded below. Use Get update & run (new source-pinned root),
+conflicting teacher flags. Full CLI test is committed but not executed
+locally. Isolated local harness copied the candidate share registry and
+actual one_run_config uphill validation block verbatim: 16 pytest cases
+passed (all nine profiles at their caps, rejecting excess practice,
+invalid adaptive shares, missing practice/observer, conflicting teacher
+flags and unknown profile). This is not the whole CLI, source import
+or GPU integration test. Use Get update & run (new source-pinned root),
 not Resume last run on the failed revision. Original checkpoint unchanged.
 
 
