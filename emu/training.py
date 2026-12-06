@@ -348,6 +348,9 @@ def train(args: TrainingConfig) -> int:
     milestones=requested_milestones(os.environ.get("EMU_COLD_SCHOOL_MILESTONES",""),
                                    args.envs,args.steps,args.live_skill_observer)
     if milestones:
+        from .scaffold_continuation import TARGET as continuation_target, PARENT_STEP as continuation_parent_step
+        if args.steps==continuation_target and (resumed_payload is None or resumed_step<continuation_parent_step):
+            raise RuntimeError("V5 milestone campaign requires a validated V4 or V5 checkpoint")
         if args.resume and not continuation and Path(args.resume).resolve().parent!=(run_dir/"checkpoints").resolve():
             raise RuntimeError("Cold school may resume only its own checkpoint")
         milestone_dir=run_dir/"school_milestones"

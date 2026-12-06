@@ -207,9 +207,10 @@ def test_scaffold_manifest_real_cli_config(tmp_path, monkeypatch):
     """
     from emu import checkpoint_io, run
     from emu.cli import main
-    plan=p.scaffold_plan()
+    plan=p.continuation_plan()
     manifest=json.loads((Path(__file__).resolve().parents[1]/"launch.json").read_text())
-    assert manifest["id"]=="ks150-live-skill-scaffold-v4"
+    assert manifest["id"]=="ks150-live-skill-scaffold-v5"
+    assert manifest["parent_step"]==plan.parent_step and manifest["target_step"]==plan.target
     assert manifest["result"]==plan.result
     monkeypatch.setattr(checkpoint_io,"find_resume",lambda _:None)
     configs=[]
@@ -219,7 +220,10 @@ def test_scaffold_manifest_real_cli_config(tmp_path, monkeypatch):
     monkeypatch.setattr(run,"train_one",capture)
     for seed in plan.seeds:
         for arm,_ in plan.arms:
-            args=p.train_args(tmp_path,arm,seed,tmp_path/"parents"/str(seed),plan)
+            from emu.scaffold_continuation import PARENTS as prior_parents, SOURCE
+            args=p.train_args(tmp_path,arm,seed,tmp_path/"parents"/f"{arm}-s{seed}",plan)
+            assert args[args.index("--research-parent-source")+1]==SOURCE
+            assert args[args.index("--research-parent-sha256")+1]==prior_parents[f"{arm}-s{seed}"]["checkpoint"]
             assert main(["train","--check-resume-only",*args])==0
             cfg=configs[-1]
             assert cfg.skill_uphill_profile==plan.profile_for(arm)
@@ -256,3 +260,35 @@ def test_v4_focus_registered():
     from emu.live_skill_uphill import practice_heights
     q=p.scaffold_plan()
     assert all(practice_heights(q.profile_for(a))==(.028,.030,.032,.034,.038,.048) for a,_ in q.arms)
+
+def test_continuation_exact_budget_and_recipe(tmp_path):
+    from emu.scaffold_continuation import PARENT_STEP,TARGET,MIDPOINT,PARENTS,SOURCE,STUDY,parent_exam_names
+    from emu.cold_school_contract import requested_milestones,milestone_exam_names
+    q=p.continuation_plan()
+    v4=p.scaffold_plan()
+    assert q.parent_step==PARENT_STEP and q.target==TARGET and q.milestones==(MIDPOINT,)
+    assert q.arms==v4.arms and q.common==v4.common and q.seeds==v4.seeds
+    assert q.updates==320 and q.exam_seed!=v4.exam_seed
+    spec=q.spec(tmp_path)
+    assert spec["parents"]==PARENTS and spec["parent_source"]==SOURCE
+    assert spec["total_additional_steps"]==167772160 and spec["scaffold_contract"]["final_step"]==TARGET
+    assert requested_milestones(str(MIDPOINT),4096,TARGET,True)==(MIDPOINT,)
+    assert milestone_exam_names("A-s9501",PARENT_STEP,TARGET)==(f"A-s9501-at-{MIDPOINT}","A-s9501")
+    assert parent_exam_names(dict(id="ks150-live-skill-scaffold-v5",students=list(PARENTS),parent_step=PARENT_STEP))==tuple("parent-"+s for s in PARENTS)
+
+
+def test_continuation_comparison_uses_own_parent(tmp_path,monkeypatch):
+    q=p.continuation_plan()
+    key=("pulse","step/test/0","mission")
+    for seed in q.seeds:
+        for arm,_ in q.arms:
+            name=f"{arm}-s{seed}"
+            counts=(2,4,5) if arm=="W" else (5,6,9)
+            for folder,k in zip(("parent-"+name,f"{name}-at-{q.milestones[0]}",name),counts):
+                path=tmp_path/"evidence"/folder/"endpoint.json"
+                path.parent.mkdir(parents=True)
+                path.write_text(json.dumps(dict(k=k)))
+    monkeypatch.setattr(p,"_exam_cells",lambda r,seed:({key:(r["k"],10)},"same"))
+    rows=p.compare(tmp_path,q)
+    assert len(rows)==2
+    assert all(r["A_parent_pass"]==5 and r["W_parent_pass"]==2 and r["A_minus_W_change_pp"]==10 for r in rows)

@@ -598,6 +598,11 @@ def verify_final(root,arm,seed,commit,plan=DEFAULT):
         from emu.scaffold_continuation import PARENTS as prior_parents
         receipt["parent_sha256"]=prior_parents[run.name]["checkpoint"]
         receipt["initialization"]="exact_v4_continuation"
+        from emu.scaffold_continuation import validate_parent
+        parent_ck=root/"parents"/run.name/"checkpoints"/"parent.pkl"
+        prior=load_checkpoint(parent_ck,expected_sensor_contract=training_sensor_contract(cfg))
+        prior_teacher=validate_parent(cfg,parent_ck,prior["meta"])
+        receipt["initial_teacher"]=prior_teacher.state_dict(plan.parent_step) if prior_teacher is not None else None
     if plan.cold or plan.continuation:
         receipt["milestone_sha256"]={str(step):sha(run/"school_milestones"/f"step-{step}.pkl")
                                      for step in plan.milestones}
