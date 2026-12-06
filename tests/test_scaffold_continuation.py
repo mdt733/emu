@@ -36,3 +36,11 @@ def test_exact_parent_teacher_and_recipe(tmp_path,monkeypatch):
         c.validate_parent(new,ck,{**meta,"run_name":"A-s9502"})
     ck.write_bytes(b"changed")
     with pytest.raises(ValueError,match="identity"):c.validate_parent(new,ck,meta)
+
+
+def test_transfer_migration_preserves_doses_and_resets_evidence():
+    from emu.scaffold_transfer import migrate_teacher
+    t=AdaptiveScaffold();t.table[0]=[3,2,1];t.history[0]=[[4,4]];t.pending[0]={"17":[9,8]};t.confirm[0]={"17":1}
+    migrate_teacher(t)
+    assert t.table[0]==[3,2,2] and t.history[0]==[[4,4]]
+    assert all(not p for p in t.pending+t.confirm) and t.regressions==[0]*6

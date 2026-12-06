@@ -1,27 +1,29 @@
-"""Registered exact V4 -> V5 continuation, not a generic warm-start bypass.
-
-All four checkpoint, actor and config hashes come from the sealed V4
-results archive. No checkpoint or original study is changed.
-"""
+"""Registered V5 -> V6 paired adaptive continuation. Parent bytes immutable."""
 from dataclasses import asdict
 from pathlib import Path
 import hashlib
 
-SOURCE="80ea7595b9d8cff5f92152bc45857262c58e2443"
-STUDY="ks150-live-skill-scaffold-v4-80ea7595b9d8"
+SOURCE="95a8c91a5a8c0f8421438e41a489579e4644eaba"
+STUDY="ks150-live-skill-scaffold-v5-95a8c91a5a8c"
+PARENT_RESULT="results-live-skill-scaffold-v5.zip"
 MODEL="21b5856b7a248e5d5b988e2735255d57ec79bae1a7cab0bcb72f481bfc36f470"
-PARENT_STEP=162004992
+PARENT_STEP=203948032
 BATCH=4096*32
 MIDPOINT=PARENT_STEP+160*BATCH
 TARGET=PARENT_STEP+320*BATCH
 MILESTONES=(MIDPOINT,)
-RESULT="results-live-skill-scaffold-v5.zip"
-PARENTS={
-    "W-s9501":dict(checkpoint="fc089fa122f847653e679b795bf5aad0d32ef24e82f657d9f2bdc833c5da80a1",actor="b305715735d3819356607c5207813c3210353dd8974eb11341ab4b40f59c389c",config="6088074ba4f323f18255155bf4e88bf5c6270dd02f50d4373e2655704539b26e"),
-    "A-s9501":dict(checkpoint="ebf537972ea8fb967eafb87970a059b28e6b28b2aed97b2864837cc7839eb351",actor="26f9da37cf245a896c2b81f3968c50892554c018bb3c2e5b3d2f3bcbeaee59ac",config="057a008e054d59dd3bab1b46a6e761e5258371b0f542fcd0777fa778dc8ad7f3"),
-    "A-s9502":dict(checkpoint="124d8c8145a68fe26626a245bff7893c9780c4ce42499bad833a557204559c35",actor="a66a70c8e9339e14758033fdc1ff01a78d06628dffedb48d96009fb48b2b5eb7",config="2f49672f5a84deefea37fd8a92ad7cb52bd58d7fc16a818bfcc51e892c146885"),
-    "W-s9502":dict(checkpoint="0b0152db9a6bfe037adaced212b4ee55b4e63e6f9dfe5d6280d167aa47b2d141",actor="beb072b46dffd5a503185c13f8f2e765b1c4bcec61184236ae2febf92d665ce2",config="390a072e028bf8fad22c0d58981977edf120dbc8b783eb40c26bcd3f6b328623"),
+RESULT="results-live-skill-scaffold-v6.zip"
+ANCESTORS={
+    "A-s9501":dict(checkpoint="721862314a4d78109a52ef34a09d85651402046ad17894fa89869b6ee9a88aef",actor="8b002a185e49efeed3921dc365daecf78417527d6cebf6199965d6548dfd7470",config="09622aa61435ce49e3c92d2db063643a27c0e777f1e2ceea1011b20e156ccda4"),
+    "A-s9502":dict(checkpoint="9c89e760172105499bc38596b2344051526b79582b34bc33ba3119b5d44178a6",actor="e808cd6291ffcf8100e9262cb0b798d25e116bde4af7596909069b696d6de46e",config="12f7e2f06d7d7062aa063516454eb635da68b8c9911cea4095c2d6dafedde738"),
 }
+
+def parent_name(name):
+    if name not in ("A-s9501","B-s9501","A-s9502","B-s9502"):
+        raise ValueError("Unknown V6 student")
+    return "A"+name[1:]
+
+PARENTS={a+"-s"+s:dict(ANCESTORS["A-s"+s]) for s in ("9501","9502") for a in ("A","B")}
 
 
 def digest(path):
@@ -34,46 +36,46 @@ def digest(path):
 def matching_recipe(parent,child):
     old,new=asdict(parent),asdict(child)
     if old['steps']!=PARENT_STEP or new['steps']!=TARGET:
-        raise ValueError("V5 parent/target age mismatch")
-    for k in ('steps','run_dir','device','resume'):
+        raise ValueError("V6 parent/target age mismatch")
+    name=Path(child.run_dir).name
+    parent_name(name)
+    if old['skill_uphill_profile']!='scaffold-adaptive' or new['skill_uphill_profile']!=('scaffold-transfer' if name.startswith('B-') else 'scaffold-adaptive'):
+        raise ValueError("V6 profile mismatch")
+    for k in ('steps','run_dir','device','resume','skill_uphill_profile'):
         old.pop(k);new.pop(k)
     if old!=new:
-        raise ValueError("V5 may not change the learning recipe: "+str({k:(old[k],new[k]) for k in old if old[k]!=new[k]}))
+        raise ValueError("V6 may not change other learning recipe fields: "+str({k:(old[k],new[k]) for k in old if old[k]!=new[k]}))
 
 
 def validate_parent(config,path,meta):
-    """Return restored scaffold teacher (or None for W); reject mismatch."""
     from .training_config import TrainingConfig
     from .adaptive_scaffold import AdaptiveScaffold
+    from .scaffold_transfer import migrate_teacher
     path=Path(path).resolve()
     name=Path(config.run_dir).name
     expected=PARENTS.get(name)
     if (expected is None or config.envs!=4096 or config.seed!=int(name.rsplit('s',1)[-1])
-        or config.skill_uphill_profile!=('scaffold-adaptive' if name.startswith('A-') else 'scaffold-control')
-        or meta.get('run_name')!=name or meta.get('step')!=PARENT_STEP
+        or config.skill_uphill_profile!=('scaffold-transfer' if name.startswith('B-') else 'scaffold-adaptive')
+        or meta.get('run_name')!=parent_name(name) or meta.get('step')!=PARENT_STEP
         or (meta.get('source_provenance') or {}).get('git_commit')!=SOURCE
         or meta.get('robot_model_sha256')!=MODEL
         or path.parent.name!='checkpoints' or digest(path)!=expected['checkpoint']):
-        raise ValueError("V5 exact parent identity mismatch")
+        raise ValueError("V6 exact parent identity mismatch")
     parent_cfg=path.parent.parent/'training_config.json'
     if digest(parent_cfg)!=expected['config']:
-        raise ValueError("V5 exact parent config hash mismatch")
+        raise ValueError("V6 exact parent config hash mismatch")
     matching_recipe(TrainingConfig.load(parent_cfg),config)
-    state=meta.get('adaptive_scaffold_teacher')
-    if name.startswith('A-'):
-        return AdaptiveScaffold.from_state_dict(state,PARENT_STEP)
-    if state is not None:
-        raise ValueError("V5 ordinary control unexpectedly has scaffold teacher")
-    return None
+    teacher=AdaptiveScaffold.from_state_dict(meta.get('adaptive_scaffold_teacher'),PARENT_STEP)
+    return migrate_teacher(teacher) if name.startswith('B-') else teacher
 
 
 def is_registered_extension(config,meta):
     return (config.steps==TARGET and
             (meta.get('source_provenance') or {}).get('git_commit')==SOURCE and
-            config.skill_uphill_profile in ('scaffold-control','scaffold-adaptive'))
+            config.skill_uphill_profile in ('scaffold-adaptive','scaffold-transfer'))
 
 
 def parent_exam_names(manifest):
-    if manifest.get('id')=='ks150-live-skill-scaffold-v5':
+    if manifest.get('id') in ('ks150-live-skill-scaffold-v5','ks150-live-skill-scaffold-v6'):
         return tuple('parent-'+s for s in manifest['students'])
     return tuple('parent-s'+s for s in sorted({n.rsplit('-s',1)[-1] for n in manifest['students']})) if manifest['parent_step'] else ()

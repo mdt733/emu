@@ -1,3 +1,47 @@
+# EMU handover — Movement Transfer School V6 (6 December 2026)
+
+V5 source 95a8c91a5a8c0f8421438e41a489579e4644eaba completed all four
+students, 133 archive entries CRC clean. V5 adaptive zero-dose late
+practice mission rates: 28mm84.6%,30mm75.5%,32mm54.7%,34mm26.2%,
+38mm9.6%,48mm0.7% (one success). Three graduated classrooms. Independent
+204M adaptive uphill93/400 vs ordinary74/400; at36mm adaptive1/20 vs
+ordinary6/20; no 40mm+ traversals. Transfer, not just classroom mastery,
+is the next controlled question. No champion promotion.
+
+V6 forks A-s9501 and A-s9502 from their exact V5 final checkpoints,
+each into unchanged A and varied B. Source-pinned V5 parent directory:
+~/emu-data/studies/ks150-live-skill-scaffold-v5-95a8c91a5a8c.
+Four 4096x32 students, each 320 updates,203948032->245891072,
+total167772160 new steps; frozen midpoint224919552; fresh exam seed9876.
+The prior W students remain archived but aren't continued this round.
+A retains complete teacher state; B retains dose levels and repair
+history, increments generation and clears pending evidence, confirmations
+and regression counters because its birth distribution changes. Both
+restore optimizer, normalizer, curriculum, health and field. Fresh
+rollout episodes, not bitwise continuation. Parent pins from V5 receipts.
+No reward changes, no dose ladder change, no curriculum height change.
+
+B practice only: 50% nominal exact22cm approach, y=.5m, yaw0; 50% uniform
+among 26 nonnominal combinations of approach18/22/28cm, lateral offset
+-8/0/+8cm, yaw-6/0/+6deg. Existing random phase, joint noise and three
+speeds .10/.16/.25 unchanged. Reference births and all ordinary lessons
+untouched. Geometry still exact1m physical seam. Birth code and pose
+audited at first frame, stable across rollouts. Original physical
+assistance caps and spatial/time envelope remain. New transfer_windows.csv
+separates nominal/varied, supported/zero terminal missions and raw
+variant outcomes are preserved. A/B paired independent exams at204M,
+225M,246M; midpoint examined after training. Existing teacher can adapt
+to harder distribution. 12.5% dose steps and graduated-height
+reallocation intentionally deferred to isolate generalisation.
+
+Studio: same live curves and CPU preview; supports new profile. Existing
+UI can launch V6, but restart from new worktree for corrected midpoint ETA.
+No GPU acceptance or full integration executed here; mandatory local
+preflight covers both profiles including real transfer birth audits.
+Main/champion unchanged, no automatic promotion.
+
+---
+
 # EMU handover — Continuous Movement Bridge V5 (6 December 2026)
 
 V4 source 80ea7595b9d8cff5f92152bc45857262c58e2443 completed all four

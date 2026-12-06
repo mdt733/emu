@@ -209,7 +209,7 @@ def test_scaffold_manifest_real_cli_config(tmp_path, monkeypatch):
     from emu.cli import main
     plan=p.continuation_plan()
     manifest=json.loads((Path(__file__).resolve().parents[1]/"launch.json").read_text())
-    assert manifest["id"]=="ks150-live-skill-scaffold-v5"
+    assert manifest["id"]=="ks150-live-skill-scaffold-v6"
     assert manifest["parent_step"]==plan.parent_step and manifest["target_step"]==plan.target
     assert manifest["result"]==plan.result
     monkeypatch.setattr(checkpoint_io,"find_resume",lambda _:None)
@@ -267,14 +267,15 @@ def test_continuation_exact_budget_and_recipe(tmp_path):
     q=p.continuation_plan()
     v4=p.scaffold_plan()
     assert q.parent_step==PARENT_STEP and q.target==TARGET and q.milestones==(MIDPOINT,)
-    assert q.arms==v4.arms and q.common==v4.common and q.seeds==v4.seeds
+    assert q.common==v4.common and q.seeds==v4.seeds
+    assert dict(q.arms)['A']==dict(v4.arms)['A'] and q.profile_for('B')=='scaffold-transfer'
     assert q.updates==320 and q.exam_seed!=v4.exam_seed
     spec=q.spec(tmp_path)
     assert spec["parents"]==PARENTS and spec["parent_source"]==SOURCE
     assert spec["total_additional_steps"]==167772160 and spec["scaffold_contract"]["final_step"]==TARGET
     assert requested_milestones(str(MIDPOINT),4096,TARGET,True)==(MIDPOINT,)
     assert milestone_exam_names("A-s9501",PARENT_STEP,TARGET)==(f"A-s9501-at-{MIDPOINT}","A-s9501")
-    assert parent_exam_names(dict(id="ks150-live-skill-scaffold-v5",students=list(PARENTS),parent_step=PARENT_STEP))==tuple("parent-"+s for s in PARENTS)
+    assert parent_exam_names(dict(id="ks150-live-skill-scaffold-v6",students=list(PARENTS),parent_step=PARENT_STEP))==tuple("parent-"+s for s in PARENTS)
 
 
 def test_continuation_comparison_uses_own_parent(tmp_path,monkeypatch):
@@ -283,7 +284,7 @@ def test_continuation_comparison_uses_own_parent(tmp_path,monkeypatch):
     for seed in q.seeds:
         for arm,_ in q.arms:
             name=f"{arm}-s{seed}"
-            counts=(2,4,5) if arm=="W" else (5,6,9)
+            counts=(2,4,5) if arm=="A" else (2,6,6)
             for folder,k in zip(("parent-"+name,f"{name}-at-{q.milestones[0]}",name),counts):
                 path=tmp_path/"evidence"/folder/"endpoint.json"
                 path.parent.mkdir(parents=True)
@@ -291,4 +292,4 @@ def test_continuation_comparison_uses_own_parent(tmp_path,monkeypatch):
     monkeypatch.setattr(p,"_exam_cells",lambda r,seed:({key:(r["k"],10)},"same"))
     rows=p.compare(tmp_path,q)
     assert len(rows)==2
-    assert all(r["A_parent_pass"]==5 and r["W_parent_pass"]==2 and r["A_minus_W_change_pp"]==10 for r in rows)
+    assert all(r["A_parent_pass"]==2 and r["B_parent_pass"]==2 and r["B_minus_A_change_pp"]==10 for r in rows)
