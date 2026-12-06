@@ -36,8 +36,17 @@ reallocation intentionally deferred to isolate generalisation.
 
 Studio: same live curves and CPU preview; supports new profile. Existing
 UI can launch V6, but restart from new worktree for corrected midpoint ETA.
-No GPU acceptance or full integration executed here; mandatory local
-preflight covers both profiles including real transfer birth audits.
+Local isolated tests executed against exact Git blobs 9abb09c49bd9bd231d865bfff1d59153e36e26cb
+(transfer helper) and 61ee639afafafbf674baef90c8cc762c3a4de8fc (continuation
+contract). CPU JAX compiled 4096-world assignment agrees with NumPy;
+all 27 poses unique, audit rejects altered geometry and life identity;
+real archived V5 teacher tables migrate without changing doses/history.
+All six registered parent digests reconcile with V5 receipts (actual
+config bytes verified); both A/B recipe comparisons using the archived
+configs passed and rejected seed/share/age changes. Checkpoint/actor
+binaries remain local. Full integration and GPU acceptance not executed
+here; mandatory local preflight covers both profiles including real
+transfer birth audits and nominal/varied coverage.
 Main/champion unchanged, no automatic promotion.
 
 ---

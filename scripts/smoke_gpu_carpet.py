@@ -496,6 +496,7 @@ def main():
                 adaptive_smoke_teacher=AdaptiveScaffold()
                 active_params=dict(active_params,**{KEY:adaptive_smoke_teacher.packet()})
                 smoke_doses=set()
+                smoke_variants=set()
             else:
                 active_params=dict(active_params,skill_scaffold_gain=float(a.uphill_profile=="scaffold-train"))
         packet=env.params_array(active_params)
@@ -597,7 +598,8 @@ def main():
                         from emu.scaffold_transfer import audit_variant
                         names=('skill_transfer_birth_variant','skill_transfer_pre_y','skill_transfer_pre_qw','skill_transfer_pre_qz','skill_scaffold_pre_x')
                         tm={k:np.asarray(jax.device_get(metrics[k])) for k in names}
-                        audit_variant(tm,ids,m['episode_done']>.5,m['episode_length']-1,None)
+                        variants=audit_variant(tm,ids,m['episode_done']>.5,m['episode_length']-1,None)
+                        smoke_variants.update(np.unique(variants[ids>=6]).tolist())
                 else:
                     assert np.all(g==active_params["skill_scaffold_gain"])
                     u=f=g
@@ -769,6 +771,9 @@ def main():
                     assert restored.state_dict(step)==teacher.state_dict(step)
                 if a.uphill_profile in ("scaffold-adaptive","scaffold-transfer"):
                     assert smoke_doses=={0,19,23,24},smoke_doses
+                    if a.uphill_profile=="scaffold-transfer":
+                        assert 0 in smoke_variants and len(smoke_variants)>1,smoke_variants
+                        print("TRANSFER actual nominal and varied birth geometry PASS",sorted(smoke_variants),flush=True)
                     assert adaptive_smoke_teacher.from_state_dict(adaptive_smoke_teacher.state_dict(step),step).state_dict(step)==adaptive_smoke_teacher.state_dict(step)
                     print("ADAPTIVE SCAFFOLD birth-locked dose and zero-birth switch PASS",flush=True)
                 print("LIVE GPU actual-rollout observer, capability field and teacher state PASS",flush=True)
