@@ -20,7 +20,7 @@
 <div class="metrics"><div class="metric"><small>Training throughput</small><b id="fps">—</b> <em>steps/s</em></div><div class="metric"><small>Fall rate</small><b id="falls">—</b></div><div class="metric"><small>Actual / target vx</small><b id="speed">—</b> <em>m/s</em></div><div class="metric"><small>Reward</small><b id="reward">—</b></div></div>
 </section>
 <section class="panel pad gap"><div class="head"><h2>Live uphill capability</h2><span class="tag" id="curveAge">Waiting for completed trials</span></div>
-<p class="tiny">Recent training missions (traversal + survival). Mint: no support. Gold: any nonzero birth dose, pooled. Points only where actual trials exist; 0–100 mm axis. Click a measured point or choose any height below to run a new CPU physical preview using this student's latest saved checkpoint.</p>
+<p class="tiny">Recent training missions (traversal + survival). Mint: no support. Gold: any nonzero birth dose, pooled. Points only where actual trials exist; dashed lines guide the eye, not interpolated measurements; 0–100 mm axis. Click a measured point or choose any height below to run a new CPU physical preview using this student's latest saved checkpoint.</p>
 <svg id="scaffoldCurve" viewBox="0 0 480 220" style="width:100%;height:220px" role="img" aria-label="Uphill mission success by height"></svg>
 <div class="actions"><label>Preview height <input id="previewHeight" type="range" min="0" max="100" step="1" value="60"> <output id="previewHeightOut">60 mm</output></label><label><input id="previewSupported" type="checkbox" checked> Support</label><button id="previewBtn">Watch attempt</button><button id="sweepBtn">Sweep 0–100 mm</button></div>
 <p id="previewNote" class="tiny">Preview is a new browser MuJoCo trial, not replay of the measured GPU episode. Unmeasured heights have no training percentage.</p><details id="sweepDetails"><summary>Full-range CPU diagnostic sweep (separate from GPU training)</summary><p id="sweepNote" class="tiny">Optional 66 trials: 0–100 mm in 10 mm increments, 3 command speeds per height per support mode, fixed saved policy. Takes several minutes in the open browser. Not the independent MJX examiner.</p><svg id="sweepCurve" viewBox="0 0 480 220" style="width:100%;height:220px" role="img" aria-label="CPU sweep mission success"></svg></details></section>
@@ -113,7 +113,7 @@ window.addEventListener("message",e=>{
   put("sweepNote",d.student+" · pinned "+million(d.checkpoint)+" · "+sweepEvidence.seen.size+"/66 browser trials · each point up to 3 speeds; no GPU exam equivalence.");
 });
 function watchPreview(height,supported,up=1,forward=1,runSweep=false){
-  if(!chosen||current?.monitor)return;
+  if(!chosen||current?.monitor||current?.busy)return;
   previewRequest={student:chosen,height:String(height),up:String(supported?up:0),forward:String(supported?forward:0),bridge:"1",nonce:String(Date.now())};
   if(runSweep){previewRequest.sweep="1";sweepEvidence={nonce:previewRequest.nonce,student:chosen,checkpoint:null,seen:new Set(),points:Array.from({length:11},(_,i)=>({height_mm:i*10,unsupported:[0,0],supported:[0,0],preview_up:1,preview_forward:1}))};$("sweepDetails").open=true;drawCapability($("sweepCurve"),sweepEvidence,choosePoint);put("sweepNote","Waiting for pinned student policy…");}
   put("previewNote",chosen+" · "+height+" mm · "+(supported?"up "+Math.round(up*100)+"%, forward "+Math.round(forward*100)+"% of caps":"zero support")+" · new CPU trial, saved policy; not GPU replay");

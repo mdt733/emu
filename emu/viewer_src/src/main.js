@@ -95,6 +95,12 @@ const preview=previewQuery(location.search);
 const studentQuery=preview?'?student='+encodeURIComponent(preview.student):'';
 let previewStarted=false;
 let sweep=null,sweepIndex=0,sweepWait=0;
+// A sweep is a frozen diagnostic. Ignore manual controls which can change the
+// current physical fixture, force or policy while the recorded cases run.
+const sweepLockedIds=new Set(['sceneMode','sceneHeight','sceneApproach','sceneDistance','sceneSpeed','sceneRandomize','sceneGrade','sceneCommandAxis','bridgeUp','bridgeForward','sceneNext','resetBtn','policySelect','policyFile','liveUpdate','liveDemo','noiseToggle','headingHoldToggle','headingGain','carpetDrive','carpetShoves','carpetTestShove','meadowShove','carpetPushRate','meadowPreset','meadowReset']);
+for(const type of ['input','change','click'])document.addEventListener(type,event=>{
+  if(sweep&&sweepLockedIds.has(event.target?.id)){event.preventDefault();event.stopImmediatePropagation();}
+},true);
 let livePolling = false;
 let showcaseManifest = null;
 
@@ -340,7 +346,7 @@ pauseBtn.addEventListener('click', () => {
   sim.paused = !sim.paused;
   pauseBtn.textContent = sim.paused ? 'Resume' : 'Pause';
 });
-resetBtn.addEventListener('click', () => sim?.reset());
+resetBtn.addEventListener('click', () => {if(!sim||sweep)return;sim.reset();if(previewStarted){sim.paused=false;pauseBtn.textContent='Pause'}});
 cameraBtn.addEventListener('click', () => {
   cameraMode = cameraModes[(cameraModes.indexOf(cameraMode) + 1) % cameraModes.length];
   sim?.setCameraMode(cameraMode);
@@ -575,7 +581,7 @@ sceneRandomize.addEventListener('change',()=>{
 $('sceneCommandAxis').addEventListener('change',()=>{
   if(sceneMode.value==='command')beginSceneAttempt({fresh:true});
 });
-$('sceneNext').addEventListener('click',()=>beginSceneAttempt());
+$('sceneNext').addEventListener('click',()=>{if(sweep)return;beginSceneAttempt();if(previewStarted&&sim){sim.paused=false;pauseBtn.textContent='Pause'}});
 for(const id of ['bridgeUp','bridgeForward']){
   $(id).addEventListener('input',()=>$(id+'Out').textContent=$(id).value+'%');
   $(id).addEventListener('change',()=>{if(sceneMode.value==='step-up')beginSceneAttempt({fresh:true})});
@@ -1069,10 +1075,10 @@ async function pollLive() {
         $('bridgeUp').value=String(preview.up*100);$('bridgeForward').value=String(preview.forward*100);
         $('bridgeUpOut').textContent=$('bridgeUp').value+'%';$('bridgeForwardOut').textContent=$('bridgeForward').value+'%';
         $('sceneHeightOut').textContent=(preview.height/10).toFixed(1)+' cm';
-        sim.bridgeObserve=true;
+        sim.bridgeObserve=true;noiseToggle.checked=false;sim.sensorNoise=false;headingHoldToggle.checked=false;sim.setHeadingHold(false);
         if(preview.sweep){sweep=sweepCases();sweepIndex=0;startSweepCase();}
         else{selectObservationWorld();sim.paused=false;pauseBtn.textContent='Pause';}
-        $('liveNote').textContent='Pinned '+preview.student+' checkpoint '+parsed.source.step+' · new CPU preview (not original MJX episode)';
+        if(!sweep)$('liveNote').textContent='Pinned '+preview.student+' checkpoint '+parsed.source.step+' · new CPU preview (not original MJX episode)';
       }
     }
   } catch (err) {

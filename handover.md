@@ -36,7 +36,13 @@ episode replay. Optional full-range sweep uses frozen selected policy,
 11 heights x 3 commands (.10/.16/.25m/s) x 2 support modes =66 trials.
 Browser five-frame two-foot arrival proxy plus 350-frame survival, not
 identical to trainer collision/gate implementation; separate chart and counts.
-Viewer refreshes source when study changes. Browser integration and GPU
+Viewer refreshes source when study changes. Local validation: four Node tests on exact bridge-preview.js blob
+5b381d727be5cb2da305232d3381102cfe5b6619 (force/release, preview inputs,
+66 unique cases and verdict); five pytest tests on exact curve helper blob
+2e43af2f2e7d4814f81516a08b274cfd25b7e2d7 (four actual V3 student windows
+reconcile all six heights and reject torn records, epoch/gap test); NumPy
+force isolation and spatial release check on exact scaffold_school.py blob
+35d32132cb3f47827a97237ba97e39cbb19e80df. Browser/WebGL integration and GPU
 preflight still require operator machine; no claim of a rendered run here.
 Main and champion frozen.
 
