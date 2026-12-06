@@ -80,7 +80,7 @@ class StudyPlan:
             from emu.live_skill_uphill import uphill_heights,practice_heights,UP_DISCOVERY_SPEEDS
             base["sentinel_reference_heights_m"]=list(uphill_heights(self.profile))
             base["practice_contract"]={a:dict(heights_m=list(practice_heights(self.profile_for(a))),
-                speeds_mps=list(UP_DISCOVERY_SPEEDS if self.profile_for(a) in ("discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train","scaffold-adaptive") else (.16,)))
+                speeds_mps=list(UP_DISCOVERY_SPEEDS if self.profile_for(a) in ("discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train","scaffold-adaptive","scaffold-transfer") else (.16,)))
                 for a,_ in self.arms}
             if self.name=="movement":
                 from emu.live_skill_uphill import UP_LIFT_TARGETS_M
@@ -438,9 +438,9 @@ def live_coverage(run,commit,plan=DEFAULT,profile=None):
             if (row["source_commit"]!=commit or row["worlds"]!=WORLDS
                     or not plan.parent_step<=row["start_step"]<row["end_step"]<=plan.target
                     or (profile!="ladder" and row.get("uphill_heights_m")!=list(uphill_heights(profile)))
-                    or (profile in ("engagement","discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train","scaffold-adaptive") and (row.get("uphill_profile")!=profile
+                    or (profile in ("engagement","discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train","scaffold-adaptive","scaffold-transfer") and (row.get("uphill_profile")!=profile
                          or not isinstance(row.get("uphill_motion_reward_sums"),dict)))
-                    or (profile in ("discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train","scaffold-adaptive") and row.get("uphill_practice_heights_m")!=list(practice_heights(profile)))
+                    or (profile in ("discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train","scaffold-adaptive","scaffold-transfer") and row.get("uphill_practice_heights_m")!=list(practice_heights(profile)))
                     or (plan.name in ("freedom","retention","simplicity") and not isinstance(row.get("uphill_fall_cost_sums"),dict))
                     or row["world_frames"]!=row["end_step"]-row["start_step"]
                     or (previous is not None and row["start_step"]!=previous)):
@@ -470,7 +470,7 @@ def live_coverage(run,commit,plan=DEFAULT,profile=None):
                         raise RuntimeError("Scaffold assistance outside registered age")
                     assisted_frames+=a
                     if row["start_step"]>=ZERO_STEP:late_unaided_frames+=zero
-                    if profile=="scaffold-adaptive":
+                    if profile in ("scaffold-adaptive","scaffold-transfer"):
                         from emu.adaptive_scaffold import GATES
                         for gate in GATES:
                             prefix=f"scaffold_dose/{j}/"
@@ -497,7 +497,7 @@ def live_coverage(run,commit,plan=DEFAULT,profile=None):
             last.append(row["end_step"])
     if plan.target not in last:
         raise RuntimeError("Missing final live observer window")
-    if plan.name=="scaffold" and (not late_unaided_frames or (profile in ("scaffold-train","scaffold-adaptive") and not assisted_frames)):
+    if plan.name=="scaffold" and (not late_unaided_frames or (profile in ("scaffold-train","scaffold-adaptive","scaffold-transfer") and not assisted_frames)):
         raise RuntimeError("Missing assisted or final unaided practice evidence")
     return dict(segments=list(groups.values()),unparsed_interrupted_tails=torn,
                 note="Counts from different segments/epochs may overlap and must not be pooled blindly.")
@@ -542,7 +542,7 @@ def verify_final(root,arm,seed,commit,plan=DEFAULT):
                 raise RuntimeError("Teacher observed more than registered budget")
         elif key in meta:
             raise RuntimeError("Unexpected active teacher")
-    if plan.name=="scaffold" and plan.profile_for(arm)=="scaffold-adaptive":
+    if plan.name=="scaffold" and plan.profile_for(arm) in ("scaffold-adaptive","scaffold-transfer"):
         from emu.adaptive_scaffold import AdaptiveScaffold
         teacher["adaptive_scaffold_teacher"]=AdaptiveScaffold.from_state_dict(meta.get("adaptive_scaffold_teacher"),plan.target).state_dict(plan.target)
     elif "adaptive_scaffold_teacher" in meta:
@@ -767,7 +767,7 @@ def cliff_windows(root,plan):
                                 cell=cells.get(f"reference_uphill_before_approach_frame/{gate}/{i}",{}) if cohort=="reference" else {}
                                 row[gate+"_frames"]=cell.get("attempts","")
                                 row[gate+"_pass_frames"]=cell.get("passes","")
-                            if profile in ("engagement","discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train","scaffold-adaptive"):
+                            if profile in ("engagement","discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train","scaffold-adaptive","scaffold-transfer"):
                                 for s in range(6):
                                     key=f"practice_uphill_stage_{s}"
                                     credit=cells.get(f"{key}_frames/{i}",{})
@@ -805,7 +805,7 @@ def cliff_windows(root,plan):
                                 for speed in (10,16,25):
                                     for gate in gates:
                                         cell=cells.get(f"{prefix}_speed_{speed}/{gate}/{i}",{})
-                                        if profile not in ("discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train","scaffold-adaptive") and speed==16:
+                                        if profile not in ("discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train","scaffold-adaptive","scaffold-transfer") and speed==16:
                                             cell=cells.get(f"{prefix}/{gate}/{i}",{})
                                         row[f"speed_{speed}_{gate}_attempts"]=cell.get("attempts",0)
                                         row[f"speed_{speed}_{gate}_passes"]=cell.get("passes",0)
@@ -929,7 +929,7 @@ def scaffold_dose_windows(root,plan):
     rows=[]
     for seed in plan.seeds:
         for arm,_ in plan.arms:
-            if plan.profile_for(arm)!="scaffold-adaptive":continue
+            if plan.profile_for(arm) not in ("scaffold-adaptive","scaffold-transfer"):continue
             name=f"{arm}-s{seed}"
             for path in sorted((root/"evidence"/name/"live_skills").glob("segment-*.jsonl")):
                 for line in path.read_bytes().splitlines(keepends=True):

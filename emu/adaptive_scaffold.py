@@ -2,6 +2,8 @@
 import numpy as np
 
 PROFILE = 'scaffold-adaptive'
+TRANSFER_PROFILE = 'scaffold-transfer'
+ADAPTIVE_PROFILES = (PROFILE, TRANSFER_PROFILE)
 LEVELS = 4
 CODES = 25
 MIN_ATTEMPTS = 20

@@ -8,7 +8,7 @@ def curve_from_windows(windows):
         return None
     last=windows[-1]
     profile=last.get('uphill_profile')
-    if profile not in ('scaffold-adaptive','scaffold-control','scaffold-train'):
+    if profile not in ('scaffold-adaptive','scaffold-transfer','scaffold-control','scaffold-train'):
         return None
     heights=last.get('uphill_practice_heights_m',[])
     if len(heights)!=6:
@@ -31,7 +31,7 @@ def curve_from_windows(windows):
                 cell=cells.get(f'practice_uphill/mission/{i}',{})
                 row['unsupported'][0]+=cell.get('attempts',0)
                 row['unsupported'][1]+=cell.get('passes',0)
-            elif profile=='scaffold-adaptive':
+            elif profile in ('scaffold-adaptive','scaffold-transfer'):
                 prefix=f'scaffold_dose/{i}/'
                 for key,cell in cells.items():
                     if not key.startswith(prefix) or not key.endswith('/mission'):continue

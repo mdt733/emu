@@ -518,8 +518,8 @@ def train(args: TrainingConfig) -> int:
 
     teacher=RecoveryTeacher() if args.skill_adaptive_recovery else None
     uphill_teacher=UphillTeacher(args.skill_uphill_profile) if args.skill_adaptive_uphill else None
-    from .adaptive_scaffold import AdaptiveScaffold, PROFILE as adaptive_scaffold_profile, KEY as scaffold_key
-    scaffold_teacher=AdaptiveScaffold() if args.skill_uphill_profile==adaptive_scaffold_profile else None
+    from .adaptive_scaffold import AdaptiveScaffold, ADAPTIVE_PROFILES, KEY as scaffold_key
+    scaffold_teacher=AdaptiveScaffold() if args.skill_uphill_profile in ADAPTIVE_PROFILES else None
     if scaffold_teacher is not None and not args.live_skill_observer:
         raise ValueError('Adaptive scaffold requires live skill observer')
     same_run_resume=bool(args.resume and (args.resume=='auto' or
@@ -530,7 +530,7 @@ def train(args: TrainingConfig) -> int:
         uphill_teacher=UphillTeacher.from_state_dict(parent_meta.get('live_uphill_teacher'),resumed_step,args.skill_uphill_profile)
     if continuation and scaffold_teacher is not None:
         scaffold_teacher=continued_teacher
-        print(f'{LOG_PREFIX} V5: restored exact V4 adaptive scaffold teacher at {resumed_step:,}',flush=True)
+        print(f'{LOG_PREFIX} V6: restored registered adaptive scaffold teacher at {resumed_step:,}',flush=True)
     elif scaffold_teacher is not None and same_run_resume and resumed_payload is not None:
         scaffold_teacher=AdaptiveScaffold.from_state_dict(parent_meta.get('adaptive_scaffold_teacher'),resumed_step)
     def teacher_meta(step):
@@ -808,7 +808,7 @@ def train(args: TrainingConfig) -> int:
             if not np.allclose(measured,expected,atol=1e-7,rtol=0):
                 raise RuntimeError('PPO scaffold gain differs from registered absolute age')
         counts=observer.observe(rollout_metrics, step=step)
-        if args.skill_uphill_profile in ('scaffold-train',adaptive_scaffold_profile):
+        if args.skill_uphill_profile in ('scaffold-train',*ADAPTIVE_PROFILES):
             from .scaffold_school import ZERO_STEP
             from .scaffold_guard import catastrophic_lesson_failure
             failure=catastrophic_lesson_failure(observer.counts,scaffold_teacher is not None or step<ZERO_STEP)

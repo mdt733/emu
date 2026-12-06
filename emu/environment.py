@@ -233,6 +233,7 @@ class EnvState(NamedTuple):
     skill_uphill_birth_stage: Any
     skill_uphill_birth_bonus: Any
     skill_scaffold_birth_code: Any  # generation*25 + up_level*5 + forward_level, -1 outside adaptive practice
+    skill_transfer_birth_variant: Any  # nominal 0, varied 1..26, -1 outside transfer practice
     skill_stair_approach_seen: Any
     skill_stair_contact_seen: Any
     skill_stair_foot_streak: Any
@@ -1691,8 +1692,8 @@ class EmuMJXEnv(TaskSampler):
         packed=np.concatenate((packed,slope))
         assert packed.shape[0] == UNIFIED_TASK_PARAM_DIM
         # Preserve historical packet shape/offsets outside registered profiles.
-        from .adaptive_scaffold import PROFILE, KEY, pack_table
-        if getattr(self,'skill_uphill_profile','ladder')==PROFILE:
+        from .adaptive_scaffold import ADAPTIVE_PROFILES, KEY, pack_table
+        if getattr(self,'skill_uphill_profile','ladder') in ADAPTIVE_PROFILES:
             if float(params.get('skill_scaffold_gain',0.))!=0.:
                 raise ValueError('Adaptive scaffold cannot use fixed gain')
             return jnp.asarray(np.concatenate((packed,pack_table(params.get(KEY)))),dtype=jnp.float32)
@@ -1769,7 +1770,7 @@ class EmuMJXEnv(TaskSampler):
                 raise ValueError('Cannot combine exam and lesson force')
             from .scaffold_school import lesson_force
             bw=self.scaffold_weight_audit['nominal_robot_weight_n']
-            if self.skill_uphill_profile=='scaffold-adaptive':
+            if self.skill_uphill_profile in ('scaffold-adaptive','scaffold-transfer'):
                 from .adaptive_scaffold import decode
                 up_gain,forward_gain=decode(jnp,state.skill_scaffold_birth_code)
                 gain=jnp.maximum(up_gain,forward_gain)
@@ -2132,7 +2133,7 @@ class EmuMJXEnv(TaskSampler):
                 approach_seen=stair_state[0],contact_seen=stair_state[1],
                 foot_streak=stair_state[2],feet_seen=stair_state[3],
                 traverse_streak=stair_state[4],traversed=stair_state[5],
-                controlled_mask=(state.skill_uphill_id>=0 if self.skill_uphill_profile in ('engagement','discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train','scaffold-adaptive') else None),
+                controlled_mask=(state.skill_uphill_id>=0 if self.skill_uphill_profile in ('engagement','discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train','scaffold-adaptive','scaffold-transfer') else None),
                 world_vx=data.qvel[:,0])
         if self.skill_uphill_reference_share>0.:
             from .live_skill_uphill import assigned_prerequisite_payment
@@ -2227,12 +2228,12 @@ class EmuMJXEnv(TaskSampler):
             timeout=timeout, terminal_fail=terminal_fail, done=done,
             transition_active=transition_active,
             cmd_resampled=cmd_resampled, fall_payment=fall_payment)
-        if self.skill_uphill_profile in ('engagement','discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train','scaffold-adaptive'):
+        if self.skill_uphill_profile in ('engagement','discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train','scaffold-adaptive','scaffold-transfer'):
             out_metrics['skill_total_reward']=jnp.nan_to_num(reward)
             out_metrics['skill_full_fall_payment']=full_fall_payment
             out_metrics['skill_fall_relief']=fall_payment-full_fall_payment
             out_metrics['skill_physics_diverged']=physics_diverged.astype(jnp.float32)
-        if self.skill_uphill_profile in ('discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train','scaffold-adaptive'):
+        if self.skill_uphill_profile in ('discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train','scaffold-adaptive','scaffold-transfer'):
             out_metrics['skill_lift_command_m']=state.task[:,T.step_height]
             out_metrics['skill_joint_limit_pressure']=metrics['joint_limit_pressure']
             out_metrics['skill_tof_valid_fraction']=jnp.mean(
@@ -2244,9 +2245,14 @@ class EmuMJXEnv(TaskSampler):
             expected=jnp.concatenate((physics.push_force+aid,jnp.zeros_like(aid)),axis=1)
             error=jnp.linalg.norm(actual-expected,axis=1)/bw
             out_metrics['skill_scaffold_gain']=gain
-            if self.skill_uphill_profile=='scaffold-adaptive':
+            if self.skill_uphill_profile in ('scaffold-adaptive','scaffold-transfer'):
                 out_metrics['skill_scaffold_birth_code']=state.skill_scaffold_birth_code
                 out_metrics['skill_scaffold_pre_x']=state.data.qpos[:,0]
+                if self.skill_uphill_profile=='scaffold-transfer':
+                    out_metrics['skill_transfer_birth_variant']=state.skill_transfer_birth_variant
+                    out_metrics['skill_transfer_pre_y']=state.data.qpos[:,1]
+                    out_metrics['skill_transfer_pre_qw']=state.data.qpos[:,3]
+                    out_metrics['skill_transfer_pre_qz']=state.data.qpos[:,6]
             out_metrics['skill_scaffold_x_bw']=aid[:,0]/bw
             out_metrics['skill_scaffold_z_bw']=aid[:,2]/bw
             out_metrics['skill_scaffold_wrench_error_bw']=jnp.where(physics.diverged,0.,error)
@@ -3369,7 +3375,7 @@ class EmuMJXEnv(TaskSampler):
             bonuses=jnp.full((6,),4. if stage else 0.,dtype=jnp.float32)
         uphill_stage,uphill_bonus=birth_credit(jnp,uphill_id,stages,bonuses)
         scaffold_code=jnp.full(uphill_id.shape,-1,dtype=jnp.int32)
-        if self.skill_uphill_profile=='scaffold-adaptive':
+        if self.skill_uphill_profile in ('scaffold-adaptive','scaffold-transfer'):
             from .adaptive_scaffold import birth_code
             draw=jax.vmap(lambda k:jax.random.uniform(jax.random.fold_in(k,50617),()))(keys)
             scaffold_code=birth_code(jnp,uphill_id,draw,params[UNIFIED_TASK_PARAM_DIM:])
@@ -3408,10 +3414,23 @@ class EmuMJXEnv(TaskSampler):
                 jnp,data.qpos[:,0],self.science_step_approach_m)
             data=data.replace(qpos=data.qpos.at[:,0].set(
                 jnp.where(academy_active,near_x,data.qpos[:,0])))
+        transfer_variant=jnp.full(uphill_id.shape,-1,dtype=jnp.int32)
         if self.skill_uphill_reference_share>0.:
             fixed=uphill_id>=0
             qpos=data.qpos.at[:,0].set(jnp.where(fixed,CARPET_TILE_M-UP_APPROACH_M,data.qpos[:,0]))
             qpos=qpos.at[:,1].set(jnp.where(fixed,.5*CARPET_TILE_M,qpos[:,1]))
+            if self.skill_uphill_profile=='scaffold-transfer':
+                from .scaffold_transfer import assign_variant, variant_geometry
+                draw=jax.vmap(lambda k:jax.random.uniform(jax.random.fold_in(k,50621),()))(keys)
+                choice=jax.vmap(lambda k:jax.random.randint(jax.random.fold_in(k,50622),(),1,27))(keys)
+                transfer_variant=assign_variant(jnp,uphill_id,draw,choice)
+                distance,offset,yaw=variant_geometry(jnp,transfer_variant)
+                varied=transfer_variant>0
+                qpos=qpos.at[:,0].set(jnp.where(varied,CARPET_TILE_M-distance,qpos[:,0]))
+                qpos=qpos.at[:,1].set(jnp.where(varied,.5*CARPET_TILE_M+offset,qpos[:,1]))
+                half=yaw*jnp.pi/360.
+                qyaw=jnp.stack((jnp.cos(half),jnp.zeros_like(half),jnp.zeros_like(half),jnp.sin(half)),axis=-1)
+                qpos=qpos.at[:,3:7].set(jnp.where(varied[:,None],self._quat_mul(qyaw,qpos[:,3:7]),qpos[:,3:7]))
             data=data.replace(qpos=qpos)
         birth_root_z=data.qpos[:,2]
         data,carpet=self._carpet_birth(
@@ -3497,6 +3516,7 @@ class EmuMJXEnv(TaskSampler):
             skill_uphill_id=uphill_id,
             skill_uphill_birth_stage=uphill_stage,skill_uphill_birth_bonus=uphill_bonus,
             skill_scaffold_birth_code=scaffold_code,
+            skill_transfer_birth_variant=transfer_variant,
             skill_stair_approach_seen=jnp.zeros((self.num_envs,),dtype=jnp.bool_),
             skill_stair_contact_seen=jnp.zeros((self.num_envs,),dtype=jnp.bool_),
             skill_stair_foot_streak=jnp.zeros((self.num_envs,2),dtype=jnp.int32),

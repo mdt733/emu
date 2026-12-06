@@ -3,7 +3,7 @@
 No actor feature, motor override, reward bonus or change to ordinary lessons.
 Registered fork age, not process elapsed time, controls the fade.
 """
-PROFILES=("scaffold-control","scaffold-train","scaffold-adaptive")
+PROFILES=("scaffold-control","scaffold-train","scaffold-adaptive","scaffold-transfer")
 PARENT_STEP=120061952
 UPDATE_STEPS=4096*32
 HOLD_END=PARENT_STEP+120*UPDATE_STEPS

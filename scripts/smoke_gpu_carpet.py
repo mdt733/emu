@@ -487,11 +487,11 @@ def main():
         # inactive branch after an isolated reset probe.
         active_params=(abc_ppo_params if a.abc_refresher_smoke else
                        live_ppo_params if a.live_recovery_smoke else params)
-        if a.uphill_profile in ("scaffold-control","scaffold-train","scaffold-adaptive"):
+        if a.uphill_profile in ("scaffold-control","scaffold-train","scaffold-adaptive","scaffold-transfer"):
             from emu.robot_weight import check_audit
             bw=check_audit(env.scaffold_weight_audit)
             assert 1.94<=.50*bw<=3.22 and .776<=.20*bw<=1.29
-            if a.uphill_profile=="scaffold-adaptive":
+            if a.uphill_profile in ("scaffold-adaptive","scaffold-transfer"):
                 from emu.adaptive_scaffold import AdaptiveScaffold, KEY
                 adaptive_smoke_teacher=AdaptiveScaffold()
                 active_params=dict(active_params,**{KEY:adaptive_smoke_teacher.packet()})
@@ -515,7 +515,7 @@ def main():
                 field_shape=live_field.shape,field_bounds=live_field.bounds,
                 recovery_bins=RECOVERY_BINS,edge_directions=EDGE_DIRS,
                 source_commit="bounded_gpu_acceptance",uphill_profile=a.uphill_profile)
-            if a.uphill_profile in ("scaffold-control","scaffold-train","scaffold-adaptive"):
+            if a.uphill_profile in ("scaffold-control","scaffold-train","scaffold-adaptive","scaffold-transfer"):
                 live_observer.header["scaffold_weight_audit"]=env.scaffold_weight_audit
             live_teachers=[]
             if a.live_recovery_smoke: live_teachers.append(RecoveryTeacher())
@@ -571,11 +571,11 @@ def main():
                     assert not extra["reward_weighted_clearance"][ids>=6].any()
                     assert not extra["reward_weighted_smoothness"][ids>=6].any()
                 else: assert not removed.any()
-            if a.uphill_profile in ("scaffold-control","scaffold-train","scaffold-adaptive"):
+            if a.uphill_profile in ("scaffold-control","scaffold-train","scaffold-adaptive","scaffold-transfer"):
                 aid={k:np.asarray(v) for k,v in jax.device_get({k:metrics[k] for k in (
                     "skill_scaffold_gain","skill_scaffold_x_bw","skill_scaffold_z_bw","skill_scaffold_wrench_error_bw")}).items()}
                 x,z,g=aid["skill_scaffold_x_bw"],aid["skill_scaffold_z_bw"],aid["skill_scaffold_gain"]
-                if a.uphill_profile=="scaffold-adaptive":
+                if a.uphill_profile in ("scaffold-adaptive","scaffold-transfer"):
                     from emu.adaptive_scaffold import decode
                     code=np.asarray(jax.device_get(metrics["skill_scaffold_birth_code"]))
                     u,f=decode(np,code)
@@ -593,6 +593,11 @@ def main():
                     if generation==1: assert np.all(code[1:][birth]%25==0)
                     else: assert np.all(np.isin(code[ids>=6]%25,[0,19,23,24]))
                     smoke_doses.update(np.unique(code[ids>=6]%25).tolist())
+                    if a.uphill_profile=='scaffold-transfer':
+                        from emu.scaffold_transfer import audit_variant
+                        names=('skill_transfer_birth_variant','skill_transfer_pre_y','skill_transfer_pre_qw','skill_transfer_pre_qz','skill_scaffold_pre_x')
+                        tm={k:np.asarray(jax.device_get(metrics[k])) for k in names}
+                        audit_variant(tm,ids,m['episode_done']>.5,m['episode_length']-1,None)
                 else:
                     assert np.all(g==active_params["skill_scaffold_gain"])
                     u=f=g
@@ -601,7 +606,7 @@ def main():
                 assert not x[ids<6].any() and not z[ids<6].any()
                 assert not x[m["episode_length"]>200].any() and not z[m["episode_length"]>200].any()
                 assert np.max(aid["skill_scaffold_wrench_error_bw"])<=1e-5
-                if a.uphill_profile=="scaffold-adaptive":
+                if a.uphill_profile in ("scaffold-adaptive","scaffold-transfer"):
                     if active_params[KEY][0][2]==0: assert np.any(z>0.)
                 elif active_params["skill_scaffold_gain"]>0.:assert np.any(z>0.)
                 else:assert not x.any() and not z.any()
@@ -713,8 +718,8 @@ def main():
         if a.benchmark_updates>1:
             final_steady_metrics=None
             for i in range(1,a.benchmark_updates):
-                if a.uphill_profile in ("scaffold-control","scaffold-train","scaffold-adaptive") and i==6:
-                    if a.uphill_profile=="scaffold-adaptive":
+                if a.uphill_profile in ("scaffold-control","scaffold-train","scaffold-adaptive","scaffold-transfer") and i==6:
+                    if a.uphill_profile in ("scaffold-adaptive","scaffold-transfer"):
                         # Change only next births. Existing lives retain their dose.
                         active_params=dict(active_params,**{KEY:[[0,0,1] for _ in range(6)]})
                     else:
@@ -762,7 +767,7 @@ def main():
                 for teacher in live_teachers:
                     restored=type(teacher).from_state_dict(teacher.state_dict(step),step)
                     assert restored.state_dict(step)==teacher.state_dict(step)
-                if a.uphill_profile=="scaffold-adaptive":
+                if a.uphill_profile in ("scaffold-adaptive","scaffold-transfer"):
                     assert smoke_doses=={0,19,23,24},smoke_doses
                     assert adaptive_smoke_teacher.from_state_dict(adaptive_smoke_teacher.state_dict(step),step).state_dict(step)==adaptive_smoke_teacher.state_dict(step)
                     print("ADAPTIVE SCAFFOLD birth-locked dose and zero-birth switch PASS",flush=True)
