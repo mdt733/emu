@@ -1,5 +1,23 @@
 # EMU handover — Movement Transfer School V6 (6 December 2026)
 
+### 18:46 GPU acceptance correction
+
+All four exact V5 parent checks passed on 79678489f93e. Unchanged A
+profile completed all twelve GPU updates (37,985 world-steps/s steady).
+B reset created the requested varied positions, but smoke_gpu_carpet.py
+still asserted every uphill birth was at (.78,.50). Fix only the smoke
+assertion and add audit_reset_geometry: check reference positions remain
+fixed, verify every practice position and heading against its own birth
+variant, validate cohort identity and require both nominal and varied
+births. Later rollout, physical force, observer and teacher checks remain
+mandatory. Eight isolated regression cases passed against exact helper
+blob 40c553eb55e0177ffb6543f0524d3747c7436675 and test blob
+d8ca580342aa68f8e5ce96e58cacb58374c03fb3. Corrected GPU integration not
+yet run. No PPO student training started; no parent or learning recipe
+changes. Get update & run creates a fresh source-pinned study; do not
+resume the failed revision. Both acceptance profiles rerun.
+
+
 V5 source 95a8c91a5a8c0f8421438e41a489579e4644eaba completed all four
 students, 133 archive entries CRC clean. V5 adaptive zero-dose late
 practice mission rates: 28mm84.6%,30mm75.5%,32mm54.7%,34mm26.2%,

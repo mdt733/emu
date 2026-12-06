@@ -52,3 +52,27 @@ def migrate_teacher(teacher):
     teacher.confirm=[{} for _ in range(6)]
     teacher.regressions=[0]*6
     return teacher
+
+
+def audit_reset_geometry(ids, variant, qpos):
+    """Audit actual reset state for reference and transfer-practice worlds."""
+    ids, variant, qpos = map(np.asarray, (ids, variant, qpos))
+    if ids.ndim != 1 or variant.shape != ids.shape or qpos.ndim != 2 or qpos.shape[0] != ids.size or qpos.shape[1] < 7:
+        raise ValueError('Invalid transfer reset shapes')
+    reference=(ids>=0)&(ids<6)
+    practice=(ids>=6)&(ids<12)
+    if not reference.any() or not practice.any():
+        raise ValueError('Missing transfer reset cohorts')
+    metrics=dict(skill_transfer_birth_variant=variant[None,:],
+                 skill_scaffold_pre_x=qpos[None,:,0],
+                 skill_transfer_pre_y=qpos[None,:,1],
+                 skill_transfer_pre_qw=qpos[None,:,3],
+                 skill_transfer_pre_qz=qpos[None,:,6])
+    audit_variant(metrics,ids[None,:],np.zeros((1,ids.size),dtype=bool),
+                  np.zeros((1,ids.size)),None)
+    if not np.allclose(qpos[reference,:2],[.78,.5],atol=1e-6,rtol=0):
+        raise ValueError('Fixed reference birth geometry changed')
+    seen=set(variant[practice].astype(int).tolist())
+    if 0 not in seen or len(seen)<2:
+        raise ValueError('Missing nominal or varied transfer reset births')
+    return sorted(seen)

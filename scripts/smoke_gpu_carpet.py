@@ -298,8 +298,13 @@ def main():
         assert np.all(np.asarray(state.step_i)[active]==0)
         np.testing.assert_allclose(np.asarray(state.academy_birth_lip_m)[active],
             assigned_height(np,ids[active],UP_HEIGHTS_M,practice_heights(a.uphill_profile)),atol=5e-5)
-        np.testing.assert_allclose(np.asarray(state.data.qpos)[active,:2],
-            np.broadcast_to([TILE_M-UP_APPROACH_M,.5*TILE_M],(int(active.sum()),2)),atol=1e-6)
+        if a.uphill_profile=="scaffold-transfer":
+            from emu.scaffold_transfer import audit_reset_geometry
+            seen=audit_reset_geometry(ids,state.skill_transfer_birth_variant,state.data.qpos)
+            print("TRANSFER reset pose and fixed reference isolation PASS:",seen,flush=True)
+        else:
+            np.testing.assert_allclose(np.asarray(state.data.qpos)[active,:2],
+                np.broadcast_to([TILE_M-UP_APPROACH_M,.5*TILE_M],(int(active.sum()),2)),atol=1e-6)
         speeds=np.asarray(state.task)[:,T.vx]
         if a.uphill_profile in DISCOVERY_PROFILES:
             np.testing.assert_allclose(speeds[(ids>=0)&(ids<6)],UP_VX,atol=1e-6)
