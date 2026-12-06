@@ -201,11 +201,17 @@ def expected_param_shapes(obs_dim: int = OBS_DIM, action_dim: int = ACTION_DIM):
 
 
 def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, minibatches: int,
-                 entropy_cost: float = 0.002, value_cost: float = 0.5):
+                 entropy_cost: float = 0.002, value_cost: float = 0.5,
+                 exploration_floor: float = PPO_STD_MIN, lab_replay=None):
     import jax
     import jax.numpy as jnp
     import optax
 
+    if not PPO_STD_MIN<=exploration_floor<=PPO_STD_MAX:
+        raise ValueError('Invalid lab exploration floor')
+    replay = None if lab_replay is None else tuple(jnp.asarray(v,dtype=jnp.float32) for v in lab_replay)
+    if replay is not None and (len(replay)!=3 or replay[0].ndim!=2 or replay[0].shape[1]!=360 or replay[1].shape!=(len(replay[0]),6) or replay[2].shape!=(len(replay[0]),) or not len(replay[0])):
+        raise ValueError('Invalid lab replay arrays')
     obs_norm_mask = jnp.asarray(build_obs_norm_mask(getattr(env, 'observation_schema', OBS_SCHEMA_TERRAIN)), dtype=jnp.float32)
 
     _tmp_state, _tmp_obs = env.reset({})
@@ -272,7 +278,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
     # so it should never bind in practice and only engages if std really
     # is running away to zero.
     def eff_log_std(params):
-        return jnp.clip(params['log_std'], float(np.log(PPO_STD_MIN)), float(np.log(PPO_STD_MAX)))
+        return jnp.clip(params['log_std'], float(np.log(exploration_floor)), float(np.log(PPO_STD_MAX)))
 
     def log_prob(params, mean, action):
         log_std = eff_log_std(params)
@@ -447,12 +453,17 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
         approx_kl = 0.5 * jnp.mean(log_ratio ** 2)
         clip_frac = jnp.mean((jnp.abs(ratio - 1.0) > PPO_CLIP_EPS).astype(jnp.float32))
         loss = policy_loss + value_cost * value_loss - entropy_cost * ent
+        if replay is not None:
+            pred=mlp(params['pi'],batch['lab_obs'])
+            replay_loss=jnp.mean(batch['lab_weight']*jnp.mean(jnp.square(pred-batch['lab_action']),axis=-1))
+            loss=loss+replay_loss
         aux = {'policy_loss': policy_loss, 'value_loss': value_loss, 'entropy': ent, 'approx_kl': approx_kl, 'clip_frac': clip_frac,
                # Cheap per-term finite flags -- if a future run ever skips
                # gradients, these say which term to look at first instead
                # of starting the investigation from zero.
                'policy_loss_finite': jnp.isfinite(policy_loss).astype(jnp.float32),
                'value_loss_finite': jnp.isfinite(value_loss).astype(jnp.float32)}
+        if replay is not None: aux['lab_replay_loss']=replay_loss
         return loss, aux
 
     # clip_by_global_norm bounds a step's magnitude, not its direction, so a
@@ -483,7 +494,10 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
     def update_minibatch(carry, mb_idx):
         params, opt_state, flat, perm, stopped, lr_scale = carry
         ids = jax.lax.dynamic_slice(perm, (mb_idx * mb_size,), (mb_size,))
-        batch = {k: v[ids] for k, v in flat.items()}
+        batch = {k: v[ids] for k, v in flat.items() if not k.startswith('lab_')}
+        if replay is not None:
+            demo_ids=ids[:min(256,mb_size)]%len(replay[0])
+            batch.update(lab_obs=flat['lab_obs'][demo_ids],lab_action=replay[1][demo_ids],lab_weight=replay[2][demo_ids])
         (loss, aux), grads = jax.value_and_grad(loss_fn, has_aux=True)(params, batch)
         def tree_l2(tree):
             leaves = jax.tree_util.tree_leaves(tree)
@@ -539,6 +553,8 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
         adv, ret = compute_gae(traj, next_values)
         traj = {**traj, 'obs': normalize_obs(traj['obs'], obs_mean, obs_std, obs_norm_mask)}
         flat = flatten_rollout(traj, adv, ret)
+        if replay is not None:
+            flat['lab_obs']=normalize_obs(replay[0],obs_mean,obs_std,obs_norm_mask)
         # explained_variance = 1 - Var[ret-value]/Var[ret], the standard
         # PPO value-function-health diagnostic (logged by Stable-
         # Baselines3, OpenAI Baselines, CleanRL, etc). Computed from
@@ -1021,7 +1037,8 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
 
     def evaluate_matrix(params, curriculum_params, obs_mean, obs_std,
                         world_commands, target_mask, eval_key, horizon,
-                        program_codes=None, snapshot_frame=None, mechanical_trace=False, scaffold_mode=None):
+                        program_codes=None, snapshot_frame=None, mechanical_trace=False, scaffold_mode=None,
+                        lab_residuals=None, lab_reset_groups=None, lab_lifts=None, lab_trace=False):
         """Read-only heterogeneous 2048-world physical capability screen.
 
         One shared REAL eight-prism MJX batch / frozen actor. Each world
@@ -1044,6 +1061,14 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             raise ValueError("Snapshot must be a frame strictly inside horizon")
         if mechanical_trace and (snapshot_frame is not None or env.num_envs>128 or horizon>350):
             raise ValueError('Bounded mechanical trace only')
+        lab=lab_residuals is not None
+        if lab:
+            if scaffold_mode is not None or snapshot_frame is not None or lab_residuals.shape!=(env.num_envs,9,ACTION_DIM) or lab_reset_groups is None or lab_reset_groups.shape!=(env.num_envs,) or lab_lifts is None or lab_lifts.shape!=(env.num_envs,):
+                raise ValueError('Invalid registered movement search inputs')
+        elif lab_trace or lab_reset_groups is not None or lab_lifts is not None:
+            raise ValueError('Incomplete movement search inputs')
+        if lab_trace and not mechanical_trace:
+            raise ValueError('Movement trace requires bounded mechanical trace')
         if scaffold_mode is not None:
             from .nn_scaffold import MODES, scaffold_force, RELEASE_FRAME
             if scaffold_mode not in MODES or not mechanical_trace or horizon!=350 or env.num_envs!=128:
@@ -1068,6 +1093,8 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
         tail_start=max(0,horizon-100)  # Last 2s, only on-device sums
         recovery_gravity_limit=jnp.cos(jnp.deg2rad(20.))
         keys=jax.random.split(eval_key,env.num_envs)
+        if lab:
+            keys=keys[lab_reset_groups]
         es0=env._reset_with_keys(keys,curriculum_params)
         initial_xy=es0.data.qpos[:,:2]
         measured_birth_vx=es0.data.qvel[:,0]
@@ -1137,6 +1164,9 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             hist=(es.hist.at[:,-1,cmd_idx[0]].set(xy_policy[:,0])
                          .at[:,-1,cmd_idx[1]].set(xy_policy[:,1])
                          .at[:,-1,cmd_idx[2]].set(cmd_now[:,2]))
+            if lab:
+                task=task.at[:,T.step_height].set(lab_lifts)
+                hist=hist.at[:,-1,BASE_OBS_FIELDS.index('cmd_step_height')].set(lab_lifts)
             current=es._replace(
                 task=task,hist=hist,
                 cmd_target=es.cmd_target.at[:,:3].set(cmd_now),
@@ -1148,6 +1178,9 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             ob=hist.reshape((n,obs_dim))
             action=jnp.clip(mlp(params['pi'],
                 normalize_obs(ob,obs_mean,obs_std,obs_norm_mask)),-1.,1.)
+            if lab:
+                from .movement_search import residual_at
+                action=jnp.clip(action+residual_at(jnp,lab_residuals,i),-1.,1.)
             if scaffold_mode is None:
                 out=env.step(current,action,curriculum_params)
             else:
@@ -1231,7 +1264,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             goal_window_all=goal_window_all | qualified
             stable_streak=jnp.where(qualified,stable_streak+1,0)
             complete=complete | (stable_streak>=5)
-            if snapshot_frame is not None:
+            if snapshot_frame is not None or lab:
                 # Diagnostic nursery-like gate, using real exam contacts.
                 # Keep official traversal and completion predicates intact.
                 near_ok=(feet_ready & (xy[:,0]>=TILE_M+.10) &
@@ -1321,6 +1354,11 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                 knee_strut_length_m=data.ten_length[:,env.knee_strut_ids],
                 knee_strut_force_n=jnp.maximum(0.,env.knee_strut_rest_m-data.ten_length[:,env.knee_strut_ids])*env.knee_strut_k,
                 tof_range_m=raw.terrain_ranges_m[:,tf,:],tof_valid=raw.terrain_valid[:,tf,:])
+            if lab_trace:
+                tr.update(actor_obs=ob,actor_action=action,pre_qpos=current.data.qpos,
+                    pre_qvel=current.data.qvel,post_qpos=data.qpos,post_qvel=data.qvel,
+                    heading_rad=m['physical_heading_rad_after_step'],
+                    actual_wrench=data.xfrc_applied[:,env.torso_id,:])
             if scaffold_mode is not None:
                 tr.update(aid_force_n=aid_force,
                     actual_wrench=out.state.data.xfrc_applied[:,env.torso_id,:],
@@ -1419,12 +1457,13 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                 snapshot_destination_without_slip_5frame=snapshot[-2],
                 snapshot_max_destination_streak_frames=snapshot[-1],
                 snapshot_completed_destination=snapshot[7])
+        if lab: result['lab_near_traversal']=near_pass
         if mechanical_trace: result['mechanical_trace']=trace
         return result
 
     evaluate_matrix=jax.jit(
         evaluate_matrix,static_argnums=(7,),
-        static_argnames=("snapshot_frame","mechanical_trace","scaffold_mode"))
+        static_argnames=("snapshot_frame","mechanical_trace","scaffold_mode","lab_trace"))
 
     # Trace length, heading gain and sensor-delay queue have fixed JAX
     # specializations. Bias/noise are dynamic data and cannot stale-cache.
