@@ -1,4 +1,4 @@
-import {previewQuery} from './bridge-preview.js';
+import {previewQuery,sweepCases} from './bridge-preview.js';
 import './style.css';
 import { parsePolicy } from './policy.js';
 import { VirtualStick } from './joystick.js';
@@ -94,6 +94,7 @@ let liveRevision = null;
 const preview=previewQuery(location.search);
 const studentQuery=preview?'?student='+encodeURIComponent(preview.student):'';
 let previewStarted=false;
+let sweep=null,sweepIndex=0,sweepWait=0;
 let livePolling = false;
 let showcaseManifest = null;
 
@@ -384,7 +385,7 @@ function refreshSceneStatus(){
   sceneStatus.textContent=`Attempt #${sceneTrial+1} · ${sceneLastOutcome} · up ${$('bridgeUp').value}% / forward ${$('bridgeForward').value}% support
 ${physical}
 Completed ${count.attempts} · supported step arrivals ${count.successes} · falls ${count.falls} · timeouts ${count.timeouts}
-${Math.min(sceneClock,scene?.horizonS||15).toFixed(1)}s / ${scene?.horizonS||15}s · NN ${sim?.policy?'loaded':'ABSENT'} · inference ${sim?.controlFrames??0} · action |·| ${Math.hypot(...(sim?.prevAction||[])).toFixed(2)}
+${sceneClock.toFixed(1)}s / ${sim?.bridgeTrial?(350*Number(bundle.control.control_dt||.02)).toFixed(1):(scene?.horizonS||15)}s · NN ${sim?.policy?'loaded':'ABSENT'} · inference ${sim?.controlFrames??0} · action |·| ${Math.hypot(...(sim?.prevAction||[])).toFixed(2)}
 Velocity request ${sim?.commandTarget?.vx?.toFixed(2)??'--'}m/s
 Viewer observation, NOT frozen MJX certification`;
 }
@@ -443,6 +444,7 @@ function selectObservationWorld(){
   updateWorldTabs();
   if(!sim)return;
   if(sceneMode.value==='meadow'){
+    sim.bridgeObserve=false;sim.bridgeTrial=null;sweep=null;
     // Back to true free-roam: don't silently keep the last Academy lesson
     // running behind the hidden specialist movement selector.
     carpetDrive.value='manual';
@@ -459,8 +461,46 @@ function selectObservationWorld(){
   updateStickLabels();
 }
 
+function startSweepCase(){
+  const c=sweep?.[sweepIndex];if(!c)return;
+  sceneMode.value='step-up';sceneHeight.value=String(c.height/10);sceneSpeed.value=String(c.speed);
+  $('bridgeUp').value=String(c.up*100);$('bridgeForward').value=String(c.forward*100);
+  $('bridgeUpOut').textContent=$('bridgeUp').value+'%';$('bridgeForwardOut').textContent=$('bridgeForward').value+'%';
+  $('sceneHeightOut').textContent=(c.height/10).toFixed(1)+' cm';$('sceneSpeedOut').textContent=c.speed.toFixed(2)+' m/s';
+  selectObservationWorld();sim.paused=false;pauseBtn.textContent='Pause';
+  $('liveNote').textContent='CPU sweep '+(sweepIndex+1)+' / '+sweep.length+' · '+c.height+' mm · '+(c.supported?'full support':'unaided');
+}
 function updatePhysicalObservation(dt){
-  if(!sim||sim.paused||sceneMode.value==='meadow'||!sceneCurrent)return;
+  if(!sim)return;
+  if(previewStarted&&sim.bridgeTrial&&sceneMode.value==='step-up'){
+    const t=sim.bridgeTrial;
+    sceneClock=t.age*Number(bundle.control.control_dt||.02);
+    if(t.result&&!t.reported){
+      t.reported=true;sceneCounts.attempts++;
+      const verdict=t.result==='mission'?'successes':t.result==='fall'?'falls':'timeouts';
+      sceneCounts[verdict]++;sceneLastOutcome=t.result==='mission'?'TRAVERSED + survived 350 frames':t.result.toUpperCase();
+      pauseBtn.textContent='Resume';
+      if(sweep){
+        const c=sweep[sweepIndex];
+        window.parent.postMessage({kind:'emu-bridge-sweep',nonce:preview.nonce,student:preview.student,
+          checkpoint:bundle.source.step,index:sweepIndex,total:sweep.length,height:c.height,
+          supported:c.supported,speed:c.speed,success:t.result==='mission'},'*');
+        sweepWait=.35;
+      }
+      refreshSceneStatus();
+    }
+    if(sweep&&t.reported&&sweepWait>0){
+      sweepWait-=dt;
+      if(sweepWait<=0){
+        sweepIndex++;
+        if(sweepIndex<sweep.length)startSweepCase();
+        else{ $('liveNote').textContent='CPU sweep complete · pinned checkpoint '+bundle.source.step; sweep=null; }
+      }
+    }
+    if(!t.result&&sim.controlFrames%5===0)refreshSceneStatus();
+    return;
+  }
+  if(sim.paused||sceneMode.value==='meadow'||!sceneCurrent)return;
   if(sim.resetGeneration!==lastResetGeneration){
     // Covers manual Reset as well as any model refresh.
     lastResetGeneration=sim.resetGeneration;
@@ -1004,7 +1044,7 @@ async function pollLive() {
     $('livePhase').textContent = state.phase || (showingFallback ? 'Champion fallback' : 'Awaiting checkpoint');
     $('liveStep').textContent = state.step == null ? '—' : Number(state.step).toLocaleString();
     const note = state.note || (state.available ? 'Latest validated checkpoint ready' : 'Waiting for first checkpoint');
-    if(previewStarted){$('liveNote').textContent='Pinned preview policy; enable Live update to follow later checkpoints or click another Studio point.';if(!$('liveUpdate').checked)return;}
+    if(previewStarted){if(sweep||!$('liveUpdate').checked)return;}
     $('liveNote').textContent = showingFallback ? 'Showing champion until a live policy loads. ' + note : note;
     if (!state.available || !state.revision || state.revision === liveRevision ||
         !$('liveUpdate').checked || loading) return;
@@ -1029,7 +1069,9 @@ async function pollLive() {
         $('bridgeUp').value=String(preview.up*100);$('bridgeForward').value=String(preview.forward*100);
         $('bridgeUpOut').textContent=$('bridgeUp').value+'%';$('bridgeForwardOut').textContent=$('bridgeForward').value+'%';
         $('sceneHeightOut').textContent=(preview.height/10).toFixed(1)+' cm';
-        selectObservationWorld();sim.paused=false;pauseBtn.textContent='Pause';
+        sim.bridgeObserve=true;
+        if(preview.sweep){sweep=sweepCases();sweepIndex=0;startSweepCase();}
+        else{selectObservationWorld();sim.paused=false;pauseBtn.textContent='Pause';}
         $('liveNote').textContent='Pinned '+preview.student+' checkpoint '+parsed.source.step+' · new CPU preview (not original MJX episode)';
       }
     }

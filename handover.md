@@ -1,3 +1,53 @@
+# EMU handover — Movement Bridge School V4 (6 December 2026)
+
+Current launch manifest: ks150-live-skill-scaffold-v4, results-live-skill-scaffold-v4.zip.
+V3 source f18025c06b0d63935d67f4436630866c9da6776d completed. Pooled pulse
+parent/control/adaptive 3155/3108/3463 of4096; seeds control/adaptive
+1465/1611 and 1643/1852. Signed uphill 60/66/76 of400, downhill
+153/142/209 of400. Adaptive 28mm11/20, 32mm2/20, 36mm0/20, none higher.
+At 48mm final zero-dose 0 top contacts/78 tries; 64/80 similarly absent.
+Late near-cliff unaided reference regression despite broad gains. No promotion.
+
+V4 matched W/A forks from original 120061952 parents seeds9501/9502,
+4096x32,320 updates each, 162004992 target, 167772160 additional world
+steps, independent exam seed9874. Both arms practice 28/30/32/34/38/48mm,
+instead of 8/20/32/48/64/80. Existing reference 20/28/29/30/31/32mm stays
+untouched; V4 devotes 35% of adaptive practice births to exactly zero dose,
+35% baseline,15% reduced vertical,15% reduced forward. Dose reviews require
+20 completed lives per distinct dose, two fresh blocks, same mission gates.
+Changes bundled; cannot attribute outcome to any one change. Taller 64/80mm
+not part of this focused training pass. No separate sentinel-triggered repair
+implemented; monitor reference regression, keep original dose repair.
+Adaptive help multiplied by spatial envelope clip(min((x-.70)/.12,
+(1.18-x)/.10),0,1): ramps .70-.82m, full through1.08m, releases by1.18m.
+Original age envelope and calibrated max forces unchanged; telemetry records
+pre-step x and audits the new force envelope. Neither teacher nor viewer
+changes actor observation, motor authority, model or rewards.
+
+Studio: recent contiguous same-epoch completed classroom windows (up to8);
+supported series means nonzero BIRTH dose pooled, zero means entire episode
+unaided. No unmeasured height is plotted as 0%. Click measured points or
+slider any 0–100mm. Preview uses selected student's latest validated saved
+checkpoint and then pins it; no champion fallback for requested student.
+Nonzero click chooses most common observed exact dose; unmeasured supported
+height uses full caps. Browser MuJoCo/WASM spectator uses matching nominal
+V4 force envelope, exact height, no training GPU. New trial not original GPU
+episode replay. Optional full-range sweep uses frozen selected policy,
+11 heights x 3 commands (.10/.16/.25m/s) x 2 support modes =66 trials.
+Browser five-frame two-foot arrival proxy plus 350-frame survival, not
+identical to trainer collision/gate implementation; separate chart and counts.
+Viewer refreshes source when study changes. Browser integration and GPU
+preflight still require operator machine; no claim of a rendered run here.
+Main and champion frozen.
+
+IMPORTANT: Studio UI is itself a pinned server process. After V3 finished,
+close old Studio (Ctrl-C), fetch latest branch into a NEW detached worktree
+and start its scripts.studio using existing ~/emu/.venv Python, --repo ~/emu.
+Then Get update & run. Existing controller can fetch V4 training without
+restart but cannot serve the new graph until restarted. No need to change main.
+
+---
+
 # EMU handover — Live Skill School
 
 **Updated 6 December 2026 — Adaptive Scaffold School V3.** Current launch

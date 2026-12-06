@@ -250,3 +250,9 @@ def test_uphill_profile_budget_registry():
     assert all(uphill_share_cap(profile)==.25 for profile in UPHILL_PROFILES if profile!="ladder")
     with pytest.raises(ValueError,match="Unknown uphill"):
         uphill_share_cap("unregistered")
+
+
+def test_v4_focus_registered():
+    from emu.live_skill_uphill import practice_heights
+    q=p.scaffold_plan()
+    assert all(practice_heights(q.profile_for(a))==(.028,.030,.032,.034,.038,.048) for a,_ in q.arms)

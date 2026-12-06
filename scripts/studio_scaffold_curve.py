@@ -1,5 +1,6 @@
 """Read-only, recent completed classroom lives; never invent unsampled heights."""
 import json
+from functools import lru_cache
 
 
 def curve_from_windows(windows):
@@ -51,6 +52,14 @@ def curve_from_windows(windows):
 
 
 def read_curve(path):
+    try:
+        stat=path.stat()
+        return _read_curve(path,stat.st_mtime_ns,stat.st_size)
+    except OSError:return None
+
+
+@lru_cache(maxsize=32)
+def _read_curve(path,mtime,size):
     try:
         with path.open('rb') as stream:
             stream.seek(0,2);start=max(0,stream.tell()-2097152)

@@ -1,4 +1,5 @@
-import {bridgeForce} from './bridge-preview.js';
+import {bridgeForce,bridgeVerdict} from './bridge-preview.js';
+import {supportedFirstLip} from './specialist-scenes.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import loadMujoco from '@mujoco/mujoco';
@@ -712,6 +713,7 @@ export class EmuBrowserSim {
   reset() {
     this.resetGeneration=(this.resetGeneration||0)+1;
     this.bridgeBirthFrame=this.controlFrames;
+    this.bridgeTrial=this.bridgeObserve?{age:0,streak:0,traversed:false,result:null,reported:false}:null;
     const mj = this.mujoco;
     mj.mj_resetData(this.model, this.data);
     if(this.park?.physics==='streaming-heightfield'){
@@ -927,6 +929,15 @@ export class EmuBrowserSim {
     this.flattenHistory();
 
     if (this.isFallen()) this.fallenFor += cdt; else this.fallenFor = 0;
+    if(this.bridgeTrial&&this.trainingScenario?.mode==='step-up'){
+      const feet=this.footGeomIds.map(id=>{
+        const offset=3*id,x=Number(this.data.geom_xpos[offset]),y=Number(this.data.geom_xpos[offset+1]);
+        return {x,soleZ:Number(this.data.geom_xpos[offset+2])-Number(this.model.geom_size[offset]),groundZ:this.park.sampleHeight(x,y)};
+      });
+      const fallen=this.isFallen();
+      const good=supportedFirstLip({scenario:this.trainingScenario,bodyX:Number(this.data.qpos[0]),feet,fallen});
+      if(bridgeVerdict(this.bridgeTrial,good,fallen))this.paused=true;
+    }
     if (this.autoReset && this.fallenFor > 0.8) this.reset();
   }
 
@@ -1103,7 +1114,7 @@ export class EmuBrowserSim {
     const cdt = Number(this.bundle.control.control_dt || 0.02);
     this.controlAccumulator += Math.min(realDt, 0.08);
     let safety = 0;
-    while (this.controlAccumulator >= cdt && safety++ < 6) {
+    while (!this.paused && this.controlAccumulator >= cdt && safety++ < 6) {
       this.stepControl();
       this.controlAccumulator -= cdt;
     }

@@ -582,6 +582,11 @@ def main():
                     np.testing.assert_array_equal(g,np.maximum(u,f))
                     assert np.all(code[ids<6]==-1)
                     assert np.all(code[ids>=6]>=0)
+                    from emu.scaffold_school import bridge_envelope,episode_gain
+                    pre_x=np.asarray(jax.device_get(metrics["skill_scaffold_pre_x"]))
+                    expected=np.where(ids>=6,bridge_envelope(np,pre_x)*episode_gain(np,m["episode_length"]-1),0.)
+                    np.testing.assert_allclose(z,.50*u*expected,atol=1e-6,rtol=0)
+                    assert np.all(x<=.20*f*expected+1e-6)
                     birth=(ids[1:]>=6)&(m["episode_length"][1:]==1)
                     generation=active_params[KEY][0][2]
                     assert np.all(code[1:][birth]//25==generation)

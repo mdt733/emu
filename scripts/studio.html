@@ -22,8 +22,8 @@
 <section class="panel pad gap"><div class="head"><h2>Live uphill capability</h2><span class="tag" id="curveAge">Waiting for completed trials</span></div>
 <p class="tiny">Recent training missions (traversal + survival). Mint: no support. Gold: any nonzero birth dose, pooled. Points only where actual trials exist; 0–100 mm axis. Click a measured point or choose any height below to run a new CPU physical preview using this student's latest saved checkpoint.</p>
 <svg id="scaffoldCurve" viewBox="0 0 480 220" style="width:100%;height:220px" role="img" aria-label="Uphill mission success by height"></svg>
-<div class="actions"><label>Preview height <input id="previewHeight" type="range" min="0" max="100" step="1" value="60"> <output id="previewHeightOut">60 mm</output></label><label><input id="previewSupported" type="checkbox" checked> Support</label><button id="previewBtn">Watch attempt</button></div>
-<p id="previewNote" class="tiny">Preview is a new browser MuJoCo trial, not replay of the measured GPU episode. Unmeasured heights have no training percentage.</p></section>
+<div class="actions"><label>Preview height <input id="previewHeight" type="range" min="0" max="100" step="1" value="60"> <output id="previewHeightOut">60 mm</output></label><label><input id="previewSupported" type="checkbox" checked> Support</label><button id="previewBtn">Watch attempt</button><button id="sweepBtn">Sweep 0–100 mm</button></div>
+<p id="previewNote" class="tiny">Preview is a new browser MuJoCo trial, not replay of the measured GPU episode. Unmeasured heights have no training percentage.</p><details id="sweepDetails"><summary>Full-range CPU diagnostic sweep (separate from GPU training)</summary><p id="sweepNote" class="tiny">Optional 66 trials: 0–100 mm in 10 mm increments, 3 command speeds per height per support mode, fixed saved policy. Takes several minutes in the open browser. Not the independent MJX examiner.</p><svg id="sweepCurve" viewBox="0 0 480 220" style="width:100%;height:220px" role="img" aria-label="CPU sweep mission success"></svg></details></section>
 <section class="panel pad gap"><div class="head"><h2>Learning history</h2><span class="tag" id="historyName">No student selected</span></div><div class="chart-grid"><div class="chart"><div class="statusline"><small>Effective wall throughput (steps/s)</small><b id="wallRateLatest">—</b></div><svg id="wallRateChart" viewBox="0 0 320 105" preserveAspectRatio="none"></svg><div class="axis"><span id="wallRateMin">—</span><span id="wallRateMax">—</span></div></div><div class="chart"><div class="statusline"><small>PPO throughput (steps/s)</small><b id="ppoRateLatest">—</b></div><svg id="ppoRateChart" viewBox="0 0 320 105" preserveAspectRatio="none"></svg><div class="axis"><span id="ppoRateMin">—</span><span id="ppoRateMax">—</span></div></div><div class="chart"><div class="statusline"><small>Mean reward</small><b id="rewardLatest">—</b></div><svg id="rewardChart" viewBox="0 0 320 105" preserveAspectRatio="none" role="img" aria-label="Mean reward history"></svg><div class="axis"><span id="rewardMin">—</span><span id="rewardMax">—</span></div></div><div class="chart"><div class="statusline"><small>Fall rate</small><b id="fallsLatest">—</b></div><svg id="fallChart" viewBox="0 0 320 105" preserveAspectRatio="none" role="img" aria-label="Fall rate history"></svg><div class="axis"><span id="fallMin">—</span><span id="fallMax">—</span></div></div></div><p class="tiny">Sampled rollout metrics, not independent examinations. Charts reflect the selected student.</p></section>
 <section class="panel pad gap"><div class="head"><h2>Live education</h2><span class="tag" id="window">Waiting for evidence</span></div><p class="subtle">Latest complete evidence window only; reference and practice cohorts remain separate. A dash means no recorded attempts, not failure.</p><div class="table-wrap"><table><thead><tr><th>Uphill</th><th>Approach</th><th>First contact</th><th>First support</th><th>Both feet</th><th>Traversal</th><th>Reference mission</th><th>Practice mission</th></tr></thead><tbody id="uphill"></tbody></table></div><details id="cliffMotion" hidden><summary>Before the approach line — physical frame evidence (not mission attempts)</summary><div class="table-wrap"><table><thead><tr><th>Height</th><th>Forward</th><th>Retreat</th><th>Slow X</th><th>Aligned</th><th>Commanded</th></tr></thead><tbody id="cliffFrames"></tbody></table></div></details><div class="table-wrap"><table><thead><tr><th>Recovery offset</th><th>Settled + survived (ref.)</th><th>Practice mission</th></tr></thead><tbody id="recovery"></tbody></table></div><div class="split"><div class="teacher"><h3>Recovery teacher</h3><pre id="recoveryTeacher">No decision recorded</pre></div><div class="teacher"><h3>Uphill teacher</h3><pre id="uphillTeacher">No decision recorded</pre></div></div></section>
 </div>
@@ -84,9 +84,8 @@ function teacherText(t){
   if(out.weights)out.weights=out.weights.map(v=>Math.round(v*1000)/10+"%");
   return JSON.stringify(out,null,2);
 }
-function renderScaffold(s){
-  const svg=$("scaffoldCurve"),ns="http://www.w3.org/2000/svg";svg.replaceChildren();
-  const c=s?.scaffold_curve;
+function drawCapability(svg,c,clickPoint){
+  const ns="http://www.w3.org/2000/svg";svg.replaceChildren();
   function draw(tag,attrs,label){const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);if(label!=null)n.textContent=label;svg.append(n);return n}
   const x=h=>40+4.25*h,y=v=>192-1.68*v;
   for(let v=0;v<=100;v+=25){draw("line",{x1:40,x2:465,y1:y(v),y2:y(v),stroke:"#2d4b58"});draw("text",{x:34,y:y(v)+4,fill:"#9db5bf","font-size":10,"text-anchor":"end"},v+"%")}
@@ -96,21 +95,34 @@ function renderScaffold(s){
     if(points.length>1)draw("polyline",{points:points.map(p=>[x(p.height_mm),y(100*p[key][1]/p[key][0])].join(",")).join(" "),fill:"none",stroke:color,"stroke-width":1.5,"stroke-dasharray":"4 3"});
     for(const p of points){const [n,k]=p[key];const dot=draw("circle",{cx:x(p.height_mm),cy:y(100*k/n),r:5,fill:color,stroke:"#102630","stroke-width":1,tabindex:0,role:"button","aria-label":p.height_mm+" mm "+key+" "+k+"/"+n,style:"cursor:pointer"});
       const title=document.createElementNS(ns,"title");title.textContent=p.height_mm+" mm · "+key+" "+k+"/"+n+" ("+(100*k/n).toFixed(1)+"%)";dot.append(title);
-      const click=()=>{ $("previewHeight").value=p.height_mm;put("previewHeightOut",p.height_mm+" mm");$("previewSupported").checked=key==="supported";watchPreview(p.height_mm,key==="supported",p.preview_up,p.preview_forward)};
+      const click=()=>clickPoint(p,key);
       dot.onclick=click;dot.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();click()}};
     }
   }
-  put("curveAge",c?million(c.start_step)+" → "+million(c.end_step)+" · "+c.windows+" windows":"Waiting for completed trials");
 }
-function watchPreview(height,supported,up=1,forward=1){
+function choosePoint(p,key){$("previewHeight").value=p.height_mm;put("previewHeightOut",p.height_mm+" mm");$("previewSupported").checked=key==="supported";watchPreview(p.height_mm,key==="supported",p.preview_up,p.preview_forward)}
+function renderScaffold(s){const c=s?.scaffold_curve;drawCapability($("scaffoldCurve"),c,choosePoint);put("curveAge",c?million(c.start_step)+" → "+million(c.end_step)+" · "+c.windows+" windows":"Waiting for completed trials")}
+let sweepEvidence=null;
+window.addEventListener("message",e=>{
+  const d=e.data;
+  if(e.origin!=="http://127.0.0.1:8771"||e.source!==$("viewerFrame").contentWindow||d?.kind!=="emu-bridge-sweep"||!sweepEvidence||d.nonce!==sweepEvidence.nonce||d.student!==sweepEvidence.student||!Number.isInteger(d.index)||d.index<0||d.index>=66||d.total!==66||!Number.isInteger(d.height)||d.height<0||d.height>100||d.height%10!==0||typeof d.supported!=="boolean"||typeof d.success!=="boolean"||!Number.isInteger(d.checkpoint)||sweepEvidence.seen.has(d.index))return;
+  if(sweepEvidence.checkpoint!=null&&sweepEvidence.checkpoint!==d.checkpoint)return;
+  sweepEvidence.checkpoint=d.checkpoint;sweepEvidence.seen.add(d.index);
+  const row=sweepEvidence.points[d.height/10],cell=row[d.supported?"supported":"unsupported"];cell[0]++;cell[1]+=Number(d.success);
+  drawCapability($("sweepCurve"),sweepEvidence,(p,key)=>{chosen=sweepEvidence.student;$("autoStudent").checked=false;choosePoint(p,key)});
+  put("sweepNote",d.student+" · pinned "+million(d.checkpoint)+" · "+sweepEvidence.seen.size+"/66 browser trials · each point up to 3 speeds; no GPU exam equivalence.");
+});
+function watchPreview(height,supported,up=1,forward=1,runSweep=false){
   if(!chosen||current?.monitor)return;
   previewRequest={student:chosen,height:String(height),up:String(supported?up:0),forward:String(supported?forward:0),bridge:"1",nonce:String(Date.now())};
+  if(runSweep){previewRequest.sweep="1";sweepEvidence={nonce:previewRequest.nonce,student:chosen,checkpoint:null,seen:new Set(),points:Array.from({length:11},(_,i)=>({height_mm:i*10,unsupported:[0,0],supported:[0,0],preview_up:1,preview_forward:1}))};$("sweepDetails").open=true;drawCapability($("sweepCurve"),sweepEvidence,choosePoint);put("sweepNote","Waiting for pinned student policy…");}
   put("previewNote",chosen+" · "+height+" mm · "+(supported?"up "+Math.round(up*100)+"%, forward "+Math.round(forward*100)+"% of caps":"zero support")+" · new CPU trial, saved policy; not GPU replay");
   viewRequested=true;
   const focus=current?.job||current?.selected;
   if(current?.viewer?.running&&current.viewer.commit===focus?.commit)render(current);else action("viewer");
 }
 $("previewHeight").oninput=()=>put("previewHeightOut",$("previewHeight").value+" mm");
+$("sweepBtn").onclick=()=>watchPreview(0,false,1,1,true);
 $("previewBtn").onclick=()=>{const h=Number($("previewHeight").value),p=current?.students?.find(s=>s.name===chosen)?.scaffold_curve?.points?.find(p=>p.height_mm===h);watchPreview(h,$("previewSupported").checked,p?.preview_up??1,p?.preview_forward??1)};
 function inspect(s){
   const last=s?.last||{},history=s?.history||[],lesson=s?.lesson,cells=lesson?.cells||{};
@@ -195,7 +207,7 @@ function render(d){
   const viewerUrl="http://127.0.0.1:8771/"+(previewRequest?"?"+new URLSearchParams(previewRequest).toString():"");
   if(ready&&(!viewLoaded||loadedViewerUrl!==viewerUrl)){$("viewerFrame").src=viewerUrl;$("viewLink").href=viewerUrl;loadedViewerUrl=viewerUrl;show("viewerFrame",true);show("sceneStart",false);viewLoaded=true}
   if(!ready&&viewLoaded){$("viewerFrame").removeAttribute("src");show("viewerFrame",false);show("sceneStart",true);viewLoaded=false}
-  $("previewBtn").disabled=!!d.monitor||!!d.busy||!chosen;
+  $("previewBtn").disabled=$("sweepBtn").disabled=!!d.monitor||!!d.busy||!chosen;
   put("resultState",d.result_ready?"Final results archive ready":d.partial_ready?"Partial evidence available":"Awaiting experiment");put("resultPath",focus?focus.root+"/"+fm.result:"The registered results archive will appear here.");show("download",!!d.result_ready);show("partialDownload",!!d.partial_ready);
 }
 async function poll(){
