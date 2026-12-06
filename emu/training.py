@@ -340,11 +340,15 @@ def train(args: TrainingConfig) -> int:
         expected_sensor_contract=sensor_contract)
     if already_complete:
         return 0
+    parent_meta = ((resumed_payload or {}).get('meta') or {})
+    from .scaffold_continuation import is_registered_extension, validate_parent
+    continuation = bool(resumed_payload is not None and is_registered_extension(args,parent_meta))
+    continued_teacher=validate_parent(args,args.resume,parent_meta) if continuation else None
     from .cold_school_contract import requested_milestones
     milestones=requested_milestones(os.environ.get("EMU_COLD_SCHOOL_MILESTONES",""),
                                    args.envs,args.steps,args.live_skill_observer)
     if milestones:
-        if args.resume and Path(args.resume).resolve().parent!=(run_dir/"checkpoints").resolve():
+        if args.resume and not continuation and Path(args.resume).resolve().parent!=(run_dir/"checkpoints").resolve():
             raise RuntimeError("Cold school may resume only its own checkpoint")
         milestone_dir=run_dir/"school_milestones"
         milestone_dir.mkdir(exist_ok=True)
@@ -353,7 +357,6 @@ def train(args: TrainingConfig) -> int:
                 raise RuntimeError("Missing frozen cold milestone before resume")
         print(f"STUDIO COLD milestones {milestones}",flush=True)
 
-    parent_meta = ((resumed_payload or {}).get('meta') or {})
     # Approval is opt-in at cold registration; only a trusted explicit hash
     # may activate it on a later process restart at a frozen checkpoint.
     expected_refresher_base=None
@@ -448,7 +451,7 @@ def train(args: TrainingConfig) -> int:
     # treating a path as a forbidden warm start would BREAK crash recovery.
     parent_is_external = (
         resumed_payload is not None and
-        is_external_research_checkpoint(args.resume, run_dir))
+        is_external_research_checkpoint(args.resume, run_dir) and not continuation)
     governor = RegimeGovernor(fall_target=args.fall_target,
                               difficulty_base_step=args.difficulty_base_step,
                               regime_command_frac=args.regime_command_frac,
@@ -522,7 +525,10 @@ def train(args: TrainingConfig) -> int:
         teacher=RecoveryTeacher.from_state_dict(parent_meta.get('live_recovery_teacher'),resumed_step)
     if uphill_teacher is not None and same_run_resume and resumed_payload is not None:
         uphill_teacher=UphillTeacher.from_state_dict(parent_meta.get('live_uphill_teacher'),resumed_step,args.skill_uphill_profile)
-    if scaffold_teacher is not None and same_run_resume and resumed_payload is not None:
+    if continuation and scaffold_teacher is not None:
+        scaffold_teacher=continued_teacher
+        print(f'{LOG_PREFIX} V5: restored exact V4 adaptive scaffold teacher at {resumed_step:,}',flush=True)
+    elif scaffold_teacher is not None and same_run_resume and resumed_payload is not None:
         scaffold_teacher=AdaptiveScaffold.from_state_dict(parent_meta.get('adaptive_scaffold_teacher'),resumed_step)
     def teacher_meta(step):
         out={}

@@ -157,7 +157,8 @@ def forecast(focus,students,status,log,state,now=None):
         try: launch_start=time.mktime(time.strptime(header.group(1),"%Y-%m-%d %H:%M:%S"))
         except ValueError: pass
     parent,target=m["parent_step"],m["target_step"]
-    seeds=sorted({s.rsplit("-s",1)[-1] for s in m["students"]}) if parent else []
+    from emu.scaffold_continuation import parent_exam_names
+    parent_names=parent_exam_names(m)
     by_name={s["name"]:s for s in students}
     all_rates=[]
     for s in students:
@@ -230,8 +231,7 @@ def forecast(focus,students,status,log,state,now=None):
             components[-1]["current"]=True
         else: add("acceptance","study",is_current=phase=="GPU acceptance")
     previous=stat_time(root/"acceptance"/"combined.json")
-    for seed in seeds:
-        name="parent-s"+seed
+    for name in parent_names:
         seal=root/"evidence"/name/"endpoint.json"
         first=phase=="Parent examinations" and not components and not seal.is_file()
         exams(name,previous,first)

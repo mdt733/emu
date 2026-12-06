@@ -87,11 +87,12 @@ def progress(focus,students,log,active,log_age=None):
             unit="fork checks"
             lower=bool("[earlier output omitted]" in log)
     else:
-        seeds=sorted({s.rsplit("-s",1)[-1] for s in m["students"]}) if parent else []
-        baselines=sum((root/"evidence"/("parent-s"+s)/"endpoint.json").is_file() for s in seeds)
-        if baselines<len(seeds):
+        from emu.scaffold_continuation import parent_exam_names
+        parent_names=parent_exam_names(m)
+        baselines=sum((root/"evidence"/name/"endpoint.json").is_file() for name in parent_names)
+        if baselines<len(parent_names):
             phase,detail="Parent examinations","Frozen parent pulse and staircase exams"
-            done,count,unit=baselines,len(seeds),"parent endpoints"
+            done,count,unit=baselines,len(parent_names),"parent endpoints"
         elif sealed<len(m["students"]):
             matches=re.findall(r"^STUDENT ([a-zA-Z0-9_-]+):",log,re.M)
             pending=[s for s in students if not s.get("endpoint")]

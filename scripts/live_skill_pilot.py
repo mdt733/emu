@@ -44,9 +44,13 @@ class StudyPlan:
     cold: bool = False
     seeds: tuple = tuple(PARENTS)
     milestones: tuple = ()
+    continuation: bool = False
 
     @property
     def parent_step(self):
+        if self.continuation:
+            from emu.scaffold_continuation import PARENT_STEP as prior_step
+            return prior_step
         return 0 if self.cold else PARENT_STEP
 
     @property
@@ -62,6 +66,11 @@ class StudyPlan:
                    parent_step=0,initialization="random",training_seeds=list(self.seeds),
                    milestones=list(self.milestones),parents={})
               if self.cold else registration(parent_root))
+        if self.continuation:
+            from emu.scaffold_continuation import SOURCE, PARENTS as prior_parents
+            base=dict(model_sha256=MODEL,worlds=WORLDS,rollout=ROLLOUT,parent_root=str(parent_root),
+                      parent_source=SOURCE,parent_step=self.parent_step,parents=prior_parents,
+                      milestones=list(self.milestones),continuation=True)
         base.update(schema=SCHEMA,study_kind=self.name,uphill_profile=self.profile,
                     arms={k:list(v) for k,v in self.arms},common=list(self.common),
                     updates=self.updates,target=self.target,exam_seed=self.exam_seed,
@@ -83,8 +92,9 @@ class StudyPlan:
         if self.name=="scaffold":
             from emu.scaffold_school import FINAL_STEP,UP_BW,FORWARD_BW,RELEASE_AGE
             from emu.adaptive_scaffold import MIN_ATTEMPTS,PASS_RATE,RELATIVE_RATE,CONFIRMATIONS,REPAIR_RATE
-            if self.target!=FINAL_STEP:raise ValueError("Scaffold budget mismatch")
-            base["scaffold_contract"]=dict(final_step=FINAL_STEP,
+            from emu.scaffold_continuation import TARGET as CONTINUATION_TARGET
+            if self.target!=(CONTINUATION_TARGET if self.continuation else FINAL_STEP):raise ValueError("Scaffold budget mismatch")
+            base["scaffold_contract"]=dict(final_step=self.target,
                 up_bw=UP_BW,forward_bw=FORWARD_BW,release_age=RELEASE_AGE,
                 teacher_only=True,control="W",assisted="A",birth_locked=True,
                 gain_levels=[0,.25,.50,.75,1.],birth_shares=[.35,.15,.15,.35],
@@ -196,6 +206,39 @@ def scaffold_plan():
         base.common,320,9874,.25,"results-live-skill-scaffold-v4.zip")
 
 
+def continuation_plan():
+    from dataclasses import replace
+    from emu.scaffold_continuation import MILESTONES, RESULT
+    return replace(scaffold_plan(),exam_seed=9875,result=RESULT,
+                   continuation=True,milestones=MILESTONES)
+
+
+def stage_continuation_parent(root,parent_root,arm,seed):
+    from emu.scaffold_continuation import SOURCE,PARENT_STEP,STUDY,PARENTS as prior_parents,RESULT
+    name=f"{arm}-s{seed}"
+    expected=prior_parents[name]
+    if parent_root.name!=STUDY:
+        raise RuntimeError("V5 requires the exact completed V4 study root")
+    spec=read(parent_root/"study.json")
+    if spec.get("source_commit")!=SOURCE or spec.get("target")!=PARENT_STEP or spec.get("result")!="results-live-skill-scaffold-v4.zip" or not (parent_root/spec["result"]).is_file():
+        raise RuntimeError("V4 parent study not sealed")
+    old=parent_root/"runs"/name
+    evidence=parent_root/"evidence"/name
+    receipt=read(evidence/"training.json")
+    end=read(evidence/"endpoint.json")
+    if (receipt.get("source_commit")!=SOURCE or receipt.get("step")!=PARENT_STEP or receipt.get("arm")!=arm or receipt.get("seed")!=seed
+        or receipt.get("checkpoint_sha256")!=expected["checkpoint"] or receipt.get("artifact_sha256")!=expected["actor"]
+        or receipt["files"].get("training_config.json")!=expected["config"]
+        or end.get("artifact_sha256")!=expected["actor"] or end.get("actor_source")!=receipt.get("actor_source")):
+        raise RuntimeError("V4 sealed parent identity mismatch")
+    dest=root/"parents"/name
+    publish_copy(old/"checkpoints"/"final.pkl",dest/"checkpoints"/"parent.pkl",expected["checkpoint"])
+    publish_copy(old/"training_config.json",dest/"training_config.json",expected["config"])
+    publish_copy(evidence/"actor.emupolicy",dest/"actor.emupolicy",expected["actor"])
+    publish_copy(evidence/"training.json",dest/"stage.json",sha(evidence/"training.json"))
+    return dest
+
+
 def publish_copy(src,dst,digest):
     dst.parent.mkdir(parents=True,exist_ok=True)
     if dst.exists():
@@ -239,9 +282,13 @@ def train_args(root,arm,seed,parent,plan=DEFAULT):
     if find_resume(run) is not None:
         args+=["--resume","auto"]
     elif not plan.cold:
+        if plan.continuation:
+            from emu.scaffold_continuation import SOURCE,PARENTS as prior_parents
+            parent_source,digest=SOURCE,prior_parents[f"{arm}-s{seed}"]["checkpoint"]
+        else: parent_source,digest=PARENT_SOURCE,PARENTS[seed]["checkpoint"]
         args+=["--resume",str(parent/"checkpoints"/"parent.pkl"),
-               "--research-parent-source",PARENT_SOURCE,
-               "--research-parent-sha256",PARENTS[seed]["checkpoint"]]
+               "--research-parent-source",parent_source,
+               "--research-parent-sha256",digest]
     return args
 
 
@@ -495,7 +542,16 @@ def verify_final(root,arm,seed,commit,plan=DEFAULT):
                 raise RuntimeError("Teacher observed more than registered budget")
         elif key in meta:
             raise RuntimeError("Unexpected active teacher")
+    if plan.name=="scaffold" and plan.profile_for(arm)=="scaffold-adaptive":
+        from emu.adaptive_scaffold import AdaptiveScaffold
+        teacher["adaptive_scaffold_teacher"]=AdaptiveScaffold.from_state_dict(meta.get("adaptive_scaffold_teacher"),plan.target).state_dict(plan.target)
+    elif "adaptive_scaffold_teacher" in meta:
+        raise RuntimeError("Unexpected scaffold teacher")
     rm=read(run/"run_meta.json")
+    if plan.cold or plan.continuation:
+        for step in plan.milestones:
+            if not (run/"school_milestones"/f"step-{step}.pkl").is_file():
+                raise RuntimeError("Missing frozen study milestone")
     if plan.cold:
         for step in plan.milestones:
             frozen=run/"school_milestones"/f"step-{step}.pkl"
@@ -519,8 +575,8 @@ def verify_final(root,arm,seed,commit,plan=DEFAULT):
         raise RuntimeError("Final export differs from checkpoint")
     _,_,actor=load_exported_actor_for_exam(export)
     coverage=live_coverage(run,commit,plan,plan.profile_for(arm))
-    if plan.cold and not any(g["start_step"]==0 for g in coverage["segments"]):
-        raise RuntimeError("Cold student lacks zero-age observation lineage")
+    if (plan.cold or plan.continuation) and not any(g["start_step"]==plan.parent_step for g in coverage["segments"]):
+        raise RuntimeError("Student lacks registered starting-age observation lineage")
     # Preserve raw restart/rollback segments rather than silently pooling.
     files={}
     for p in sorted((run/"live_skills").glob("*.jsonl")):
@@ -538,6 +594,11 @@ def verify_final(root,arm,seed,commit,plan=DEFAULT):
                  teacher=teacher,live_coverage=coverage,files=files)
     if plan.cold:
         receipt["initialization"]="random"
+    if plan.continuation:
+        from emu.scaffold_continuation import PARENTS as prior_parents
+        receipt["parent_sha256"]=prior_parents[run.name]["checkpoint"]
+        receipt["initialization"]="exact_v4_continuation"
+    if plan.cold or plan.continuation:
         receipt["milestone_sha256"]={str(step):sha(run/"school_milestones"/f"step-{step}.pkl")
                                      for step in plan.milestones}
     seal=out/"training.json"
@@ -607,6 +668,7 @@ def compare_cold(root,plan):
 
 def compare(root,plan=DEFAULT):
     if plan.cold: return compare_cold(root,plan)
+    if plan.continuation: return compare_continuation(root,plan)
     arms=dict(plan.arms)
     rows=[]
     for seed in plan.seeds:
@@ -629,6 +691,35 @@ def compare(root,plan=DEFAULT):
             if "F" in k and "H" in k: row["F_minus_H_pp"]=round(100*(k["F"]-k["H"])/n,6)
             if "T" in k and "B" in k: row["T_minus_B_pp"]=round(100*(k["T"]-k["B"])/n,6)
             if "B" in k and "H" in k: row["B_minus_H_pp"]=round(100*(k["B"]-k["H"])/n,6)
+            rows.append(row)
+    return rows
+
+
+def compare_continuation(root,plan):
+    rows=[]
+    for seed in plan.seeds:
+        data={}
+        for arm,_ in plan.arms:
+            name=f"{arm}-s{seed}"
+            for age in (plan.parent_step,*plan.milestones,plan.target):
+                folder=("parent-"+name if age==plan.parent_step else name if age==plan.target else f"{name}-at-{age}")
+                data[arm,age]=_exam_cells(read(root/"evidence"/folder/"endpoint.json"),plan.exam_seed)
+        base,runtime=data["W",plan.parent_step]
+        if any(rt!=runtime or set(c)!=set(base) for c,rt in data.values()):
+            raise RuntimeError("Continuation exam runtime/tasks differ")
+        for key,(_,n) in sorted(base.items()):
+            if any(c[key][1]!=n for c,rt in data.values()):
+                raise RuntimeError("Unmatched continuation denominator")
+            row=dict(training_seed=seed,exam_seed=plan.exam_seed,exam=key[0],task=key[1],gate=key[2],attempts_each=n)
+            for arm,_ in plan.arms:
+                before=data[arm,plan.parent_step][0][key][0]
+                row[f"{arm}_parent_pass"]=before
+                for age in plan.milestones:row[f"{arm}_at_{age}_pass"]=data[arm,age][0][key][0]
+                final=data[arm,plan.target][0][key][0]
+                row[f"{arm}_pass"]=final
+                row[f"{arm}_change_pp"]=round(100*(final-before)/n,6)
+            row["A_minus_W_pp"]=round(100*(row["A_pass"]-row["W_pass"])/n,6)
+            row["A_minus_W_change_pp"]=round(row["A_change_pp"]-row["W_change_pp"],6)
             rows.append(row)
     return rows
 
@@ -893,18 +984,20 @@ def report(root,plan=DEFAULT):
           "are training evidence, not independent trials. Exams use the same registered "
           "seed across matched students and ages. Do not pool restart/rollback epochs blindly. "
           +("Three random-initialization pairs; frozen intermediate policies examined after training. "
-            if plan.cold else "Two independent parent learners. ")
+            if plan.cold else "Four exact V4 parent learners; own-parent comparisons and frozen midpoint. " if plan.continuation else "Two independent parent learners. ")
           +"No automatic promotion. No actor/checkpoint binaries.\n")
         for p in sorted((root/"acceptance").glob("*.json")):
             z.write(p,str(p.relative_to(root)))
         for seed in plan.seeds:
             if not plan.cold:
-                parent=root/"parents"/f"s{seed}"
-                for name in ("stage.json","training_config.json"):
-                    z.write(parent/name,str((parent/name).relative_to(root)))
+                parents=([root/"parents"/f"{a}-s{seed}" for a,_ in plan.arms] if plan.continuation else [root/"parents"/f"s{seed}"])
+                for parent in parents:
+                    for name in ("stage.json","training_config.json"):
+                        z.write(parent/name,str((parent/name).relative_to(root)))
             names=[f"{a}-s{seed}" for a,_ in plan.arms]
-            if not plan.cold: names.insert(0,f"parent-s{seed}")
-            else: names.extend(f"{a}-s{seed}-at-{step}" for a,_ in plan.arms
+            if plan.continuation: names.extend(f"parent-{a}-s{seed}" for a,_ in plan.arms)
+            elif not plan.cold: names.insert(0,f"parent-s{seed}")
+            if plan.cold or plan.continuation: names.extend(f"{a}-s{seed}-at-{step}" for a,_ in plan.arms
                                for step in plan.milestones)
             for name in names:
                 folder=root/"evidence"/name
@@ -937,7 +1030,7 @@ def go(root,parent_root,plan=DEFAULT):
         spec=plan.spec(parent_root)
         spec.update(status="registered_unattended",source_commit=commit,
                     exam_policy=("frozen 40/80/120/160M after training, matched single seed"
-                                 if plan.cold else "parent and final only, matched single seed"))
+                                 if plan.cold else "own V4 parent, frozen midpoint and final; new matched seed" if plan.continuation else "parent and final only, matched single seed"))
         spec=json.loads(json.dumps(spec))
         lock=root/"study.json"
         if lock.exists():
@@ -950,20 +1043,31 @@ def go(root,parent_root,plan=DEFAULT):
             if aborts:
                 raise RuntimeError("Catastrophic scaffold abort recorded; inspect evidence before a new registered experiment: "+str(aborts[0]))
         with timed_stage("setup","study"):
-            parents={s:None if plan.cold else stage_parent(root,parent_root,s) for s in plan.seeds}
+            if plan.continuation:
+                parents={(a,s):stage_continuation_parent(root,parent_root,a,s) for s in plan.seeds for a,_ in plan.arms}
+            else:
+                shared={s:None if plan.cold else stage_parent(root,parent_root,s) for s in plan.seeds}
+                parents={(a,s):shared[s] for s in plan.seeds for a,_ in plan.arms}
             # Verify each actual launch using production CLI before expensive GPU work.
-            for seed,p in parents.items():
-                for arm,_ in plan.arms:
-                    call("-m","emu.cli","train","--check-resume-only",*train_args(root,arm,seed,p,plan))
+            for (arm,seed),p in parents.items():
+                call("-m","emu.cli","train","--check-resume-only",*train_args(root,arm,seed,p,plan))
         smoke(root,commit,plan)
         from emu.training_config import TrainingConfig
-        if not plan.cold:
-            for seed,p in parents.items():
+        if plan.continuation:
+            from emu.scaffold_continuation import SOURCE
+            for (arm,seed),p in parents.items():
+                cfg=TrainingConfig.load(p/"training_config.json")
+                endpoint(root/"evidence"/f"parent-{arm}-s{seed}",p/"actor.emupolicy",cfg,
+                         dict(git_commit=SOURCE,step=plan.parent_step,seed=seed,
+                              robot_model_sha256=MODEL,run_name=f"{arm}-s{seed}"),plan)
+        elif not plan.cold:
+            for seed in plan.seeds:
+                p=parents[(plan.arms[0][0],seed)]
                 cfg=TrainingConfig.load_research_ancestor(p/"training_config.json")
                 endpoint(root/"evidence"/f"parent-s{seed}",p/"actor.emupolicy",cfg,
                          dict(git_commit=PARENT_SOURCE,step=PARENT_STEP,seed=seed,
                               robot_model_sha256=MODEL,run_name=f"A-s{seed}"),plan)
-        else:
+        if plan.cold or plan.continuation:
             os.environ["EMU_COLD_SCHOOL_MILESTONES"]=",".join(map(str,plan.milestones))
         # Rotate treatment order across parents to reduce systematic time bias.
         order=tuple(a for a,_ in plan.arms)
@@ -971,9 +1075,9 @@ def go(root,parent_root,plan=DEFAULT):
             for arm in (order if i%2==0 else order[::-1]):
                 print(f"STUDENT {arm}-s{seed}: {plan.parent_step:,} -> {plan.target:,}",flush=True)
                 with timed_stage("train",f"{arm}-s{seed}"):
-                    call("-m","emu.cli","train",*train_args(root,arm,seed,parents[seed],plan))
+                    call("-m","emu.cli","train",*train_args(root,arm,seed,parents[(arm,seed)],plan))
                     out,cfg,r=verify_final(root,arm,seed,commit,plan)
-                if plan.cold:
+                if plan.cold or plan.continuation:
                     for step in plan.milestones:
                         milestone_endpoint(root,arm,seed,step,commit,cfg,plan)
                 endpoint(out,out/"actor.emupolicy",cfg,dict(git_commit=commit,
@@ -988,12 +1092,12 @@ def main(argv=None):
     p.add_argument("--root",required=True,type=Path)
     p.add_argument("--parent-root",type=Path,
         default=Path.home()/"emu-data/studies/ks150-abc-unattended-v2")
-    p.add_argument("--classroom",choices=("original","cliff","engagement","freedom","retention","simplicity","cold","discovery","movement","scaffold"),default="original")
+    p.add_argument("--classroom",choices=("original","cliff","engagement","freedom","retention","simplicity","cold","discovery","movement","scaffold","continuation"),default="original")
     a=p.parse_args(argv)
     from scripts.studio_bridge import legacy_eta_monitor
     plan={"original":DEFAULT,"cliff":cliff_plan(),"engagement":engagement_plan(),
           "freedom":freedom_plan(),"retention":retention_plan(),
-          "simplicity":simplicity_plan(),"cold":cold_plan(),"discovery":discovery_plan(),"movement":movement_plan(),"scaffold":scaffold_plan()}[a.classroom]
+          "simplicity":simplicity_plan(),"cold":cold_plan(),"discovery":discovery_plan(),"movement":movement_plan(),"scaffold":scaffold_plan(),"continuation":continuation_plan()}[a.classroom]
     with legacy_eta_monitor(a.root):
         go(a.root,a.parent_root,plan)
 

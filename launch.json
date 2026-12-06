@@ -1,19 +1,19 @@
 {
   "schema": "emu.launch.v1",
-  "id": "ks150-live-skill-scaffold-v4",
-  "title": "Movement Bridge School V4 · contact-local assistance",
-  "description": "Matched frontier-focused classrooms 28–48mm, more unaided births, spatial release at the lip, adaptive axis doses. Live Studio curve and click-to-preview spectator.",
+  "id": "ks150-live-skill-scaffold-v5",
+  "title": "Continuous Movement Bridge V5 · exact V4 continuation",
+  "description": "Continue all four V4 students from authenticated 162M checkpoints; preserve policy, optimizer, curriculum, health, normalizer, field and adaptive teacher; unchanged school; frozen own-parent, 183M and 204M independent exams.",
   "module": "scripts.live_skill_pilot",
   "args": [
     "--classroom",
-    "scaffold",
+    "continuation",
     "--root",
     "{study_root}",
     "--parent-root",
     "{parent_root}"
   ],
-  "parent_study": "ks150-abc-unattended-v2",
-  "result": "results-live-skill-scaffold-v4.zip",
+  "parent_study": "ks150-live-skill-scaffold-v4-80ea7595b9d8",
+  "result": "results-live-skill-scaffold-v5.zip",
   "worlds": 4096,
   "students": [
     "W-s9501",
@@ -21,7 +21,7 @@
     "A-s9502",
     "W-s9502"
   ],
-  "parent_step": 120061952,
-  "target_step": 162004992,
+  "parent_step": 162004992,
+  "target_step": 203948032,
   "profile": "h40-spring-only"
 }

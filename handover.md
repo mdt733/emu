@@ -1,3 +1,44 @@
+# EMU handover — Continuous Movement Bridge V5 (6 December 2026)
+
+V4 source 80ea7595b9d8cff5f92152bc45857262c58e2443 completed all four
+students. Original V4 study directory is immutable input:
+~/emu-data/studies/ks150-live-skill-scaffold-v4-80ea7595b9d8.
+Exact final checkpoint, actor artifact and training config hashes for each
+student registered in emu/scaffold_continuation.py from uploaded V4 receipts.
+No automatic promotion. Main and champion untouched.
+
+V5 continues W-s9501, A-s9501, A-s9502, W-s9502, each from own 162004992
+checkpoint, 320 updates x4096x32 ->203948032 (167772160 additional steps
+total), same training seeds, same reward, robot, 28/30/32/34/38/48mm practice,
+35% zero dose, spatial force envelope, same adaptive teacher thresholds.
+No finer dose or additional intervention this pass: test continuation
+before changing school. Full policy/value, optimizer, normalizer, saved
+governor, health, capability field and adaptive scaffold teacher state
+(including evidence, generations and rollback dose history) restored.
+Exact new/old recipe comparison ignoring runtime path, target and device.
+No old recovery checkpoint imported across source; new study earns one.
+Rollout environments and RNG are process-local, so this is checkpoint
+continuation, not bitwise uninterrupted execution. No parent files mutated.
+
+Baseline exams of all four exact V4 endpoint policies, frozen midpoint
+182976512 and final203948032, same fresh independent exam seed9875. Midpoint
+snapshot taken during training, independently examined AFTER final training
+to avoid modifying the learner. Compare each student against own baseline
+and against matched W, including difference in improvement. V5 archive
+includes frozen midpoint receipts, raw examinations, dose evidence and final
+adaptive teacher state. Existing V4 independent exam seed9874 remains
+historical evidence, not directly pooled with new exam.
+
+Studio manifest: ks150-live-skill-scaffold-v5, result
+results-live-skill-scaffold-v5.zip. Old V4 UI can launch V5 via Get update &
+run; for correct new parent/midpoint ETA and progress use new source UI
+worktree. Same browser sweep and graph implementation as V4. Acceptance
+runs both real 4096-world profile checks. Full GPU continuation and parent
+checkpoint bytes need operator machine; exact parent/config/dose validation
+must pass before training. No claim of GPU execution here.
+
+---
+
 # EMU handover — Movement Bridge School V4 (6 December 2026)
 
 Current launch manifest: ks150-live-skill-scaffold-v4, results-live-skill-scaffold-v4.zip.
