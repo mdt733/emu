@@ -76,6 +76,7 @@ def main():
     from emu.live_skill_uphill import UPHILL_PROFILES, DISCOVERY_PROFILES, uphill_share_cap
     p.add_argument("--uphill-profile",choices=UPHILL_PROFILES,default="ladder")
     p.add_argument("--novice-fall-relief",action="store_true")
+    p.add_argument("--movement-lab-smoke",action="store_true",help="Bounded varied clearance, raised std and replay gradient acceptance")
     p.add_argument("--recovery-reference-share",type=float,default=.15)
     p.add_argument("--recovery-practice-share",type=float,default=.15)
     p.add_argument("--live-recovery-smoke",action="store_true",
@@ -104,6 +105,8 @@ def main():
                         "allocations, XLA buffer analysis and full rollout "
                         "array shapes in DIR; requires --profile-rollout")
     a=p.parse_args()
+    if a.movement_lab_smoke and (a.uphill_profile!="scaffold-transfer" or not a.live_uphill_smoke or not a.full_update):
+        p.error("Movement lab smoke requires full transfer classroom acceptance")
     if not a.prisms:
         p.error("The active EMU simulator is prism-only; pass --prisms")
     if a.worlds<4 or not 1<=a.frames<=20:p.error("Need >=4 worlds, 1..20 frames")
@@ -227,6 +230,7 @@ def main():
         params.update({f"skill_uphill_weight_{i}":1./6 for i in range(6)})
         params.update({f"skill_uphill_stage_{i}":float((2,4,5)[i%3] if a.uphill_profile=="engagement" else 2) for i in range(6)})
         params.update({f"skill_uphill_bonus_{i}":4. for i in range(6)})
+    if a.movement_lab_smoke:env.movement_lab_lift=True
     packet=env.params_array(params)
     state,obs=env.reset(params)
     if a.abc_refresher_smoke:
@@ -314,9 +318,10 @@ def main():
             assert not np.asarray(state.skill_uphill_birth_bonus).any()
             lifts=np.asarray(state.task)[:,T.step_height]
             np.testing.assert_allclose(lifts[(ids>=0)&(ids<6)],.012,atol=1e-6)
-            for target in (UP_LIFT_TARGETS_M if a.uphill_profile=="lift-discovery" else (.012,)):
+            varied_lift=a.uphill_profile=="lift-discovery" or a.movement_lab_smoke
+            for target in (UP_LIFT_TARGETS_M if varied_lift else (.012,)):
                 assert np.any((ids>=6)&np.isclose(lifts,target,atol=1e-6))
-            if a.uphill_profile!="lift-discovery":
+            if not varied_lift:
                 np.testing.assert_allclose(lifts[ids>=6],.012,atol=1e-6)
         else:
             np.testing.assert_allclose(speeds[active],UP_VX,atol=1e-6)
@@ -478,6 +483,11 @@ def main():
         # Geometry probe worlds are not PPO worlds. Drop their large data
         # trees before compiling the 4096-world learner to avoid a false
         # VRAM failure caused by smoke-only simultaneous allocations.
+        lab_kwargs={}
+        if a.movement_lab_smoke:
+            # Smoke-only real reset observations and synthetic bounded targets.
+            # No checkpoint, no research demonstrations are manufactured.
+            lab_kwargs=dict(exploration_floor=.22,lab_replay=(np.asarray(obs[:256]),np.full((256,6),.15,np.float32),np.full(256,.30,np.float32)))
         del state,obs,out,safe_data,relocated,blocked,blocked_data,edge_data,edge_shifted
         import gc
         gc.collect()
@@ -486,7 +496,7 @@ def main():
         trainer=make_trainer(env,seed=a.seed,lr=2e-4,
              rollout=32 if a.full_update else 2,
              epochs=4 if a.full_update else 1,
-             minibatches=ppo_minibatches_for_envs(a.worlds) if a.full_update else 1)
+             minibatches=ppo_minibatches_for_envs(a.worlds) if a.full_update else 1,**lab_kwargs)
         # In ABC acceptance the genuine PPO update must include active
         # clean, shared-stair and Academy cohorts, not merely compile an
         # inactive branch after an isolated reset probe.
@@ -523,6 +533,9 @@ def main():
                 source_commit="bounded_gpu_acceptance",uphill_profile=a.uphill_profile)
             if a.uphill_profile in ("scaffold-control","scaffold-train","scaffold-adaptive","scaffold-transfer"):
                 live_observer.header["scaffold_weight_audit"]=env.scaffold_weight_audit
+            if a.movement_lab_smoke:
+                live_observer.header["movement_lab"]={"vary_lift":True,"smoke_only":True}
+                live_observer.header["uphill_practice_lift_commands_m"]=[.012,.036,.060]
             live_teachers=[]
             if a.live_recovery_smoke: live_teachers.append(RecoveryTeacher())
             if a.live_uphill_smoke and a.uphill_profile not in DISCOVERY_PROFILES: live_teachers.append(UphillTeacher(a.uphill_profile))
@@ -694,6 +707,11 @@ def main():
         # The smoke does not need the pre-update full MJX state or
         # the 131072 x 360 raw observation matrix after the update.
         # Retaining them into the next update increases live VRAM.
+        if a.movement_lab_smoke:
+            replay_loss=float(np.asarray(diag["lab_replay_loss"]))
+            assert np.isfinite(replay_loss) and replay_loss>0.
+            assert float(np.asarray(diag["exploration_std_mean"]))>=.21999
+            print("MOVEMENT LAB replay gradient and raised exploration PASS",replay_loss,flush=True)
         last=updated
         del initial,updated,raw_obs,previous_policy,diag
         if live_smoke:

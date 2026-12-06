@@ -1,3 +1,80 @@
+# EMU handover — Movement Discovery Lab V1 (7 December 2026)
+
+V6 completed at 245891072; varied B descendants are parents. Both V6 B
+configs and parent receipt hashes verified against uploaded results.
+Action exploration std was .10000000894 (floor) throughout recorded
+metrics. V6 had 38 unaided 48mm classroom missions but regressions in
+independent slope and stair competence. Do not just continue curriculum.
+
+## Launch and budget
+Studio Get update & run selects movement-discovery-lab-v1. Parent is
+~/emu-data/studies/ks150-live-skill-scaffold-v6-6da62a69f501.
+Twelve learners, 4096 worlds, 448 updates each, 245891072 -> 304611328,
+704643072 additional world steps. Two V6 B parents (9501/9502), immutable.
+Training only ~4.6–4.9h at V6 rates; compilation, search, 28 independent
+exam suites and packaging add overhead. Workday budget roughly 6–8h,
+not guaranteed. No change to main/champion and no automatic promotion.
+
+## Search
+Two frozen actors, 18 cells (32/40/48/60/80/100mm x .10/.16/.25 m/s),
+64 candidates/cell x12 CEM rounds = 27,648 first-life attempts across
+both parents. Real prism fixture extension to 100mm ONLY in this
+diagnostic. Baseline live actor still balances; 9 knots at 20 control
+frames apart, residual bounds .45 normalized servo request; first/last
+zero and residual ends at frame160. Motor limits remain enforced. No
+external force. Candidate score prioritizes survival + 5-frame near
+traversal (each foot supported for 5 frames, upright aligned at +10cm),
+also strict +60cm exam traversal and physical gates. Search is not an
+autonomous-policy result. Freeze 4 elites/cell, compare with unchanged
+actor and height-informed clearance command on discovery replay plus 4
+new reset seeds. Trace all 128 worlds in bounded GPU batches. Preserve
+up to 24 safe, full-life successful >=40mm trajectories/parent, including
+real raw 360 observations, action, qpos/qvel, contact/force and sensor
+telemetry. No imitation of height-oracle results. Separately record
+healthy original actor behaviour in 16 familiar tasks including slopes,
+downhill, flat walking, lateral/yaw/stand. Max 8192 anchor rows/parent.
+Search population arrays, scored outcomes and selected trajectories saved.
+
+## Six arms x two matched seeds
+A unchanged scaffold-transfer school.
+E raise effective Gaussian action std floor .10 -> .22, PPO likelihood
+unchanged mathematically. Not temporally correlated PPO.
+L practice lift commands .012/.036/.060m independently sampled; reference
+and ordinary lessons unchanged. Not a privileged full-state teacher.
+D .30-weighted actor imitation MSE of validated successful trajectory rows
+in addition to PPO; no replay samples in on-policy likelihood/value loss.
+R .30-weighted actor rehearsal of original parent on familiar tasks.
+X E+L+D+R. All keep optimizer/normalizer/governor/field and learned
+assistance doses; L/X clear pending teacher evidence for changed command
+distribution, preserve dose history. For all replay arms, raw obs
+normalized by CURRENT normalizer. Sample up to256 replay rows/minibatch;
+fixed library hashes bound to checkpoint/run metadata and checked on resume.
+Empty successful library means inactive D, explicit zero rows; never fake
+examples. Failed search skips dependent arms, continues A/E/L. Failed
+independent cases recorded and other cases continue. Fatal ancestry or
+GPU acceptance failure stops before training. No automatic restart of
+catastrophic abort. User may inspect logs. Two held-out exam seeds 9880,
+9881, 2 parents +12 descendants each: 28 pulse/signed stair suites.
+Compare per-task own-parent and matched A. Training-only and search
+outcomes remain distinct from independent competence.
+
+## Validation
+Mandatory local preflight: production CLI authenticates all 12 starts,
+ordinary scaffold-transfer GPU acceptance and combined varied-lift,
+raised-exploration/replay gradient smoke (12 updates each, no checkpoint).
+Search validates measured heights/grades and retained trace forces.
+GPU integration and full repository test suite cannot be run here;
+actual local checkpoints and CUDA remain prerequisites.
+Reverse reset curriculum (full EnvState incl. sensor delay, contacts,
+phase, terrain recycler) and a privileged neural teacher are not
+implemented in this campaign. Captured trajectories prepare for that work.
+Result: results-movement-discovery-lab-v1.zip. Read campaign-status.json
+first; archive may contain explicit failed/skipped cases. No binary
+checkpoints in archive. Restart Studio from new revision for lab ETA;
+older Studio may launch new manifest but mislabel search phase.
+
+---
+
 # EMU handover — Movement Transfer School V6 (6 December 2026)
 
 ### 18:46 GPU acceptance correction

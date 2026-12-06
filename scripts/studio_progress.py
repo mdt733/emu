@@ -21,6 +21,9 @@ MAX_LOG=8*1024*1024
 def progress(focus,students,log,active,log_age=None):
     m=focus["manifest"]
     root=Path(focus["root"])
+    if m.get("module")=="scripts.movement_lab":
+        from scripts.movement_lab_contract import lab_progress
+        return lab_progress(focus,students,log,active,log_age)
     if m.get("module")=="scripts.nn_scaffold":
         from scripts.nn_scaffold_contract import diagnostic_progress
         return diagnostic_progress(focus,active,log_age)

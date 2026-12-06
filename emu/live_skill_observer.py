@@ -370,7 +370,8 @@ class LiveSkillObserver:
                 si=np.argmin(np.abs(speed[...,None]-np.asarray(UP_DISCOVERY_SPEEDS)),axis=-1)
                 if np.any(np.abs(lift[practice]-np.asarray(UP_LIFT_TARGETS_M)[li[practice]])>1e-5):
                     raise ValueError('Unregistered lift command')
-                if self.uphill_profile!='lift-discovery' and np.any(li[practice]!=0):
+                varied_lift=(self.uphill_profile=='lift-discovery' or bool(self.header.get('movement_lab',{}).get('vary_lift',False)))
+                if not varied_lift and np.any(li[practice]!=0):
                     raise ValueError('Lift treatment escaped arm')
                 # Frame counts near the approach, not episode maxima.
                 take=active & (pos[...,0]>=.65) & (pos[...,0]<1.) & (np.asarray(metrics['skill_physics_diverged'])<.5)

@@ -87,6 +87,9 @@ def evaluator(params,norm,actor,heights,commands,grades=None):
             lab_lifts=jnp.asarray(lifts),lab_trace=trace))
         if not np.allclose(result["actual_lip_m"],heights,atol=.0005,rtol=0):
             raise RuntimeError("Search fixture measured incorrectly")
+        expected_grade=np.zeros(worlds) if grades is None else grades
+        if not np.allclose(result["actual_grade_deg"],expected_grade,atol=.30,rtol=0):
+            raise RuntimeError("Search grade measured incorrectly")
         return result
     return run
 
@@ -132,9 +135,10 @@ def save_library(path,pairs):
     return len(obs)
 
 def search(policy,seed,out):
-    import gc,jax
+    import gc
     out.mkdir(parents=True,exist_ok=False)
     params,norm,actor=actor_setup(policy,seed)
+    import jax
     heights,cmd,groups=layout(CANDIDATES)
     run=evaluator(params,norm,actor,heights,cmd)
     rng=np.random.default_rng(8300+seed)

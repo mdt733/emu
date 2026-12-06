@@ -52,13 +52,15 @@ def acceptance(root,commit):
           "--full-update","--stair-survival-curriculum","--live-recovery-smoke","--live-uphill-smoke",
           "--benchmark-updates","12","--uphill-profile","scaffold-transfer",
           "--recovery-reference-share",".50","--recovery-practice-share",".25"]
-    want=dict(source_commit=commit,args=args)
+    variants=[args,args+["--movement-lab-smoke"]]
+    want=dict(source_commit=commit,args=args,variants=variants)
     if seal.exists():
         if read(seal)!=want:raise RuntimeError("Acceptance receipt changed")
         return
     seal.parent.mkdir(exist_ok=True)
     print("PRECHECK: both mature lesson families, 12 updates",flush=True)
-    with timed_stage("acceptance","study"):call(*args)
+    with timed_stage("acceptance","study"):
+        for variant in variants:call(*variant)
     write_new(seal,want)
 
 def seal_student(root,name,parent,commit):
@@ -192,7 +194,7 @@ def go(root,parent):
                 value=fn()
             except Exception as e:
                 traceback.print_exc()
-                status["failures"][key]=dict(type=type(e).__name__,message=str(e))
+                status["failures"][key]=dict(type=type(e).__name__,message=str(e),traceback=traceback.format_exc())
                 status["stages"][key]="failed";atomic_json(status_path,status)
                 print("LAB CASE FAILED:",key,str(e),flush=True)
                 return False,None
@@ -213,8 +215,14 @@ def go(root,parent):
                 seal=folder/"library.json"
                 if not seal.is_file():
                     preserve_unsealed(folder);folder.parent.mkdir(parents=True,exist_ok=True)
-                    call("-m","scripts.movement_lab_search","--actor",parents[seed]/"actor.emupolicy",
-                         "--seed",seed,"--output",folder)
+                    from scripts.ks150_abc_school import env_for,REPO
+                    import sys
+                    command=[sys.executable,"-m","scripts.movement_lab_search","--actor",str(parents[seed]/"actor.emupolicy"),"--seed",str(seed),"--output",str(folder)]
+                    with (folder.parent/(folder.name+".log")).open("a") as log:
+                        proc=subprocess.Popen(command,cwd=REPO,env=env_for(),stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
+                        for line in proc.stdout:
+                            log.write(line);log.flush();print(line,end="",flush=True)
+                        if proc.wait()!=0:raise subprocess.CalledProcessError(proc.returncode,command)
                 q=read(seal)
                 if q["actor_sha256"]!=PARENTS[seed]["actor"]:raise RuntimeError("Library actor changed")
                 require_files(folder,q["files"])
@@ -247,7 +255,8 @@ def go(root,parent):
                 folder=root/("evidence" if i==0 else "secondary")/name
                 record(f"{name}-{exam_seed}",lambda:endpoint(folder,policy,cfg,src,plan(exam_seed)))
         status["current"]="package"
-        status["comparison_rows"]=compare(root)
+        ok,count=record("comparison",lambda:compare(root))
+        status["current"]="package";status["comparison_rows"]=count if ok else 0
         status["complete_students"]=sum(status["stages"].get(n)=="complete" for n in STUDENTS)
         status["complete_exams"]=sum((root/folder/n/"endpoint.json").is_file() for folder in ("evidence","secondary") for n in (*STUDENTS,*(f"parent-s{s}" for s in SEEDS)))
         status["all_successful"]=not status["failures"]

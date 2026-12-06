@@ -560,6 +560,7 @@ def make_metrics_row(*, step: int, elapsed: float, wall_fps: float, train_fps: f
         'ppo_adv_tail_frac': float(np.asarray(aux.get('adv_tail_frac', 0.0))),
         'explained_variance': float(np.asarray(aux.get('explained_variance', 0.0))),
         'exploration_std_mean': float(np.asarray(aux.get('exploration_std_mean', 0.0))),
+        **({'lab_replay_loss':float(np.asarray(aux['lab_replay_loss']))} if 'lab_replay_loss' in aux else {}),
         'nan_grad_skips_total': nan_grad_skips,
         **perf_row,
     }

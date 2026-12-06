@@ -123,3 +123,66 @@ def training_options(config):
     # reported as inactive treatment by the final campaign summary.
     if not data:return settings,None
     return settings,tuple(np.concatenate([v[i] for v in data],axis=0) for i in range(3))
+
+
+
+def lab_progress(focus,students,log,active,log_age=None):
+    import re
+    root=Path(focus['root'])
+    try:q=read(root/'campaign-status.json')
+    except (OSError,ValueError):q={}
+    stages=q.get('stages',{});current=q.get('current')
+    notices={n:int(s) for n,s in re.findall(r'^STUDIO TRAIN ([\w-]+) (\d+)$',log,re.M)}
+    steps={}
+    for s in students:
+        name=s['name']
+        step=max(PARENT_STEP,s.get('last',{}).get('step') or PARENT_STEP,notices.get(name,PARENT_STEP))
+        if s.get('final_checkpoint'):step=TARGET
+        steps[name]=max(PARENT_STEP,min(TARGET,step))
+    training=sum(s-PARENT_STEP for s in steps.values())
+    sealed=sum(s.get('endpoint',False) for s in students)
+    if (root/RESULT).is_file():
+        phase="Complete";detail="Evidence archive ready; "+("all cases succeeded" if q.get('all_successful') else "inspect failed/skipped cases")
+        done,total,unit=1,1,"archive"
+    elif not (root/'acceptance'/'combined.json').is_file():
+        phase="GPU acceptance" if 'PRECHECK:' in log else "Preflight setup"
+        detail="Authenticated V6 parents; baseline and combined GPU checks"
+        done,total,unit=0,2,"acceptance profiles"
+    elif current and current.startswith('discovery-'):
+        phase="Movement discovery";detail="Frozen actor, residual search and physical trajectory library"
+        done=sum(stages.get(f'discovery-{s}') in ('complete','failed') for s in SEEDS);total,unit=2,"libraries"
+    elif current and (current.startswith('parent-') or current.count('-')==2):
+        phase="Parent examinations" if current.startswith('parent-') else "Student examinations"
+        detail="Independent autonomous frozen actor exams, two seeds"
+        done=sum(stages.get(k)=='complete' for k in stages if k.startswith('parent-') or k.count('-')==2)
+        total,unit=2*(len(STUDENTS)+len(SEEDS)),"exam suites"
+    elif current in STUDENTS:
+        phase="Student training";detail="Matched lab treatment: "+current
+        done,total,unit=steps.get(current,PARENT_STEP)-PARENT_STEP,TARGET-PARENT_STEP,"world steps"
+    else:
+        phase="Packaging results";detail="Sealing comparison and failure evidence";done,total,unit=0,1,"archive"
+    return dict(phase=phase,detail=detail,student=current if current in STUDENTS else None,
+        done=done,total=total,unit=unit,lower_bound=False,training_done=training,
+        training_total=len(STUDENTS)*(TARGET-PARENT_STEP),student_steps=steps,sealed=sealed,
+        students_total=len(STUDENTS),log_age_seconds=log_age,active=active)
+
+def lab_eta(focus,students,status,now):
+    import statistics
+    root=Path(focus['root'])
+    try:q=read(root/'campaign-status.json')
+    except (OSError,ValueError):q={}
+    stages=q.get('stages',{})
+    rates=[float(r['train_steps_per_sec']) for s in students for r in s.get('history',[])[-4:]
+        if r.get('train_steps_per_sec') and 1000<float(r['train_steps_per_sec'])<150000]
+    rate=statistics.median(rates) if rates else 41000.
+    pending=[n for n in STUDENTS if stages.get(n) not in ('failed','skipped','complete')]
+    work=sum(max(0,TARGET-status['student_steps'].get(n,PARENT_STEP)) for n in pending)
+    nsearch=sum(stages.get(f'discovery-{s}') not in ('complete','failed') for s in SEEDS)
+    exams=sum(stages.get(k)=='complete' for k in stages if k.startswith('parent-') or k.count('-')==2)
+    expected_exams=2*(len(STUDENTS)+len(SEEDS))-2*sum(stages.get(n) in ('failed','skipped') for n in STUDENTS)
+    parts=[('training',work/rate),('startup',len(pending)*50.),('discovery',nsearch*360.),
+           ('exams',max(0,expected_exams-exams)*95.),('acceptance',0. if (root/'acceptance'/'combined.json').is_file() else 240.)]
+    total=sum(v for k,v in parts)
+    return dict(remaining_seconds=total,low_seconds=total*.82,high_seconds=total*1.55,finish_unix=now+total,
+        current_seconds=None,rate=rate,components=[dict(kind=k,seconds=v) for k,v in parts],timeline=[],
+        note="Workday lab estimate; search/compile/exam overhead provisional",sample_counts={"rate":len(rates)},stale=False)
