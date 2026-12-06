@@ -420,6 +420,9 @@ def train(args: TrainingConfig) -> int:
     from scripts.movement_lab_contract import training_options
     lab_options,lab_replay=training_options(args)
     if lab_options is not None:
+        if resumed_step>245891072 and parent_meta.get('movement_lab')!=lab_options:
+            raise RuntimeError('Movement lab replay/treatment differs from saved checkpoint')
+        obs_meta['movement_lab']=lab_options
         env.movement_lab_lift=lab_options['vary_lift']
         meta['movement_lab']=lab_options
         write_json(run_dir/'run_meta.json',meta)

@@ -521,7 +521,7 @@ def inspect_run(config: TrainingConfig, *, provenance: dict, resume: str,
         from .scaffold_continuation import is_registered_extension, validate_parent
         if is_registered_extension(config,payload['meta']):
             validate_parent(config,parent,payload['meta'])
-            print('V6 REGISTERED CONTINUATION: exact parent, permitted recipe and saved teacher verified',flush=True)
+            print('REGISTERED CONTINUATION: exact parent, permitted recipe and saved teacher verified',flush=True)
         parent_step = int(payload['meta']['step'])
         if parent_step >= expected:
             raise RuntimeError(f'Parent step {parent_step:,} is at/beyond target {expected:,}')
