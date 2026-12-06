@@ -80,11 +80,15 @@ def evaluator(params,norm,actor,heights,commands,grades=None):
             np.min(groups)<0 or np.max(groups)>=worlds or lifts.shape!=(worlds,) or
             np.min(lifts)<.012-1e-6 or np.max(lifts)>.08+1e-6):
             raise ValueError("Invalid search command packet")
-        result=jax.device_get(trainer["evaluate_matrix"](params,packet,
-            jnp.asarray(norm["mean"]),jnp.asarray(norm["std"]),jnp.asarray(commands),target,
-            jax.random.PRNGKey(seed),HORIZON,mechanical_trace=trace,
-            lab_residuals=jnp.asarray(knots),lab_reset_groups=jnp.asarray(groups),
-            lab_lifts=jnp.asarray(lifts),lab_trace=trace))
+        import faulthandler
+        faulthandler.dump_traceback_later(900,exit=True)
+        try:
+            result=jax.device_get(trainer["evaluate_matrix"](params,packet,
+                jnp.asarray(norm["mean"]),jnp.asarray(norm["std"]),jnp.asarray(commands),target,
+                jax.random.PRNGKey(seed),HORIZON,mechanical_trace=trace,
+                lab_residuals=jnp.asarray(knots),lab_reset_groups=jnp.asarray(groups),
+                lab_lifts=jnp.asarray(lifts),lab_trace=trace))
+        finally:faulthandler.cancel_dump_traceback_later()
         if not np.allclose(result["actual_lip_m"],heights,atol=.0005,rtol=0):
             raise RuntimeError("Search fixture measured incorrectly")
         expected_grade=np.zeros(worlds) if grades is None else grades

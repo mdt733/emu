@@ -63,7 +63,12 @@ Mandatory local preflight: production CLI authenticates all 12 starts,
 ordinary scaffold-transfer GPU acceptance and combined varied-lift,
 raised-exploration/replay gradient smoke (12 updates each, no checkpoint).
 Search validates measured heights/grades and retained trace forces.
-GPU integration and full repository test suite cannot be run here;
+Local tests: exact movement_search.py Git blob b0e202155316ef1ea1a9473feefcc633edf02a3f
+passed population/refinement, physical score ordering, compiled 1152-world
+residual interpolation/release and JAX replay loss/gradient checks. V6 ZIP
+CRC and both checkpoint/actor/config pins reconcile with receipts; raw
+config hashes independently verified. Full new repo tests committed, not
+executed here. GPU integration and full repository test suite cannot be run here;
 actual local checkpoints and CUDA remain prerequisites.
 Reverse reset curriculum (full EnvState incl. sensor delay, contacts,
 phase, terrain recycler) and a privileged neural teacher are not
