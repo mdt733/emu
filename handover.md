@@ -35,7 +35,17 @@ run; for correct new parent/midpoint ETA and progress use new source UI
 worktree. Same browser sweep and graph implementation as V4. Acceptance
 runs both real 4096-world profile checks. Full GPU continuation and parent
 checkpoint bytes need operator machine; exact parent/config/dose validation
-must pass before training. No claim of GPU execution here.
+must pass before training. Local validation: V4 ZIP CRC clean and all 50
+available endpoint/training receipt hashes for the four students checked.
+All 12 registered checkpoint/config/actor digests reconciled with the
+uploaded receipts; fixed a transcription error in A-s9501 actor hash
+before publication. Exact candidate continuation helper Git blob
+ca4d5d89e85c733a96067c29eacb54aa1def16dc tested on all four archived
+configuration records via generated dataclasses: allowed target/path
+extension and rejected seed, practice share and off-grid target changes;
+midpoint and exam identity checks passed. New full-repo regression tests
+are committed but not executed here. No checkpoint binary or GPU execution
+here; mandatory production CLI preflight validates actual local parents.
 
 ---
 
