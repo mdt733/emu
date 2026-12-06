@@ -455,7 +455,8 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
         loss = policy_loss + value_cost * value_loss - entropy_cost * ent
         if replay is not None:
             pred=mlp(params['pi'],batch['lab_obs'])
-            replay_loss=jnp.mean(batch['lab_weight']*jnp.mean(jnp.square(pred-batch['lab_action']),axis=-1))
+            from .movement_search import weighted_replay_loss
+            replay_loss=weighted_replay_loss(jnp,pred,batch['lab_action'],batch['lab_weight'])
             loss=loss+replay_loss
         aux = {'policy_loss': policy_loss, 'value_loss': value_loss, 'entropy': ent, 'approx_kl': approx_kl, 'clip_frac': clip_frac,
                # Cheap per-term finite flags -- if a future run ever skips
@@ -1094,7 +1095,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
         recovery_gravity_limit=jnp.cos(jnp.deg2rad(20.))
         keys=jax.random.split(eval_key,env.num_envs)
         if lab:
-            keys=keys[lab_reset_groups]
+            keys=jax.vmap(lambda group:jax.random.fold_in(eval_key,group))(lab_reset_groups)
         es0=env._reset_with_keys(keys,curriculum_params)
         initial_xy=es0.data.qpos[:,:2]
         measured_birth_vx=es0.data.qvel[:,0]

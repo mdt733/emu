@@ -39,3 +39,7 @@ def refine(a,s):
     idx=np.argsort(s,axis=1)[:,-8:][:,::-1]
     elite=a[np.arange(len(GROUPS))[:,None],idx]
     return elite.mean(1),np.maximum(elite.std(1),.075),elite[:,:4].copy()
+
+
+def weighted_replay_loss(xp,pred,target,weight):
+    return xp.mean(weight*xp.mean(xp.square(pred-target),axis=-1))

@@ -179,7 +179,7 @@ def search(policy,seed,out):
     for eval_seed in (DISCOVERY_SEED,*VALIDATION_SEEDS):
         result=run(knots,groups,lifts,eval_seed,trace=True)
         tr=result.pop("mechanical_trace")
-        selected=[]
+        selected=[];eligible={}
         for i in range(len(GROUPS)*reps):
             g=i//reps;slot=i%reps;h,v=GROUPS[g]
             safe=trace_safe(tr,i)
@@ -190,11 +190,18 @@ def search(policy,seed,out):
                 lift_m=float(lifts[i]),trace_safe=int(safe),near_mission=int(mission),**outcome(result,i)))
             # Never imitate a privileged height command. Retain original
             # actor observation/command contract for the demonstration arm.
-            if h>=40 and slot!=1 and mission and len(demos)<KEEP_TRAJECTORIES and demos_by_height.get(h,0)<6:
-                if slot>=2 and not np.any(knots[i]):continue
-                demos_by_height[h]=demos_by_height.get(h,0)+1
-                selected.append(i);demos.append(sample_rows(tr,i,350))
-                manifest.append(dict(seed=eval_seed,world=i,height_mm=h,vx_mps=v,slot=slot,held_out=eval_seed!=DISCOVERY_SEED))
+            if h>=40 and slot!=1 and mission and (slot==0 or np.any(knots[i])):
+                eligible.setdefault(h,[]).append(i)
+        # At most one example per height and reset seed; prioritize tall
+        # movements and genuine residual discoveries, not repeated copies.
+        for h,indices in sorted(eligible.items(),reverse=True):
+            if len(demos)>=KEEP_TRAJECTORIES:break
+            i=max(indices,key=lambda j:(j%reps>=2,bool(result['traversed_5frame'][j]),
+                                          float(result['best_forward_progress_m'][j])))
+            v=GROUPS[i//reps][1];slot=i%reps
+            demos_by_height[h]=demos_by_height.get(h,0)+1
+            selected.append(i);demos.append(sample_rows(tr,i,350))
+            manifest.append(dict(seed=eval_seed,world=i,height_mm=h,vx_mps=v,slot=slot,held_out=eval_seed!=DISCOVERY_SEED))
         if selected:
             np.savez_compressed(out/f"trajectories-{eval_seed}.npz",
                 world=np.asarray(selected),knots=knots[selected],
