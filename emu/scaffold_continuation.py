@@ -48,6 +48,8 @@ def matching_recipe(parent,child):
 
 
 def validate_parent(config,path,meta):
+    from scripts.movement_lab_contract import is_lab_parent,validate_lab_parent
+    if is_lab_parent(config,meta):return validate_lab_parent(config,path,meta)
     from .training_config import TrainingConfig
     from .adaptive_scaffold import AdaptiveScaffold
     from .scaffold_transfer import migrate_teacher
@@ -70,6 +72,8 @@ def validate_parent(config,path,meta):
 
 
 def is_registered_extension(config,meta):
+    from scripts.movement_lab_contract import is_lab_parent
+    if is_lab_parent(config,meta):return True
     return (config.steps==TARGET and
             (meta.get('source_provenance') or {}).get('git_commit')==SOURCE and
             config.skill_uphill_profile in ('scaffold-adaptive','scaffold-transfer'))

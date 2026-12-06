@@ -417,8 +417,16 @@ def train(args: TrainingConfig) -> int:
     write_json(run_dir / 'run_meta.json', meta)
     if env.obs_dim != obs_dim or env.sensor_contract != sensor_contract:
         raise RuntimeError('Observation contract mismatch between trainer and sensor environment')
+    from scripts.movement_lab_contract import training_options
+    lab_options,lab_replay=training_options(args)
+    if lab_options is not None:
+        env.movement_lab_lift=lab_options['vary_lift']
+        meta['movement_lab']=lab_options
+        write_json(run_dir/'run_meta.json',meta)
+        print(f'{LOG_PREFIX} MOVEMENT LAB '+str(lab_options),flush=True)
     trainer = make_trainer(env, seed=args.seed, lr=args.ppo_lr, rollout=ROLLOUT_STEPS, epochs=PPO_EPOCHS, minibatches=ppo_minibatches_for_envs(args.envs),
-                           entropy_cost=args.ppo_entropy_cost, value_cost=args.ppo_value_cost)
+                           entropy_cost=args.ppo_entropy_cost, value_cost=args.ppo_value_cost,
+                           **({} if lab_options is None else dict(exploration_floor=lab_options['exploration_floor'],lab_replay=lab_replay)))
     # A two-update CUDA acceptance verifies PPO, physical telemetry,
     # complete checkpoint state, warm resume and actor export. The full
     # 10-panel/350-frame fixed exam is for measuring trained walking, and
@@ -796,6 +804,10 @@ def train(args: TrainingConfig) -> int:
                     field_evidence_from_taught=args.field_evidence_from_taught,
                     uphill_profile=args.skill_uphill_profile)
                 if args.live_skill_observer else None)
+    if observer is not None and lab_options is not None:
+        observer.header['movement_lab']=lab_options
+        if lab_options['vary_lift']:
+            observer.header['uphill_practice_lift_commands_m']=[.012,.036,.060]
     if observer is not None and getattr(env,'skill_scaffold_school',False):
         observer.header['scaffold_weight_audit']=env.scaffold_weight_audit
     def observe_skills(step):

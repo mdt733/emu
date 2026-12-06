@@ -1079,7 +1079,7 @@ class EmuMJXEnv(TaskSampler):
                  solver_ls_iterations: int | None = None,
                  exam_fixture_steps_m=None,
                  exam_fixture_grades_deg=None,
-                 exam_fixture_kicks_mps=None):
+                 exam_fixture_kicks_mps=None, movement_lab_fixture=False):
         import jax
         import jax.numpy as jnp
         import mujoco
@@ -1107,7 +1107,7 @@ class EmuMJXEnv(TaskSampler):
             if any(v.shape!=(num_envs,) or not np.isfinite(v).all()
                    for v in arrays):
                 raise ValueError("Exam fixture must have finite [num_envs] arrays")
-            if (np.max(np.abs(arrays[0]))>.08 or
+            if (np.max(np.abs(arrays[0]))>(.100001 if movement_lab_fixture else .08) or
                 np.max(np.abs(arrays[1]))>15. or
                 np.max(np.abs(arrays[2]))>.6):
                 raise ValueError("Exam physical step/grade/kick exceeds design envelope")
@@ -3382,7 +3382,7 @@ class EmuMJXEnv(TaskSampler):
         if self.skill_uphill_reference_share>0.:
             task=uphill_task(jnp,task,T,uphill_id,self.vx_hi_max,self.phase_speed_gain,
                 speed=assigned_speed(jax,jnp,keys,uphill_id,self.skill_uphill_profile),
-                lift=assigned_lift(jax,jnp,keys,uphill_id,self.skill_uphill_profile))
+                lift=assigned_lift(jax,jnp,keys,uphill_id,'lift-discovery' if getattr(self,'movement_lab_lift',False) else self.skill_uphill_profile))
         if self.skill_reference_recovery_share>0.:
             task=reference_task(jnp,task,T,reference_id,self.vx_hi_max,self.phase_speed_gain)
         data = self._birth_physics(
