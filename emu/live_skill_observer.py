@@ -227,6 +227,12 @@ class LiveSkillObserver:
                         for gate,k in zip(GATES,counts[1:]):
                             self._add(f'scaffold_dose/{case}/{dose}/{gate}',counts[0],k)
                 envelope=np.where(practice,episode_gain(np,age),0.)
+                if self.uphill_profile=='scaffold-adaptive':
+                    from .scaffold_school import bridge_envelope
+                    x=np.asarray(metrics['skill_scaffold_pre_x'])
+                    if x.shape!=done.shape or not np.isfinite(x).all():
+                        raise ValueError('Invalid bridge position telemetry')
+                    envelope=envelope*bridge_envelope(np,x)
                 if (np.any((gain<0)|(gain>1)) or np.any(fx<0) or
                     np.any(fx>FORWARD_BW*envelope*forward_gain+1e-6) or
                     not np.allclose(fz,UP_BW*envelope*up_gain,atol=1e-6,rtol=0) or

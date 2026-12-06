@@ -12,6 +12,7 @@ UP_CLIFF_HEIGHTS_M=(.020,.028,.029,.030,.031,.032)
 # the ordinary terrain and Academy governors keep their original caps.
 UP_DISCOVERY_HEIGHTS_M=(.008,.020,.032,.048,.064,.080)
 UP_DISCOVERY_SPEEDS=(.10,.16,.25)
+UP_BRIDGE_HEIGHTS_M=(.028,.030,.032,.034,.038,.048)
 DISCOVERY_PROFILES=('discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train','scaffold-adaptive')
 UP_LIFT_TARGETS_M=(.012,.036,.060)
 UPHILL_PROFILES=('ladder','cliff','engagement',*DISCOVERY_PROFILES)
@@ -59,6 +60,7 @@ def uphill_assignment(jax,xp,keys,academy,mix,reference_share,practice_share,wei
 
 
 def practice_heights(profile):
+    if profile in ('scaffold-control','scaffold-adaptive'): return UP_BRIDGE_HEIGHTS_M
     return UP_DISCOVERY_HEIGHTS_M if profile in DISCOVERY_PROFILES else uphill_heights(profile)
 
 

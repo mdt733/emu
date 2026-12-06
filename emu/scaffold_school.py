@@ -21,9 +21,16 @@ def school_gain(step,profile):
 def episode_gain(xp,age):
     return xp.clip(xp.minimum(age/25.,(RELEASE_AGE-age)/50.),0.,1.)
 
-def lesson_force(xp,ids,age,vx,command,gain,bw,forward_gain=None):
+def bridge_envelope(xp,x):
+    """Assist only around the physical seam; zero after body clears it."""
+    return xp.clip(xp.minimum((x-.70)/.12,(1.18-x)/.10),0.,1.)
+
+
+def lesson_force(xp,ids,age,vx,command,gain,bw,forward_gain=None,position_x=None):
     practice=(ids>=6)&(ids<12)
     envelope=xp.where(practice,episode_gain(xp,age),0.)
+    if position_x is not None:
+        envelope=envelope*bridge_envelope(xp,position_x)
     dose=envelope*gain
     forward_dose=dose if forward_gain is None else envelope*forward_gain
     # World-frame forward force helps only against a forward speed shortfall.

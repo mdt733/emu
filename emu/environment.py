@@ -1774,7 +1774,7 @@ class EmuMJXEnv(TaskSampler):
                 up_gain,forward_gain=decode(jnp,state.skill_scaffold_birth_code)
                 gain=jnp.maximum(up_gain,forward_gain)
                 aid=lesson_force(jnp,state.skill_uphill_id,state.ep_len,state.data.qvel[:,0],
-                    state.cmd_target[:,0],up_gain,bw,forward_gain=forward_gain)
+                    state.cmd_target[:,0],up_gain,bw,forward_gain=forward_gain,position_x=state.data.qpos[:,0])
             else:
                 gain=jnp.full_like(state.ep_len,params[UNIFIED_TASK_PARAM_DIM])
                 aid=lesson_force(jnp,state.skill_uphill_id,state.ep_len,state.data.qvel[:,0],
@@ -2246,6 +2246,7 @@ class EmuMJXEnv(TaskSampler):
             out_metrics['skill_scaffold_gain']=gain
             if self.skill_uphill_profile=='scaffold-adaptive':
                 out_metrics['skill_scaffold_birth_code']=state.skill_scaffold_birth_code
+                out_metrics['skill_scaffold_pre_x']=state.data.qpos[:,0]
             out_metrics['skill_scaffold_x_bw']=aid[:,0]/bw
             out_metrics['skill_scaffold_z_bw']=aid[:,2]/bw
             out_metrics['skill_scaffold_wrench_error_bw']=jnp.where(physics.diverged,0.,error)

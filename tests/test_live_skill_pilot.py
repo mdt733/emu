@@ -192,7 +192,7 @@ def test_movement_plan_matched_arms():
 
 def test_scaffold_plan_matched_arms():
     q=p.scaffold_plan()
-    assert q.target==162004992 and q.updates==320 and q.exam_seed==9873
+    assert q.target==162004992 and q.updates==320 and q.exam_seed==9874
     a=dict(q.arms)
     assert tuple(a)==("W","A") and a["W"][:-1]==a["A"][:-1]
     assert [q.profile_for(n) for n in a]==["scaffold-control","scaffold-adaptive"]
@@ -209,7 +209,7 @@ def test_scaffold_manifest_real_cli_config(tmp_path, monkeypatch):
     from emu.cli import main
     plan=p.scaffold_plan()
     manifest=json.loads((Path(__file__).resolve().parents[1]/"launch.json").read_text())
-    assert manifest["id"]=="ks150-live-skill-scaffold-v3"
+    assert manifest["id"]=="ks150-live-skill-scaffold-v4"
     assert manifest["result"]==plan.result
     monkeypatch.setattr(checkpoint_io,"find_resume",lambda _:None)
     configs=[]

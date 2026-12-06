@@ -1,3 +1,4 @@
+import {previewQuery} from './bridge-preview.js';
 import './style.css';
 import { parsePolicy } from './policy.js';
 import { VirtualStick } from './joystick.js';
@@ -90,6 +91,9 @@ function meadowStroll(dt){
   $('demoKind').textContent='Eastbound stroll · '+speed.toFixed(2)+' m/s requested';
 }
 let liveRevision = null;
+const preview=previewQuery(location.search);
+const studentQuery=preview?'?student='+encodeURIComponent(preview.student):'';
+let previewStarted=false;
 let livePolling = false;
 let showcaseManifest = null;
 
@@ -377,7 +381,7 @@ function refreshSceneStatus(){
     :scene?.kind==='slope'
       ?`Physical ${scene.gradeDeg.toFixed(1)}° ${mode.replace('slope-','')} grade`
       :'Level physical terrain; actual learner commands and disturbances';
-  sceneStatus.textContent=`Attempt #${sceneTrial+1} · ${sceneLastOutcome}
+  sceneStatus.textContent=`Attempt #${sceneTrial+1} · ${sceneLastOutcome} · up ${$('bridgeUp').value}% / forward ${$('bridgeForward').value}% support
 ${physical}
 Completed ${count.attempts} · supported step arrivals ${count.successes} · falls ${count.falls} · timeouts ${count.timeouts}
 ${Math.min(sceneClock,scene?.horizonS||15).toFixed(1)}s / ${scene?.horizonS||15}s · NN ${sim?.policy?'loaded':'ABSENT'} · inference ${sim?.controlFrames??0} · action |·| ${Math.hypot(...(sim?.prevAction||[])).toFixed(2)}
@@ -410,6 +414,7 @@ function beginSceneAttempt({fresh=false}={}){
     sceneLastOutcome='Ready';
   }else sceneTrial++;
   sceneClock=0;sceneFootStreak=0;sceneControlFrame=-1;sceneOutcomeWait=0;
+  sim.bridgeSupport={up:Number($('bridgeUp').value)/100,forward:Number($('bridgeForward').value)/100};
   sceneCurrent=makeSpecialistScene(sceneMode.value,{
     stepCm:Number(sceneHeight.value),gradeDeg:Number(sceneGrade.value),
     spawnCm:Number(sceneDistance.value),
@@ -531,6 +536,10 @@ $('sceneCommandAxis').addEventListener('change',()=>{
   if(sceneMode.value==='command')beginSceneAttempt({fresh:true});
 });
 $('sceneNext').addEventListener('click',()=>beginSceneAttempt());
+for(const id of ['bridgeUp','bridgeForward']){
+  $(id).addEventListener('input',()=>$(id+'Out').textContent=$(id).value+'%');
+  $(id).addEventListener('change',()=>{if(sceneMode.value==='step-up')beginSceneAttempt({fresh:true})});
+}
 
 function currentCarpetLesson(){
   // Representative command schedules are bounded by the frozen actor's
@@ -988,17 +997,18 @@ async function pollLive() {
   if (livePolling) return;
   livePolling = true;
   try {
-    const response = await fetch('/api/live/status', {cache:'no-store'});
+    const response = await fetch('/api/live/status'+studentQuery, {cache:'no-store'});
     if (!response.ok) throw new Error(`Status HTTP ${response.status}`);
     const state = await response.json();
     const showingFallback = Boolean(sim && policyLibrary[activePolicyIndex]?.isFallback);
     $('livePhase').textContent = state.phase || (showingFallback ? 'Champion fallback' : 'Awaiting checkpoint');
     $('liveStep').textContent = state.step == null ? '—' : Number(state.step).toLocaleString();
     const note = state.note || (state.available ? 'Latest validated checkpoint ready' : 'Waiting for first checkpoint');
+    if(previewStarted){$('liveNote').textContent='Pinned preview policy; enable Live update to follow later checkpoints or click another Studio point.';if(!$('liveUpdate').checked)return;}
     $('liveNote').textContent = showingFallback ? 'Showing champion until a live policy loads. ' + note : note;
     if (!state.available || !state.revision || state.revision === liveRevision ||
         !$('liveUpdate').checked || loading) return;
-    const policyResponse = await fetch('/api/live/policy', {cache:'no-store'});
+    const policyResponse = await fetch('/api/live/policy'+studentQuery, {cache:'no-store'});
     if (!policyResponse.ok) throw new Error(`Policy HTTP ${policyResponse.status}`);
     const parsed = parsePolicy(await policyResponse.text());
     const actualRevision = `${parsed.source.step}:${parsed.source.actor_sha256}`;
@@ -1009,7 +1019,20 @@ async function pollLive() {
     if (idx < 0) { target = policyLibrary.length; policyLibrary.push(entry); }
     else policyLibrary[idx] = entry;
     const ok = await activatePolicy(target);
-    if (ok) liveRevision = actualRevision;
+    if (ok){
+      liveRevision = actualRevision;
+      if(preview&&!previewStarted){
+        previewStarted=true;
+        $('liveUpdate').checked=false; // freeze weights for this preview
+        sceneMode.value='step-up';sceneHeight.value=String(preview.height/10);
+        sceneDistance.value='22';sceneSpeed.value='.16';sceneApproach.value='0';sceneRandomize.checked=false;
+        $('bridgeUp').value=String(preview.up*100);$('bridgeForward').value=String(preview.forward*100);
+        $('bridgeUpOut').textContent=$('bridgeUp').value+'%';$('bridgeForwardOut').textContent=$('bridgeForward').value+'%';
+        $('sceneHeightOut').textContent=(preview.height/10).toFixed(1)+' cm';
+        selectObservationWorld();sim.paused=false;pauseBtn.textContent='Pause';
+        $('liveNote').textContent='Pinned '+preview.student+' checkpoint '+parsed.source.step+' · new CPU preview (not original MJX episode)';
+      }
+    }
   } catch (err) {
     $('liveNote').textContent = `Live feed: ${err?.message || String(err)}`;
     console.error(err);
@@ -1132,7 +1155,7 @@ async function startViewerFeed() {
           // Studio supplies a known champion AND a live watcher. Initialize
           // the scene before polling checkpoints: an empty or slow watcher
           // must not leave an uninitialized black canvas.
-          if (config.initial_policy) {
+          if (config.initial_policy && !preview) {
             try {
               const file = await fetch('/api/initial-policy', {cache:'no-store'});
               if (!file.ok) throw new Error(`Initial policy HTTP ${file.status}`);

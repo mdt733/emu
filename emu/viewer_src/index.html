@@ -90,7 +90,7 @@
             <div class="tuning-heading"><b>Physical training carpet</b><small>Actual CPU MuJoCo ground; one 40cm H40 actor</small></div>
             <p class="subtle">Each specialist has its own observable physical exercise. Steps repeatedly spawn before a real signed lip; these are viewer observations, not frozen MJX exam results.</p>
             <label id="sceneHeightRow" class="tuning-row">Step height <output id="sceneHeightOut">5.0 cm</output>
-              <input id="sceneHeight" type="range" min="0.5" max="8" value="5" step=".1"></label>
+              <input id="sceneHeight" type="range" min="0" max="10" value="5" step=".1"></label>
             <label id="sceneApproachRow" class="tuning-row">Angle to lip <output id="sceneApproachOut">0.0°</output>
               <input id="sceneApproach" type="range" min="-15" max="15" value="0" step=".5"></label>
             <label id="sceneCommandRow">Command axis
@@ -111,7 +111,7 @@
             <label class="tuning-row">Command magnitude <output id="sceneSpeedOut">0.16</output>
               <input id="sceneSpeed" type="range" min=".04" max=".35" value=".16" step=".01"></label>
             <label class="viewer-checkbox"><input id="sceneRandomize" type="checkbox" checked> Randomise episode birth (Academy: distance, lateral offset, heading, lip height and gait phase)</label>
-            <div id="sceneStatus" class="lesson-card" role="status" aria-live="polite">Select a specialist exercise above.</div>
+            <label class="tuning-row">Upward support <output id="bridgeUpOut">0%</output><input id="bridgeUp" type="range" min="0" max="100" step="25" value="0"></label><label class="tuning-row">Forward support <output id="bridgeForwardOut">0%</output><input id="bridgeForward" type="range" min="0" max="100" step="25" value="0"></label><div id="sceneStatus" class="lesson-card" role="status" aria-live="polite">Select a specialist exercise above.</div>
             <button id="sceneNext" type="button">Start another physical attempt</button>
           </section>
           <div id="meadowDifficultyPanel" class="tuning-group" aria-label="Meadow terrain difficulty">

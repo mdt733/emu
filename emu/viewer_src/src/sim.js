@@ -1,3 +1,4 @@
+import {bridgeForce} from './bridge-preview.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import loadMujoco from '@mujoco/mujoco';
@@ -710,6 +711,7 @@ export class EmuBrowserSim {
 
   reset() {
     this.resetGeneration=(this.resetGeneration||0)+1;
+    this.bridgeBirthFrame=this.controlFrames;
     const mj = this.mujoco;
     mj.mj_resetData(this.model, this.data);
     if(this.park?.physics==='streaming-heightfield'){
@@ -892,6 +894,13 @@ export class EmuBrowserSim {
     // One control-frame force is held across all MuJoCo substeps, just
     // like the real trainer's xfrc_applied on its torso body.
     this.applyViewerShove(cdt);
+    if(this.trainingScenario?.mode==='step-up' && this.bridgeSupport){
+      const age=this.controlFrames-1-this.bridgeBirthFrame;
+      const [fx,fz]=bridgeForce(age,Number(this.data.qpos[0]),Number(this.data.qvel[0]),Number(this.commandTarget.vx),this.bridgeSupport.up,this.bridgeSupport.forward);
+      const off=6*this.torsoId;
+      this.data.xfrc_applied[off]+=fx;
+      this.data.xfrc_applied[off+2]+=fz;
+    }
     const nsub = Number(this.bundle.control.control_substeps || 4);
     const beforeJoints=this.actQpos.map(i=>Number(this.data.qpos[i]));
     for (let k = 0; k < nsub; k++) this.mujoco.mj_step(this.model, this.data);

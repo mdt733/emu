@@ -6,7 +6,7 @@ from emu.adaptive_scaffold import *
 def test_birth_doses_and_generations():
     table = [[4, 3, 7]]*6
     ids = np.array([-1, 0, 5, 6, 7, 8, 9, 10, 11])
-    draws = np.array([.1,.1,.1,.1,.49,.5,.65,.79,.80])
+    draws = np.array([.1,.1,.1,.1,.34,.35,.50,.64,.65])
     got = birth_code(np, ids, draws, pack_table(table))
     assert got.tolist() == [-1,-1,-1,198,198,193,197,197,175]
     u, f = decode(np, got)
@@ -83,3 +83,15 @@ def test_two_axis_absolute_force():
     import jax.numpy as jnp
     f=jax.jit(lambda i,a,v,c,b:lesson_force(jnp,i,a,v,c,*decode(jnp,b)[:1],bw,forward_gain=decode(jnp,b)[1]))
     np.testing.assert_allclose(f(ids,age,vx,cmd,code),expected,atol=3e-7,rtol=1e-6)
+
+
+def test_bridge_focus_and_spatial_release():
+    from emu.live_skill_uphill import practice_heights
+    from emu.scaffold_school import bridge_envelope, lesson_force
+    assert practice_heights('scaffold-adaptive')==practice_heights('scaffold-control')==(.028,.030,.032,.034,.038,.048)
+    x=np.array([.65,.70,.76,.82,1.,1.08,1.13,1.18,1.25])
+    expected=np.array([0,0,.5,1,1,1,.5,0,0])
+    np.testing.assert_allclose(bridge_envelope(np,x),expected,atol=1e-7)
+    force=lesson_force(np,np.full(len(x),6),np.full(len(x),50),np.zeros(len(x)),np.full(len(x),.16),1.,5.,position_x=x)
+    np.testing.assert_allclose(force[:,2],2.5*expected,atol=1e-7)
+    np.testing.assert_allclose(force[:,0],expected,atol=1e-7)

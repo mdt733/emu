@@ -87,7 +87,8 @@ class StudyPlan:
             base["scaffold_contract"]=dict(final_step=FINAL_STEP,
                 up_bw=UP_BW,forward_bw=FORWARD_BW,release_age=RELEASE_AGE,
                 teacher_only=True,control="W",assisted="A",birth_locked=True,
-                gain_levels=[0,.25,.50,.75,1.],birth_shares=[.50,.15,.15,.20],
+                gain_levels=[0,.25,.50,.75,1.],birth_shares=[.35,.15,.15,.35],
+                spatial_envelope=dict(ramp_start_m=.70,full_start_m=.82,full_end_m=1.08,release_m=1.18),
                 minimum_attempts_per_dose=MIN_ATTEMPTS,mission_rate=PASS_RATE,
                 relative_mission_rate=RELATIVE_RATE,confirmations=CONFIRMATIONS,
                 repair_rate=REPAIR_RATE,forced_global_fade=False,
@@ -192,7 +193,7 @@ def scaffold_plan():
     return StudyPlan("scaffold","engagement",(
         ("W",(*wide[:-1],"scaffold-control")),
         ("A",(*wide[:-1],"scaffold-adaptive"))),
-        base.common,320,9873,.25,"results-live-skill-scaffold-v3.zip")
+        base.common,320,9874,.25,"results-live-skill-scaffold-v4.zip")
 
 
 def publish_copy(src,dst,digest):
@@ -828,7 +829,7 @@ def movement_windows(root,plan):
 def scaffold_dose_windows(root,plan):
     """Actual terminal counts by birth dose/generation, never pooled across epochs."""
     from emu.adaptive_scaffold import CODES,GATES
-    from emu.live_skill_uphill import UP_DISCOVERY_HEIGHTS_M
+    from emu.live_skill_uphill import practice_heights
     rows=[]
     for seed in plan.seeds:
         for arm,_ in plan.arms:
@@ -848,7 +849,7 @@ def scaffold_dose_windows(root,plan):
                             raise RuntimeError("Invalid dose export identity")
                         rows.append(dict(student=name,segment=path.name,policy_epoch=raw["policy_epoch"],
                             start_step=raw["start_step"],end_step=raw["end_step"],
-                            height_mm=round(1000*UP_DISCOVERY_HEIGHTS_M[case]),generation=code//CODES,
+                            height_mm=round(1000*practice_heights(plan.profile_for(arm))[case]),generation=code//CODES,
                             upward_gain=(code%CODES//5)/4,forward_gain=(code%5)/4,
                             gate=gate,attempts=cell["attempts"],passes=cell["passes"]))
     if not rows:raise RuntimeError("Missing adaptive scaffold terminal evidence")

@@ -26,6 +26,7 @@ from urllib.parse import urlsplit
 
 from scripts.studio_progress import progress, partial_archive
 from scripts.studio_eta import forecast
+from scripts.studio_scaffold_curve import read_curve
 
 BRANCH = "research/ks150-live-skill-school-v1"
 ORIGINS = {"https://github.com/mdt733/emu", "https://github.com/mdt733/emu.git",
@@ -145,6 +146,12 @@ def student_data(root,name,parent,target):
             if isinstance(row,dict): return row
         return None
     raw=latest("segment-*.jsonl")
+    curve=None
+    try:
+        for path in sorted((folder/'live_skills').glob('segment-*.jsonl'),key=lambda p:p.stat().st_mtime_ns,reverse=True):
+            curve=read_curve(path)
+            if curve is not None:break
+    except OSError:pass
     lesson=None
     if raw:
         cells=raw.get("cells",{})
@@ -158,7 +165,8 @@ def student_data(root,name,parent,target):
                                        "reference_uphill_before_approach_frame/"))}
     endpoint=(root/"evidence"/name/"endpoint.json").is_file() or (root/"cases"/name/"receipt.json").is_file()
     final=(folder/"checkpoints"/"final.pkl").is_file()
-    return dict(name=name,history=list(history),last=last,lesson=lesson,
+    return dict(name=name,history=list(history),last=last,lesson=lesson,scaffold_curve=curve,
+                scaffold_teacher=latest("scaffold-teacher-segment-*.jsonl"),
                 recovery_teacher=latest("teacher-segment-*.jsonl"),
                 uphill_teacher=latest("uphill-teacher-segment-*.jsonl"),
                 final_checkpoint=final,endpoint=endpoint,
@@ -185,6 +193,7 @@ class Studio:
         self.job=None
         self.proc=None
         self.viewer=None
+        self.viewer_source=None
         self.gpu_lock=self.state/"gpu.lock"
         self.study_base=Path.home()/"emu-data"/"studies"
         self.token=secrets.token_urlsafe(32)
@@ -281,7 +290,12 @@ class Studio:
         with self.lock:
             selected=self.job or self.selected
             if self.viewer is not None and self.viewer.poll() is None:
-                return
+                if selected and self.viewer_source==selected['commit']:return
+                os.killpg(self.viewer.pid,signal.SIGTERM)
+                try:self.viewer.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    os.killpg(self.viewer.pid,signal.SIGKILL);self.viewer.wait(timeout=3)
+                self.viewer=None
         if not selected:
             raise RuntimeError("Fetch a revision before opening the viewer")
         folder=self.worktree(selected)
@@ -296,6 +310,7 @@ class Studio:
             with (self.state/"viewer.log").open("wb",buffering=0) as out:
                 self.viewer=subprocess.Popen(args,cwd=folder,env=env,stdout=out,
                                 stderr=subprocess.STDOUT,start_new_session=True)
+                self.viewer_source=selected['commit']
 
     def poll(self):
         if self.proc is not None and self.proc.poll() is not None:
@@ -385,6 +400,7 @@ class Studio:
                     students=rows,result_ready=result,
                     log=log,
                     viewer=dict(running=viewer is not None and viewer.poll() is None,
+                                commit=self.viewer_source,
                                 log=tail(self.state/"viewer.log",6000)),
                     branch=BRANCH)
 

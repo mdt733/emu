@@ -1,8 +1,8 @@
 {
   "schema": "emu.launch.v1",
-  "id": "ks150-live-skill-scaffold-v3",
-  "title": "Adaptive Scaffold School V3 · evidence-driven physical assistance",
-  "description": "Two-axis birth-locked assistance, independent height teachers, continual zero-dose probes, fresh competence and repair decisions. Four matched 4096-world PPO students; final independent unaided exams.",
+  "id": "ks150-live-skill-scaffold-v4",
+  "title": "Movement Bridge School V4 · contact-local assistance",
+  "description": "Matched frontier-focused classrooms 28–48mm, more unaided births, spatial release at the lip, adaptive axis doses. Live Studio curve and click-to-preview spectator.",
   "module": "scripts.live_skill_pilot",
   "args": [
     "--classroom",
@@ -13,7 +13,7 @@
     "{parent_root}"
   ],
   "parent_study": "ks150-abc-unattended-v2",
-  "result": "results-live-skill-scaffold-v3.zip",
+  "result": "results-live-skill-scaffold-v4.zip",
   "worlds": 4096,
   "students": [
     "W-s9501",

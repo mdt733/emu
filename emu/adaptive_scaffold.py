@@ -4,7 +4,7 @@ import numpy as np
 PROFILE = 'scaffold-adaptive'
 LEVELS = 4
 CODES = 25
-MIN_ATTEMPTS = 30
+MIN_ATTEMPTS = 20
 PASS_RATE = .60
 RELATIVE_RATE = .80
 CONFIRMATIONS = 2
@@ -25,11 +25,11 @@ def pack_table(value=None):
 def birth_code(xp, ids, draw, table):
     table = table.reshape((6, 3)).astype(xp.int32)
     u, f, g = table[xp.clip(ids.astype(xp.int32)-6, 0, 5)].T
-    # 50% baseline, 15% lower up, 15% lower forward, 20% zero.
-    uu = xp.where((draw >= .50) & (draw < .65), xp.maximum(u-1, 0), u)
-    ff = xp.where((draw >= .65) & (draw < .80), xp.maximum(f-1, 0), f)
+    # 35% baseline, 15% lower up, 15% lower forward, 35% zero.
+    uu = xp.where((draw >= .35) & (draw < .50), xp.maximum(u-1, 0), u)
+    ff = xp.where((draw >= .50) & (draw < .65), xp.maximum(f-1, 0), f)
     return xp.where((ids >= 6) & (ids < 12),
-                    g*CODES + xp.where(draw >= .80, 0, uu*5+ff), -1)
+                    g*CODES + xp.where(draw >= .65, 0, uu*5+ff), -1)
 
 
 def decode(xp, code):
