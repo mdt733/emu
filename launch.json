@@ -1,8 +1,8 @@
 {
   "schema": "emu.launch.v1",
-  "id": "consolidated-school-v1",
-  "title": "EMU consolidated school · cold-start qualification",
-  "description": "Six random-init students, same adaptive school. A practice only; B fixed targeted memory; C own movement discovery and memory. Four sealed stages, independent exams and real recorded climb viewer. No inherited checkpoints, no automatic promotion.",
+  "id": "consolidated-school-v2",
+  "title": "EMU · one consolidated cold-start school",
+  "description": "One randomly initialized learner, proven school recipe, authenticated targeted movement library after 20M, one own-actor discovery refresh at 120M, finish at 160M. Independent qualification and recorded climbs. No tournament, inherited network, or automatic promotion.",
   "module": "scripts.consolidated_school",
   "args": [
     "--root",
@@ -11,17 +11,12 @@
     "{parent_root}"
   ],
   "parent_study": "specialist-lab-v2-2fe05ec77832",
-  "result": "results-consolidated-school-v1.zip",
+  "result": "results-consolidated-school-v2.zip",
   "worlds": 4096,
   "students": [
-    "A-s9701",
-    "B-s9701",
-    "C-s9701",
-    "C-s9702",
-    "B-s9702",
-    "A-s9702"
+    "school-s9701"
   ],
   "parent_step": 0,
-  "target_step": 240123904,
+  "target_step": 160038912,
   "profile": "h40-spring-only"
 }

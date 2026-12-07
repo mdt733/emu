@@ -1,30 +1,33 @@
 """The consolidated cold-start school contract.
 
-This is the default release candidate, not a checkpoint fork. Teaching
-and physics recipe is common to all arms. Demonstration memory changes
-only at registered, completed same-run stage boundaries.
+One learner from birth; the research conclusions are its education.
+No tournament or inherited checkpoint. A fixed historical memory is
+introduced after foundation and retained during its own discovery refresh.
 """
 from pathlib import Path
 import hashlib,json
 from dataclasses import asdict
 
-SCHEMA="emu_school_v1"
+SCHEMA="emu_school_v2"
 MODEL="21b5856b7a248e5d5b988e2735255d57ec79bae1a7cab0bcb72f481bfc36f470"
 WORLDS=4096
 ROLLOUT=32
 BATCH=WORLDS*ROLLOUT
-STAGES=tuple(((n+BATCH-1)//BATCH)*BATCH for n in (40_000_000,120_000_000,200_000_000,240_000_000))
+STAGES=tuple(((n+BATCH-1)//BATCH)*BATCH for n in (20_000_000,120_000_000,160_000_000))
 TARGET=STAGES[-1]
-SEEDS=(9701,9702)
-ARMS={"A":"practice only","B":"historical targeted memory","C":"self-discovered targeted memory"}
-STUDENTS=("A-s9701","B-s9701","C-s9701","C-s9702","B-s9702","A-s9702")
-RESULT="results-consolidated-school-v1.zip"
+SEED=9701
+STUDENT=f"school-s{SEED}"
+STUDENTS=(STUDENT,)
+EDUCATION="consolidated targeted memory"
+RESULT="results-consolidated-school-v2.zip"
 EXAM_SEEDS=(9900,9901)
 SPEED_SEEDS=(70501,70502)
 LIBRARY_CAP=16384
 HISTORICAL_STUDY="specialist-lab-v2-2fe05ec77832"
 HISTORICAL_DEMO="6a2ef5bc3c5fa9ba99c512105500fcc6362eaaa1ec9dcf5c96f1ff6197718a86"
 HISTORICAL_ROWS=7944
+FACULTY_FILENAME="targeted-climbs-v1.npz"
+FACULTY_MEMBER="discovery/faculty/demo.npz"
 RECIPE_SHA256="71bdfa76589372d1a20b40e04a465c1b6782e368be46260be0ed9b25d66eb606"
 # The prior catastrophic lesson guard assumed an already mature 120M actor.
 # Novices may fail; physical torque/fall/nonfinite/rollback checks remain active.
@@ -70,7 +73,7 @@ def identify(config):
         raise RuntimeError("Unregistered consolidated learner")
     spec=read(root/"study.json")
     if (spec.get("schema")!=SCHEMA or spec.get("model_sha256")!=MODEL or spec.get("stages")!=list(STAGES)
-        or spec.get("students")!=list(STUDENTS) or spec.get("recipe")!=list(RECIPE) or spec.get("arms")!=ARMS):
+        or spec.get("students")!=list(STUDENTS) or spec.get("recipe")!=list(RECIPE) or spec.get("education")!=EDUCATION):
         raise RuntimeError("Consolidated study registration mismatch")
     return root,run,spec
 def library_folder(root,name,target):
@@ -91,20 +94,25 @@ def options(config,resumed_step,parent_meta):
     """Validate immutable stage memory, and permit only a sealed same-lineage transition."""
     if not registered(config):return None,None
     import numpy as np
-    root,run,spec=identify(config);arm=run.name.split("-")[0];target=config.steps
+    root,run,spec=identify(config);target=config.steps
     idx=STAGES.index(target);start=0 if idx==0 else STAGES[idx-1]
     folder=library_folder(root,run.name,target);seal=read(folder/"library.json")
     if (seal.get("schema")!=SCHEMA or seal.get("source_commit")!=spec["source_commit"] or seal.get("student")!=run.name
-        or seal.get("start")!=start or seal.get("target")!=target or seal.get("kind")!=ARMS[arm]):
+        or seal.get("start")!=start or seal.get("target")!=target or seal.get("kind")!=EDUCATION):
         raise RuntimeError("Stage memory identity mismatch")
     path=folder/"demo.npz";digest=sha(path)
     if digest!=seal.get("sha256"):raise RuntimeError("Stage memory hash mismatch")
     obs,act=load_memory(path)
     if len(obs)!=seal.get("rows"):raise RuntimeError("Stage memory row count mismatch")
-    if (arm=="A" or idx==0) and len(obs):raise RuntimeError("Unexpected early/control replay")
-    if arm=="B" and idx and (digest!=HISTORICAL_DEMO or len(obs)!=HISTORICAL_ROWS):raise RuntimeError("Historical library differs")
-    if arm=="C" and seal.get("external",False):raise RuntimeError("Self-discovery cannot import historical knowledge")
-    settings=dict(schema=SCHEMA,arm=arm,seed=config.seed,stage_start=start,stage_target=target,
+    if idx==0 and (len(obs) or seal.get("external")):raise RuntimeError("Unexpected foundation replay")
+    if idx==1 and (digest!=HISTORICAL_DEMO or len(obs)!=HISTORICAL_ROWS):raise RuntimeError("Historical library differs")
+    if idx==2:
+        prior_path=library_folder(root,run.name,STAGES[1])/"demo.npz"
+        if sha(prior_path)!=HISTORICAL_DEMO:raise RuntimeError("Original faculty changed")
+        base_obs,base_act=load_memory(prior_path)
+        if len(obs)<HISTORICAL_ROWS or not np.array_equal(obs[:HISTORICAL_ROWS],base_obs) or not np.array_equal(act[:HISTORICAL_ROWS],base_act):
+            raise RuntimeError("Refresh must retain the entire original faculty")
+    settings=dict(schema=SCHEMA,arm="school",seed=config.seed,stage_start=start,stage_target=target,
         exploration_floor=.10,vary_lift=True,demo_weight=.30,library_sha256={"demo":digest},replay_rows={"demo":len(obs)})
     if config.resume:
         p=Path(config.resume).resolve()
@@ -122,7 +130,7 @@ def options(config,resumed_step,parent_meta):
     return settings,((obs,act,np.full(len(obs),.30,np.float32)) if len(obs) else None)
 
 def qualification(counts):
-    """Per training seed, two independent exam seeds. No best-seed pooling."""
+    """One frozen learner, two independent exam seeds."""
     if set(counts)!=set(EXAM_SEEDS):raise ValueError("Incomplete qualification exam")
     pooled={}
     for cells in counts.values():

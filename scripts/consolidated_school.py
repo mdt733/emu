@@ -1,4 +1,4 @@
-"""Default consolidated cold school: six fresh learners, staged motion memory.
+"""Default consolidated cold school: one fresh learner, reusable movement memory.
 
 The same production trainer is used throughout. No inherited actor or optimizer.
 Search is outside the training process, after a sealed completed stage; the
@@ -25,9 +25,39 @@ def args_for(root,name,target):
     if find_resume(run) is not None:args+=["--resume","auto"]
     return args
 
+def faculty_path(root):
+    return root.parent/"_faculty"/FACULTY_FILENAME
+
+def verify_faculty(path):
+    if not path.is_file() or sha(path)!=HISTORICAL_DEMO:
+        raise RuntimeError("Historical faculty bytes missing or changed: "+str(path))
+    obs,act=load_memory(path)
+    if len(obs)!=HISTORICAL_ROWS:raise RuntimeError("Historical row count mismatch")
+    return path
+
+def install_faculty(root,parent):
+    """Copy only reviewed teaching arrays; never load a historical checkpoint."""
+    dest=faculty_path(root)
+    if dest.is_file():return verify_faculty(dest)
+    src=parent/FACULTY_MEMBER
+    dest.parent.mkdir(parents=True,exist_ok=True)
+    if src.is_file():
+        verify_faculty(src);publish_copy(src,dest,HISTORICAL_DEMO)
+    else:
+        archive=parent/"results-specialist-lab-v2.zip"
+        if not archive.is_file():
+            raise RuntimeError("Install the authenticated teaching asset at "+str(dest)+" or retain the V2 study/ZIP: "+str(archive))
+        import hashlib
+        with zipfile.ZipFile(archive) as z:
+            info=z.getinfo(FACULTY_MEMBER)
+            if info.file_size>8*1024*1024:raise RuntimeError("Unexpected faculty size")
+            data=z.read(info)
+        if hashlib.sha256(data).hexdigest()!=HISTORICAL_DEMO:raise RuntimeError("Archived faculty digest mismatch")
+        tmp=dest.with_suffix(".partial");tmp.write_bytes(data);verify_faculty(tmp);os.replace(tmp,dest)
+    return verify_faculty(dest)
+
 def stage_memory(root,parent,name,target,commit):
-    from emu.movement_memory import records
-    arm=name.split("-")[0];i=STAGES.index(target);start=0 if i==0 else STAGES[i-1]
+    i=STAGES.index(target);start=0 if i==0 else STAGES[i-1]
     folder=library_folder(root,name,target);seal=folder/"library.json"
     if seal.is_file():
         q=read(seal)
@@ -35,49 +65,54 @@ def stage_memory(root,parent,name,target,commit):
             or sha(folder/"demo.npz")!=q["sha256"]):raise RuntimeError("Memory receipt changed")
         return q
     preserve_unsealed(folder);folder.mkdir(parents=True)
-    path=folder/"demo.npz";sources=[];external=False
-    if arm=="B" and i:
-        external=True
-        publish_copy(parent/"discovery"/"faculty"/"demo.npz",path,HISTORICAL_DEMO)
+    path=folder/"demo.npz";sources=[];external=bool(i);refresh="not_scheduled"
+    if not i:
+        obs=np.empty((0,360),np.float32);act=np.empty((0,6),np.float32)
+        np.savez_compressed(path,obs=obs,action=act)
+    elif i==1:
+        publish_copy(verify_faculty(faculty_path(root)),path,HISTORICAL_DEMO)
         obs,act=load_memory(path)
-        if len(obs)!=HISTORICAL_ROWS:raise RuntimeError("Historical row count mismatch")
         sources=[dict(kind="historical",sha256=HISTORICAL_DEMO,rows=len(obs))]
     else:
-        obs=np.empty((0,360),np.float32);act=np.empty((0,6),np.float32)
-        if arm=="C" and i:
-            # Never import another student or an ancestral network. Each
-            # student's earlier sealed library is the sole memory source.
-            prev=library_folder(root,name,start)
-            q=read(prev/"library.json")
-            if q["student"]!=name or q["target"]!=start or q["external"] or sha(prev/"demo.npz")!=q["sha256"]:raise RuntimeError("Prior own memory changed")
-            obs,act=load_memory(prev/"demo.npz")
-            old=stage_folder(root,name,start);receipt=read(old/"training.json")
-            if receipt["student"]!=name or receipt["step"]!=start or receipt["source_commit"]!=commit:raise RuntimeError("Foreign discovery actor")
-            src=root/"discovery"/f"{name}-at-{start}"
+        # Keep all validated research memory. The one optional discovery
+        # refresh adds examples from this learner, never replaces the base.
+        prev=library_folder(root,name,start)/"demo.npz"
+        verify_faculty(prev)
+        obs,act=load_memory(prev)
+        sources=[dict(kind="historical",sha256=HISTORICAL_DEMO,rows=len(obs))]
+        old=stage_folder(root,name,start);receipt=read(old/"training.json")
+        if receipt["student"]!=name or receipt["step"]!=start or receipt["source_commit"]!=commit:raise RuntimeError("Foreign discovery actor")
+        src=root/"discovery"/f"{name}-at-{start}"
+        try:
+            from emu.movement_memory import records
             if not (src/"library.json").is_file():
                 preserve_unsealed(src);src.parent.mkdir(parents=True,exist_ok=True)
                 logged_call(root/"discovery"/f"{name}-at-{start}.log","-m","scripts.movement_lab_search",
-                    "--actor",old/"actor.emupolicy","--seed",name.split("-s")[1],"--school-receipt",old/"training.json","--output",src)
+                    "--actor",old/"actor.emupolicy","--seed",str(SEED),"--school-receipt",old/"training.json","--output",src)
             discovery=read(src/"library.json")
             if discovery["actor_sha256"]!=receipt["artifact_sha256"] or discovery["source"]!=commit:raise RuntimeError("Discovery source mismatch")
             require_files(src,discovery["files"])
             new=records(src)
-            sources=[dict(kind="previous_own",sha256=q["sha256"],rows=len(obs)),
-                dict(kind="own_search",actor_sha256=receipt["artifact_sha256"],step=start,trajectories=len(new))]
             if new:
                 no=np.concatenate([x["obs"] for x in new]);na=np.concatenate([x["action"] for x in new])
-                # Keep the older and new evidence represented, favoring
-                # novel examples if the fixed memory budget is exceeded.
-                new_cap=min(len(no),LIBRARY_CAP//2 if len(obs) else LIBRARY_CAP)
-                old_cap=min(len(obs),LIBRARY_CAP-new_cap)
-                oi=np.linspace(0,len(obs)-1,old_cap,dtype=int) if old_cap else np.empty(0,int)
-                ni=np.linspace(0,len(no)-1,new_cap,dtype=int)
-                obs=np.concatenate([obs[oi],no[ni]]);act=np.concatenate([act[oi],na[ni]])
-                sources[-1]["selected_rows"]=new_cap
-        np.savez_compressed(path,obs=obs,action=act)
-    q=dict(schema=SCHEMA,source_commit=commit,student=name,start=start,target=target,kind=ARMS[arm],external=external,
-        sha256=sha(path),rows=len(obs),sources=sources)
-    write_new(seal,q);print("SCHOOL MEMORY",name,start,target,len(obs),"frames",flush=True);return q
+                cap=min(len(no),LIBRARY_CAP-len(obs))
+                ids=np.linspace(0,len(no)-1,cap,dtype=int)
+                obs=np.concatenate([obs,no[ids]]);act=np.concatenate([act,na[ids]])
+                sources.append(dict(kind="own_search",actor_sha256=receipt["artifact_sha256"],step=start,trajectories=len(new),selected_rows=cap))
+                refresh="added_validated_examples"
+            else:refresh="no_validated_examples"
+        except Exception as e:
+            traceback.print_exc()
+            refresh="failed_keep_verified_faculty"
+            sources.append(dict(kind="refresh_failure",message=str(e)))
+            # An optional search failure is not a failure of the teaching
+            # library. Preserve the failed attempt and complete the run.
+            obs,act=load_memory(prev)
+        if len(obs)==HISTORICAL_ROWS:publish_copy(prev,path,HISTORICAL_DEMO)
+        else:np.savez_compressed(path,obs=obs,action=act)
+    q=dict(schema=SCHEMA,source_commit=commit,student=name,start=start,target=target,kind=EDUCATION,external=external,
+        sha256=sha(path),rows=len(obs),sources=sources,refresh=refresh)
+    write_new(seal,q);print("SCHOOL MEMORY",name,start,target,len(obs),"frames",refresh,flush=True);return q
 
 def seal_stage(root,name,target,commit):
     from emu.checkpoint_io import load_checkpoint
@@ -131,7 +166,7 @@ def completed_stage(root,name,step,commit):
 def exam(root,name,step,seed):
     from emu.training_config import TrainingConfig
     src=stage_folder(root,name,step);q=read(src/"training.json")
-    folder=root/("evidence" if seed==EXAM_SEEDS[0] else "secondary")/(name if step==TARGET else f"{name}-at-{step}")
+    folder=root/("secondary" if seed==EXAM_SEEDS[1] else "evidence")/(name if step==TARGET else f"{name}-at-{step}")
     cfg=TrainingConfig.load(src/"training_config.json")
     return endpoint(folder,src/"actor.emupolicy",cfg,q["actor_source"],plan(step,seed))
 
@@ -171,13 +206,11 @@ def evaluate_release(root,status):
     if rows:
         with (root/"comparison.csv").open("w",newline="") as fp:
             w=csv.DictWriter(fp,fieldnames=list(rows[0]));w.writeheader();w.writerows(rows)
-    # Self-discovery is the only candidate that has no inherited knowledge.
-    self_students=[n for n in STUDENTS if n.startswith("C-")]
-    passed=all(results.get(n,{}).get("pass_all",False) and status["stages"].get(n)=="complete"
-        and status["stages"].get(n+"-speeds")=="complete"
-        and read(library_folder(root,n,TARGET)/"library.json")["rows"]>0 for n in self_students)
-    value=dict(qualification=results,self_discovery_qualifies=passed,automatic_promotion=False,
-        note="Absolute simulated gates only; requires manual review against main and real hardware before promotion.")
+    passed=bool(results.get(STUDENT,{}).get("pass_all",False) and status["stages"].get(STUDENT)=="complete"
+        and status["stages"].get(STUDENT+"-speeds")=="complete"
+        and read(library_folder(root,STUDENT,TARGET)/"library.json")["rows"]>=HISTORICAL_ROWS)
+    value=dict(qualification=results,school_qualifies=passed,automatic_promotion=False,
+        note="One cold-start simulated learner with inherited teaching examples, not weights. Manual main comparison and hardware review remain separate.")
     atomic(root/"qualification.json",value);return value
 
 def archive(root):
@@ -202,7 +235,7 @@ def go(root,parent):
     if root==parent or root in parent.parents or parent in root.parents:raise ValueError("Separate study root required")
     root.mkdir(parents=True,exist_ok=True)
     spec=dict(schema=SCHEMA,source_commit=commit,model_sha256=MODEL,recipe=list(RECIPE),stages=list(STAGES),students=list(STUDENTS),
-        arms=ARMS,worlds=WORLDS,rollout=ROLLOUT,target=TARGET,parent_step=0,exam_seeds=list(EXAM_SEEDS),speed_seeds=list(SPEED_SEEDS),
+        education=EDUCATION,worlds=WORLDS,rollout=ROLLOUT,target=TARGET,parent_step=0,exam_seeds=list(EXAM_SEEDS),speed_seeds=list(SPEED_SEEDS),
         goals=GOALS,recipe_sha256=RECIPE_SHA256,mature_guard_start=MATURE_GUARD_START,historical_demo_sha256=HISTORICAL_DEMO,historical_root=str(parent),initialization="random",total_steps=TARGET*len(STUDENTS))
     with locked(root):
         if (root/"study.json").is_file():
@@ -216,10 +249,8 @@ def go(root,parent):
             except Exception as e:
                 traceback.print_exc();status["stages"][key]="failed";status["failures"][key]=dict(message=str(e),traceback=traceback.format_exc());atomic(path,status);return False,None
             status["stages"][key]="complete";status["failures"].pop(key,None);atomic(path,status);return True,value
-        # Authenticate optional historical library before expensive GPU checks.
-        hist=parent/"discovery"/"faculty"/"demo.npz"
-        historical_ok=hist.is_file() and sha(hist)==HISTORICAL_DEMO
-        if not historical_ok:print("SCHOOL: historical library unavailable; B skipped, A and C require no ancestor",flush=True)
+        # The teaching asset is required; never silently run a different school.
+        install_faculty(root,parent)
         # Verify every new cold CLI recipe before expensive GPU acceptance.
         for name in STUDENTS:
             if not (root/"runs"/name/"training_config.json").is_file():
@@ -227,8 +258,6 @@ def go(root,parent):
         # Real 4096-world varied-clearance and replay smoke plus baseline.
         status["current"]="acceptance";atomic(path,status);acceptance(root,commit)
         for name in STUDENTS:
-            if name.startswith("B-") and not historical_ok:
-                status["stages"][name]="skipped";status["failures"][name]=dict(message="Missing authenticated historical library");atomic(path,status);continue
             for target in STAGES:
                 key=f"{name}-at-{target}"
                 def train_stage():
@@ -242,10 +271,9 @@ def go(root,parent):
                     seal_stage(root,name,target,commit)
                 ok,_=record(key,train_stage)
                 if not ok:break
-                # One independent development exam at 120M/200M. Never
-                # used for curriculum selection or replay generation.
-                if target in STAGES[1:-1]:
-                    record(key+"-development",lambda:exam(root,name,target,EXAM_SEEDS[0]))
+                # One development check at 120M, on a separate seed from final qualification.
+                if target==STAGES[1]:
+                    record(key+"-development",lambda:exam(root,name,target,9899))
             else:
                 status["stages"][name]="complete";atomic(path,status)
                 for seed in EXAM_SEEDS:record(f"{name}-{seed}",lambda:exam(root,name,TARGET,seed))
@@ -266,6 +294,7 @@ def main():
         os.environ["EMU_PHYSICAL_PROFILE"]="h40-spring-only"
         os.environ.pop("EMU_COLD_SCHOOL_MILESTONES",None)
         root=root_checked(a.root);commit=source();verify_model()
+        install_faculty(root,a.parent_root.expanduser().resolve())
         for name in STUDENTS:
             if not (root/"runs"/name/"training_config.json").is_file():call("-m","emu.cli","train","--check-resume-only",*args_for(root,name,STAGES[0]))
         if a.gpu_smoke:

@@ -995,7 +995,7 @@ def train(args: TrainingConfig) -> int:
         if recovery_rank > best_recovery_rank:
             best_recovery_rank = recovery_rank
             save_checkpoint(
-                run_dir / 'checkpoints' / 'recovery.pkl', rollout_policy_state,
+                recovery_path, rollout_policy_state,
                 {'step': total_steps, 'run_name': run_name, **obs_meta,
                  **rollout_teacher_meta_for_metrics,
                  'competence': comp_med, 'core_competence': core_med,

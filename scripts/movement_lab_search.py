@@ -30,11 +30,11 @@ def actor_setup(policy,seed,teacher_name=None,school_receipt=None):
     params,norm,actor=load_exported_actor_for_exam(policy)
     src=actor["source"]
     if school_receipt is not None:
-        from emu.school import STAGES,STUDENTS,SCHEMA
+        from emu.school import STAGES,STUDENT,SEED,SCHEMA
         from scripts.ks150_abc_school import source as current_source
         receipt=json.loads(Path(school_receipt).read_text())
         name=receipt.get('student');source=current_source();step=receipt.get('step');pin=receipt.get('artifact_sha256')
-        if (name not in STUDENTS or not name.startswith('C-') or name!=f'C-s{seed}' or step not in STAGES[:-1]
+        if (name!=STUDENT or seed!=SEED or step!=STAGES[1]
             or receipt.get('source_commit')!=source or receipt.get('schema')!=SCHEMA
             or receipt.get('actor_source')!=src or sha(policy)!=pin):
             raise RuntimeError("Wrong self-discovery source")
