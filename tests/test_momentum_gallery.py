@@ -22,3 +22,7 @@ def test_momentum_trace_gallery(tmp_path):
     assert {c["height"] for c in clips}=={80,100}
     assert all(c["held"] and c["frames"][0]["residual"]==0 for c in clips)
     assert {c["speed"] for c in clips}=={.4,.5}
+
+    filtered=load_clips(tmp_path,study_name=folder.parent.name,actor=folder.name,height=100,speed=.5)
+    assert len(filtered)==1 and filtered[0]["height"]==100
+    assert not load_clips(tmp_path,study_name=folder.parent.name,actor="B-s9502")

@@ -29,7 +29,7 @@ def studio_state(checkout):
 
 def companion_command(checkout, env):
     rev=env.get("EMU_STUDIO_UI_REV")
-    if rev=="momentum-v1":return None
+    if rev in ("momentum-v1","studio-dashboard-v2"):return None
     if rev=="school-v1":
         try:is_momentum=json.loads((Path(checkout)/"launch.json").read_text()).get("module")=="scripts.climbing_momentum"
         except (OSError,ValueError):is_momentum=False

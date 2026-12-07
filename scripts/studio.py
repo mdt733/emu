@@ -29,6 +29,7 @@ from scripts.studio_eta import forecast
 from scripts.studio_scaffold_curve import read_curve
 
 BRANCH = "research/ks150-live-skill-school-v1"
+UI_REV = "studio-dashboard-v2"
 ORIGINS = {"https://github.com/mdt733/emu", "https://github.com/mdt733/emu.git",
            "git@github.com:mdt733/emu.git", "ssh://git@github.com/mdt733/emu.git"}
 SLUG = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}\Z")
@@ -271,7 +272,7 @@ class Studio:
             env.pop(k,None)
         env.update(PYTHONPATH=str(folder),PYTHONUNBUFFERED="1",PYTHONDONTWRITEBYTECODE="1",
                    EMU_PHYSICAL_PROFILE=m["profile"],XLA_PYTHON_CLIENT_PREALLOCATE="false",
-                   EMU_STUDIO_UI_REV="momentum-v1")
+                   EMU_STUDIO_UI_REV=UI_REV)
         env.setdefault("JAX_COMPILATION_CACHE_DIR",str(Path.home()/".cache/emu/jax-live-school"))
         log=self.state/(m["id"]+"-"+selected["commit"][:12]+".log")
         with self.gpu_lock.open("a") as guard,log.open("ab",buffering=0) as out:
@@ -416,7 +417,7 @@ class Studio:
                     viewer=dict(running=viewer is not None and viewer.poll() is None,
                                 commit=self.viewer_source,
                                 log=tail(self.state/"viewer.log",6000)),
-                    branch=BRANCH)
+                    branch=BRANCH,ui_revision=UI_REV)
 
     def close(self):
         # Leave no deliberate detached GPU jobs after normal shutdown.

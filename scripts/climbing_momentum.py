@@ -203,6 +203,9 @@ def main():
         if parent.name!="consolidated-school-v2-3784ae75694d" or not parent.is_dir():
             raise RuntimeError("Wrong consolidated study directory")
         studies=parent.parent
+    ui=os.environ.get("EMU_STUDIO_UI_REV")
+    if ui is not None and ui!="studio-dashboard-v2":
+        raise RuntimeError("Studio dashboard is older than this diagnostic. Restart idle Studio from the latest update channel; see handover.md. No diagnostic started.")
     # The current Studio owns the ETA and viewer. Do not spawn another UI or console forecast thread.
     run(studies.resolve(),a.output.resolve(),a.lift_mm/1000)
 

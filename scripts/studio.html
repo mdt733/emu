@@ -17,7 +17,7 @@
 <section class="panel">
 <div class="pad head"><h2>Physical playground</h2><div class="actions"><a href="/recordings" target="_blank" rel="noopener">Recorded MJX climbs</a><button id="viewBtn">Open live viewer</button><a href="http://127.0.0.1:8771/" target="_blank" rel="noopener" id="viewLink" hidden>Separate window</a></div></div>
 <div id="sceneBox" class="scene"><div id="sceneStart" class="scene-placeholder"><svg viewBox="0 0 140 140" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 116H82V99h50" stroke="#729eaa" stroke-width="2"/><path d="M8 126h124" stroke="#426d79" stroke-dasharray="4 5"/><path d="M49 65 37 88 48 115h-12M77 65 91 83 103 98h12" stroke="#dce9ed" stroke-width="5"/><rect x="39" y="40" width="49" height="26" rx="5" fill="#a8c5cd" stroke="#e1edf0" stroke-width="2"/><rect x="75" y="47" width="9" height="7" rx="1" fill="#0c2530"/><path d="M83 55 113 97M83 55 131 97" stroke="#83e4ce" stroke-width="1.3" stroke-dasharray="3 3"/><circle cx="37" cy="88" r="4" fill="#e7ba79"/><circle cx="91" cy="83" r="4" fill="#e7ba79"/></svg><h3>Explore the robot in its physical world</h3><p id="sceneDescription">Open the existing CPU MuJoCo playground. It can follow saved checkpoints when the training study exists; it does not consume training GPU worlds.</p><small id="viewStatus">Viewer not started</small></div><iframe id="viewerFrame" title="EMU physics playground" hidden></iframe></div>
-<div class="metrics"><div class="metric"><small id="fpsLabel">Training throughput</small><b id="fps">—</b> <em id="fpsUnit">steps/s</em></div><div class="metric"><small>Fall rate</small><b id="falls">—</b></div><div class="metric"><small>Actual / target vx</small><b id="speed">—</b> <em>m/s</em></div><div class="metric"><small id="rewardLabel">Reward</small><b id="reward">—</b></div></div>
+<div class="metrics"><div class="metric"><small id="fpsLabel">Training throughput</small><b id="fps">—</b> <em id="fpsUnit">steps/s</em></div><div class="metric"><small id="fallsLabel">Fall rate</small><b id="falls">—</b></div><div class="metric"><small id="speedLabel">Actual / target vx</small><b id="speed">—</b> <em>m/s</em></div><div class="metric"><small id="rewardLabel">Reward</small><b id="reward">—</b></div></div>
 </section>
 <section id="momentumPanel" class="panel pad gap" hidden><div class="head"><h2>Frozen uphill capability</h2><span class="tag" id="momentumCount">Waiting</span></div><div class="actions"><label>Outcome <select id="momentumGate"><option value="lead">Leading foot reaches top</option><option value="both">Both feet sustained support</option><option value="near">Near traversal + survival</option><option value="strict" selected>Full traversal + survival</option><option value="survived">Survival</option></select></label></div><p class="tiny">Rows are commanded speeds; columns are real heights. Each completed cell has 14 paired trials. Blank means not yet measured. Click a cell to watch an actual recorded attempt in the playground.</p><div class="table-wrap"><table id="momentumMatrix"></table></div><div class="table-wrap"><table><thead><tr><th>Command</th><th>Height</th><th>Mean pre-contact vx</th><th>Samples</th></tr></thead><tbody id="momentumVelocity"></tbody></table></div><p class="tiny">Flat cells measure survival only; flat traversal is not a climbing result. Speed is achieved velocity in eligible pre-contact frames, not a command.</p></section><section id="trainingCapability" class="panel pad gap"><div class="head"><h2>Live uphill capability</h2><span class="tag" id="curveAge">Waiting for completed trials</span></div>
 <p class="tiny">Recent training missions (traversal + survival). Mint: no support. Gold: any nonzero birth dose, pooled. Points only where actual trials exist; dashed lines guide the eye, not interpolated measurements; 0–100 mm axis. Click a measured point or choose any height below to run a new CPU physical preview using this student's latest saved checkpoint.</p>
@@ -34,7 +34,7 @@
 <section class="panel pad gap"><h2>Results &amp; evidence</h2><div class="result"><div><b id="resultState">Awaiting completed experiment</b><div class="path" id="resultPath">The registered results archive will appear here.</div></div><div class="actions"><a id="download" href="/results" hidden>Download results ZIP</a><a id="partialDownload" class="secondary" href="/partial-results" hidden>Export partial results ZIP</a></div></div><p class="tiny">The final ZIP is sealed by the runner. Partial ZIP includes the console log and available evidence, even after a failure; it is explicitly marked incomplete. Checkpoints and actor binaries stay local.</p></section>
 </div>
 </main>
-<footer>Local loopback application · authoritative JAX/MJX trainer unchanged · viewer is a CPU playground, not the frozen GPU examiner.</footer>
+<footer>Local loopback application · <span id="uiRevision">Studio revision unknown</span> · CPU preview and actual recorded GPU trials are separate.</footer>
 <script>
 "use strict";
 const token="__STUDIO_TOKEN__",$=id=>document.getElementById(id);
@@ -154,7 +154,7 @@ function renderEta(e,job){
   put("etaRemaining",duration(e?.remaining_seconds));put("etaFinish",finishTime(e?.finish_unix));put("etaPhase",duration(e?.current_seconds));
   put("etaRate",Number.isFinite(e?.rate)?(e.rate_unit==="trials/s"?e.rate.toFixed(2)+" trials/s":Math.round(e.rate).toLocaleString()+" steps/s"):"—");
   put("etaRange",e&&e.remaining_seconds>0?"Planning range: "+duration(e.low_seconds)+" – "+duration(e.high_seconds)+" · "+finishTime(e.finish_unix-e.remaining_seconds+e.low_seconds)+" – "+finishTime(e.finish_unix-e.remaining_seconds+e.high_seconds):"");
-  put("etaNote",e?(e.note+(e.rate_source?" · "+e.rate_source:"")+" · timing samples: "+Object.entries(e.sample_counts||{}).filter(([k,v])=>v).map(([k,v])=>k+" "+v).join(", ")):"No running study forecast.");
+  put("etaNote",e?(e.note+(e.rate_source?" · "+e.rate_source:"")+" · timing samples: "+(Object.entries(e.sample_counts||{}).filter(([k,v])=>v).map(([k,v])=>k+" "+v).join(", ")||"none yet")):"No running study forecast.");
   const breakdown=$("etaBreakdown");breakdown.replaceChildren();
   const grouped={};for(const c of e?.components||[])grouped[c.kind]=(grouped[c.kind]||0)+c.seconds;
   for(const [kind,seconds] of Object.entries(grouped)){const r=node("div",null,"eta-part"),l=node("span",kind),b=node("div",null,"bar"),f=node("span"),v=node("b",duration(seconds));f.style.width=(100*seconds/Math.max(1,e.remaining_seconds))+"%";b.append(f);r.append(l,b,v);breakdown.append(r)}
@@ -166,6 +166,7 @@ function renderEta(e,job){
 }
 function openMomentumRecording(height=null,speed=null){
   if(!chosen)return;
+  if(height!=null)$("autoStudent").checked=false;
   recordingFilter={actor:chosen,height,speed};
   const params=new URLSearchParams({embed:"1",actor:chosen});
   if(height!=null)params.set("height",height);
@@ -190,7 +191,7 @@ function renderMomentum(d,s){
   const vel=$("momentumVelocity");vel.replaceChildren();
   for(const c of rows.filter(c=>c.height_mm>=48)){const tr=node("tr");[c.speed.toFixed(2),c.height_mm+" mm",c.approach_vx==null?"—":c.approach_vx.toFixed(3)+" m/s",String(c.approach_n)].forEach(t=>tr.append(node("td",t)));vel.append(tr)}
   const n=rows.reduce((a,c)=>a+c.n,0),falls=rows.reduce((a,c)=>a+c.n-c.survived,0);
-  put("fpsLabel","Diagnostic throughput");put("fpsUnit","trials/s");
+  put("fpsLabel","Diagnostic throughput");put("fpsUnit","trials/s");put("fallsLabel","Unsurvived trials");put("speedLabel","Last displayed cell: approach / command");
   put("fps",fmt(d.progress?.eta?.rate,2));put("falls",n?fmt(100*falls/n)+"%":"—");
   const moving=rows.filter(c=>c.approach_vx!=null);
   put("speed",moving.length?fmt(moving.at(-1).approach_vx,2)+" / "+fmt(moving.at(-1).speed,2):"—");
@@ -198,7 +199,7 @@ function renderMomentum(d,s){
 }
 $("momentumGate").onchange=()=>{if(current)renderMomentum(current,current.students.find(s=>s.name===chosen))};
 function render(d){
-  current=d;const sel=d.selected,job=d.job,focus=job||sel,m=sel?.manifest,fm=focus?.manifest;
+  current=d;put("uiRevision",d.ui_revision||"Legacy Studio");const sel=d.selected,job=d.job,focus=job||sel,m=sel?.manifest,fm=focus?.manifest;
   const momentum=fm?.module==="scripts.climbing_momentum";
   put("title",m?.title||"Fetch the latest registered experiment");
   put("activeTitle",job&&job.commit!==sel?.commit?(d.active?"Running: ":"Last run: ")+job.manifest.title:"");put("description",m?.description||"Git publishes the experiment; Studio validates and launches its pinned source.");
@@ -212,7 +213,7 @@ function render(d){
   put("worlds",fm?fm.worlds.toLocaleString()+" worlds":"—");put("budget",fm?million((fm.target_step-fm.parent_step)*fm.students.length)+" steps":"—");
   show("busy",!!d.busy);put("busy",d.busy?"Working: "+d.busy+"…":"");
   show("error",!!(requestError||d.error));put("error",requestError||d.error||"");
-  $("run").disabled=!sel||d.active||!!d.busy;$("resume").disabled=!job||d.active||!!d.busy||fm?.module==="scripts.climbing_momentum";
+  $("run").disabled=!sel||d.active||!!d.busy;$("resume").disabled=!job||d.active||!!d.busy||job?.manifest?.module==="scripts.climbing_momentum";
   $("updateRun").disabled=d.active||!!d.busy;$("update").disabled=!!d.busy;
   $("stop").disabled=!d.can_stop;$("viewBtn").disabled=!!d.busy||(!sel&&!job);
   show("monitorNotice",!!d.monitor);if(d.monitor)for(const id of ["run","resume","updateRun","update","stop","viewBtn"])$(id).disabled=true;
@@ -239,7 +240,7 @@ function render(d){
   if(!students.length)list.append(node("p","Waiting for launch manifest","empty"));
   for(const s of students){const row=node("div",null,"student"),btn=node("button",s.name,s.name===chosen?"selected":""),bar=node("div",null,"bar"),fill=node("span");fill.style.width=(100*s.progress)+"%";bar.append(fill);btn.onclick=()=>{$("autoStudent").checked=false;chosen=s.name;render(current)};row.append(btn,bar,node("span",s.endpoint?"Sealed":s.final_checkpoint?"Exam pending":(s.history.length||p?.diagnostic)?Math.round(s.progress*100)+"%":"Waiting","label"));list.append(row)}
   if(momentum){renderMomentum(d,students.find(s=>s.name===chosen));if(recordingFilter&&recordingFilter.actor!==chosen)openMomentumRecording();}
-  else{put("fpsLabel","Training throughput");put("fpsUnit","steps/s");put("rewardLabel","Reward");inspect(students.find(s=>s.name===chosen));}
+  else{put("fpsLabel","Training throughput");put("fpsUnit","steps/s");put("fallsLabel","Fall rate");put("speedLabel","Actual / target vx");put("rewardLabel","Reward");inspect(students.find(s=>s.name===chosen));}
   const log=$("log");if(log.textContent!==d.log&&d.log){log.textContent=d.log;if($("follow").checked)log.scrollTop=log.scrollHeight}
   put("command",job?.command?job.command.map(x=>JSON.stringify(x)).join(" "):"No launch yet.");
   put("viewerLog",d.viewer?.log||"No viewer output.");
