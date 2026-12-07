@@ -260,7 +260,7 @@ class Studio:
         m=selected["manifest"]
         args=[selected["root"] if a=="{study_root}" else
               selected["parent"] if a=="{parent_root}" else a for a in m["args"]]
-        if not Path(selected["parent"]).is_dir():
+        if m["module"]!="scripts.consolidated_school" and not Path(selected["parent"]).is_dir():
             raise RuntimeError("Registered parent study is missing: "+selected["parent"])
         env=os.environ.copy()
         for k in ("JAX_PLATFORMS","EMU_UNIFIED_ACCEPTANCE","EMU_MISSION_REFRESHER_SHA256"):
@@ -390,7 +390,9 @@ class Studio:
         except OSError: age=None
         status=progress(focus,rows,log,active,age) if focus else None
         if status:
-            status["eta"]=forecast(focus,rows,status,log,self.state)
+            try:status["eta"]=forecast(focus,rows,status,log,self.state)
+            except Exception as e:
+                status["eta"]=None;status["eta_error"]=str(e)
             parent,target=m["parent_step"],m["target_step"]
             for row in rows:
                 row["progress"]=(status["student_steps"][row["name"]]-parent)/(target-parent)
@@ -441,6 +443,11 @@ def handler(studio,port):
             path=urlsplit(self.path).path
             if path=="/":
                 return self.send(200,html.replace("__STUDIO_TOKEN__",studio.token).encode(),"text/html; charset=utf-8")
+            if path=="/recordings":
+                try:
+                    from scripts.replay_gallery import render_gallery
+                    return self.send(200,render_gallery(studio.study_base),"text/html; charset=utf-8")
+                except Exception as e:return self.json(500,{"error":str(e)})
             if path=="/api/status":
                 if self.headers.get("X-EMU-Token")!=studio.token:
                     return self.json(403,{"error":"Session token required"})

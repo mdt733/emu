@@ -135,7 +135,6 @@ def exam(root,name,step,seed):
     return endpoint(folder,src/"actor.emupolicy",cfg,q["actor_source"],plan(step,seed))
 
 def speed_panel(root,name,commit):
-    from scripts.specialist_lab import speed_exam
     src=stage_folder(root,name,TARGET);q=read(src/"training.json")
     folder=root/"speeds"/name
     if not (folder/"receipt.json").is_file():

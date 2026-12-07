@@ -15,7 +15,7 @@
 <main>
 <div class="column">
 <section class="panel">
-<div class="pad head"><h2>Physical playground</h2><div class="actions"><button id="viewBtn">Open live viewer</button><a href="http://127.0.0.1:8771/" target="_blank" rel="noopener" id="viewLink" hidden>Separate window</a></div></div>
+<div class="pad head"><h2>Physical playground</h2><div class="actions"><a href="/recordings" target="_blank" rel="noopener">Recorded MJX climbs</a><button id="viewBtn">Open live viewer</button><a href="http://127.0.0.1:8771/" target="_blank" rel="noopener" id="viewLink" hidden>Separate window</a></div></div>
 <div class="scene"><div id="sceneStart" class="scene-placeholder"><svg viewBox="0 0 140 140" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 116H82V99h50" stroke="#729eaa" stroke-width="2"/><path d="M8 126h124" stroke="#426d79" stroke-dasharray="4 5"/><path d="M49 65 37 88 48 115h-12M77 65 91 83 103 98h12" stroke="#dce9ed" stroke-width="5"/><rect x="39" y="40" width="49" height="26" rx="5" fill="#a8c5cd" stroke="#e1edf0" stroke-width="2"/><rect x="75" y="47" width="9" height="7" rx="1" fill="#0c2530"/><path d="M83 55 113 97M83 55 131 97" stroke="#83e4ce" stroke-width="1.3" stroke-dasharray="3 3"/><circle cx="37" cy="88" r="4" fill="#e7ba79"/><circle cx="91" cy="83" r="4" fill="#e7ba79"/></svg><h3>Explore the robot in its physical world</h3><p>Open the existing CPU MuJoCo playground. It can follow saved checkpoints when the training study exists; it does not consume training GPU worlds.</p><small id="viewStatus">Viewer not started</small></div><iframe id="viewerFrame" title="EMU physics playground" hidden></iframe></div>
 <div class="metrics"><div class="metric"><small>Training throughput</small><b id="fps">—</b> <em>steps/s</em></div><div class="metric"><small>Fall rate</small><b id="falls">—</b></div><div class="metric"><small>Actual / target vx</small><b id="speed">—</b> <em>m/s</em></div><div class="metric"><small>Reward</small><b id="reward">—</b></div></div>
 </section>
@@ -180,6 +180,7 @@ function render(d){
   put("finished",students.length?done+" / "+students.length:"—");
   const p=d.progress,overall=p&&p.training_total?100*p.training_done/p.training_total:0;
   renderEta(p?.eta,job);
+  if(p?.eta_error)put("etaNote","Forecast unavailable: "+p.eta_error);
   if(p?.diagnostic)put("finished",p.sealed+" / "+p.students_total+" cases");
   $("totalProgress").style.width=overall+"%";put("totalPercent",overall.toFixed(1)+"%");
   put("overallLabel",p?.diagnostic?"Diagnostic campaign":"Overall training");

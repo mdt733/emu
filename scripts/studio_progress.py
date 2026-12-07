@@ -21,6 +21,9 @@ MAX_LOG=8*1024*1024
 def progress(focus,students,log,active,log_age=None):
     m=focus["manifest"]
     root=Path(focus["root"])
+    if m.get("module")=="scripts.consolidated_school":
+        from scripts.school_progress import school_progress
+        return school_progress(focus,students,log,active,log_age)
     if m.get("module")=="scripts.specialist_lab":
         from scripts.specialist_lab_contract import lab_progress
         return lab_progress(focus,students,log,active,log_age)
