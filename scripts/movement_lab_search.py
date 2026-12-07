@@ -32,8 +32,12 @@ def actor_setup(policy,seed,teacher_name=None):
     if teacher_name is None:
         name,source,step,pin=f'B-s{seed}',SOURCE,PARENT_STEP,PARENTS[seed]['actor']
     else:
-        from scripts.specialist_lab_contract import SOURCE as source,PARENT_STEP as step,TEACHERS
-        name,pin=teacher_name,TEACHERS[teacher_name]['actor']
+        if teacher_name.startswith('B-'):
+            from scripts.climb_school_contract import SOURCE as source,PARENT_STEP as step,PARENTS as pins
+            name,pin=teacher_name,pins[seed]['actor']
+        else:
+            from scripts.specialist_lab_contract import SOURCE as source,PARENT_STEP as step,TEACHERS
+            name,pin=teacher_name,TEACHERS[teacher_name]['actor']
     if (src.get("run_name")!=name or src.get("git_commit")!=source
         or src.get("step")!=step or actor["artifact_sha256"]!=pin
         or actor["robot_model_sha256"]!=MODEL or not actor["array_only"]):
@@ -271,7 +275,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--actor",type=Path,required=True);p.add_argument("--seed",type=int,choices=tuple(PARENTS),required=True)
     p.add_argument("--output",type=Path,required=True)
-    p.add_argument('--teacher-name',choices=('A-s9502','X-s9502'))
+    p.add_argument('--teacher-name',choices=('A-s9502','X-s9502','B-s9501','B-s9502'))
     a=p.parse_args();search(a.actor,a.seed,a.output,a.teacher_name)
 
 if __name__=="__main__":main()
