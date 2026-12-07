@@ -220,6 +220,10 @@ def go(root,parent):
         hist=parent/"discovery"/"faculty"/"demo.npz"
         historical_ok=hist.is_file() and sha(hist)==HISTORICAL_DEMO
         if not historical_ok:print("SCHOOL: historical library unavailable; B skipped, A and C require no ancestor",flush=True)
+        # Verify every new cold CLI recipe before expensive GPU acceptance.
+        for name in STUDENTS:
+            if not (root/"runs"/name/"training_config.json").is_file():
+                call("-m","emu.cli","train","--check-resume-only",*args_for(root,name,STAGES[0]))
         # Real 4096-world varied-clearance and replay smoke plus baseline.
         status["current"]="acceptance";atomic(path,status);acceptance(root,commit)
         for name in STUDENTS:

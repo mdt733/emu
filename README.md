@@ -57,7 +57,7 @@ This uses the current generated H40 model but deliberately contains **no neural 
 ```text
 physical robot + 4×4 ToF + four-tile MJX world
                     ↓
-              2048 GPU worlds
+              4096 GPU worlds
                     ↓
          shared 360→256→256→6 PPO
                     ↓
@@ -68,56 +68,18 @@ physical robot + 4×4 ToF + four-tile MJX world
 
 Training defaults to a fresh learner. Explicit research warm starts are supported for compatible actor/robot/sensor contracts, with the source commit and complete ancestor checkpoint hash authenticated when changing source. No incompatible sensor/model migration is implicit. Use `emu train --help`, `emu prism-exam --help`, and [the core skeleton](docs/CORE_SKELETON.md) for supported interfaces. Keep training and policy evaluation pinned to the exact source SHA, generated robot XML and observation contract.
 
-### Current research school: teach from birth, not checkpoint by checkpoint
+### Default local training
 
-The research-only cold-school branch integrates our repeated KS150
-stair evidence into **one teacher**. In this particular research study,
-a single shared 360-input policy starts from random initial weights;
-the same saved Academy/retention/survival-aware curriculum autonomously
-adjusts lessons throughout 180 million environment steps.
-
-**Warm starts remain supported by the general `emu train` tool.**
-Researchers can choose a compatible checkpoint from another run and
-authorise cross-source forks with its full source Git SHA and checkpoint
-SHA256. The school feature is a teaching method, not a ban on the
-origin of a student's weights. This study deliberately omits a parent
-checkpoint so its outcome measures teaching from birth, not a
-hand-selected rescue.
+Use EMU Studio **Get update & run** or the same pinned registration through the CLI wrapper:
 
 ```bash
 bash scripts/run_h40_school_wsl.sh plan
 bash scripts/run_h40_school_wsl.sh preflight
 bash scripts/run_h40_school_wsl.sh gpu-smoke
-bash scripts/run_h40_school_wsl.sh all  # ONLY after local gates pass
+bash scripts/run_h40_school_wsl.sh all
 ```
 
-For a **separate 0→120M from-scratch sanity run**, set
-`export EMU_SCHOOL_STEPS=120000000` before running the same commands.
-The school recipe is unchanged; only the requested final budget differs.
-That run is isolated at
-`~/emu-data/runs/h40-school-cold-120m-s735/` (for default seed 735),
-whereas the 180M study retains its original root
-`~/emu-data/runs/h40-school-cold-s735/`. Each has its own source-pinned
-full-state checkpoints, final examiner and single evidence ZIP; no
-automatic checkpoint continuation or teacher switch between them.
-The 120M run is an **execution/reproducibility shakeout**; don't treat
-a successful first run as proof of the best possible teaching method.
-
-**Completed revised 120M shakeout:** seed **736**, source
-[`4048e845`](https://github.com/mdt733/emu/commit/4048e8450c36882501cbb624f4ca656e11da9419),
-reached **120,061,952** steps on `h40-spring-only`. Held-out seed
-**5701** measured **64/500** supported uphill traversals at 4–40 mm,
-but **0/500** at 44–80 mm; long-duration command missions remain weak.
-Its final uphill Academy frontier was **3.5 mm**. This is one successful
-cold execution, **not** proof of a superior teacher or a new mainline
-champion. Full examination and provenance: [research findings](docs/RESEARCH_FINDINGS.md).
-
-For future independent cold runs, choose an **unused training seed**
-and one frozen source/config/budget. Keep the finished seed-736
-checkpoints and evidence at `~/emu-data/runs/h40-school-cold-120m-s736/`
-outside Git; do not resume those checkpoints from newer cleanup
-commits. No auto-promotion or public showcase change.
-
+The six learners begin at zero; the 40M, 120M and 200M boundaries preserve the entire learned state and introduce stage-pinned movement memory. A and C require no previous study. B consumes only the original targeted demonstration arrays. Older standalone 120M/180M launch recipes and warm-start studies remain reproducible at their source commits, not as competing defaults. See [handover](handover.md).
 
 **Release is separate from source promotion.** GitHub Pages deployment is manual and requires `showcase/release_approval.json` matching the exact actor and the original checkpoint SHA-256; `python scripts/verify_showcase_release.py` must pass before the public build can deploy. A merge alone does not update GitHub Pages.
 
@@ -132,7 +94,7 @@ commits. No auto-promotion or public showcase change.
 | Source-pinned checkpoint + export | `emu/checkpoint_io.py`, `emu/policy_export.py` |
 | Exam + browser playback | `emu/prism_exam.py`, `emu/viewer_server.py`, `emu/viewer_src/` |
 
-The active code supports **one 360-input physical actor**, not old 220/232-input policies or retired sensor geometries. Git is the archive: do not keep duplicate experiments or compatibility scaffolding in the current source.
+The active code supports **one 360-input physical actor**, not old 220/232-input policies or retired sensor geometries. Git is the archive; the consolidated school is the default. Retained research contracts remain explicitly owned until their consumers are retired and regression checks pass.
 
 ## Historical research and measured limitations
 

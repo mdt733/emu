@@ -427,6 +427,12 @@ def inspect_run(config: TrainingConfig, *, provenance: dict, resume: str,
     if not provenance.get('available') or not provenance.get('commit') or provenance.get('dirty'):
         raise RuntimeError('A clean Git source commit is required for reproducible training')
 
+    from .school import registered as registered_school, identify as identify_school, validate_recipe as validate_school_recipe
+    if registered_school(config):
+        _,_,spec=identify_school(config)
+        validate_school_recipe(config)
+        if spec["source_commit"]!=provenance["commit"] or resume not in ("","auto") or research_parent_source:
+            raise RuntimeError("Consolidated school requires random initialization and own-source automatic resume")
     cfg_path = root / 'training_config.json'
     meta_path = root / 'run_meta.json'
     if root.exists() and any(root.iterdir()) and not cfg_path.is_file():
