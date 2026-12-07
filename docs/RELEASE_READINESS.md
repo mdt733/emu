@@ -1,4 +1,7 @@
-# EMU release readiness — H40 120M
+# EMU release readiness
+
+**Consolidated school candidate:** no automatic promotion. Both fresh self-discovering learners must pass the registered independent qualification in `emu/school.py`, including full-horizon survival on tall-step crossings, with no inherited neural weights or library. The fixed-library and no-library arms are controls. Review `qualification.json`, the raw exam records, source/recipe audit, CI and model limitations before replacing main. The present launch is not evidence of cold-start success.
+
 
 **As of 10 November 2026:** H40 is the **current source and inference actor on `main`**, promoted in [PR #53](https://github.com/mdt733/emu/pull/53) (commit `1b796144b128b326be1ac54f6a289ad87857cde6`). That merge is **not** a claim of hardware readiness, reliable stair climbing or a GitHub Pages deployment.
 

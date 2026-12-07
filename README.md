@@ -6,7 +6,13 @@ EMU uses PPO reinforcement learning in MuJoCo/MJX to discover balancing, walking
 
 [Browser playground](https://mdt733.github.io/emu/) · [Current handover](handover.md) · [Core skeleton](docs/CORE_SKELETON.md) · [Installation](docs/INSTALL.md) · [Forward roadmap](https://github.com/mdt733/emu/issues/62)
 
-## Current robot: H40 120M
+## Consolidated school — release candidate
+
+The default Studio launch now qualifies a repeatable cold-start education, not another warm-start tournament. Six random-init learners share one physical/teaching recipe, with no demonstrations, a fixed historical library, or their own periodically discovered targeted movement memory. See [current handover](handover.md) and [Studio](docs/STUDIO.md). Use `bash scripts/run_h40_school_wsl.sh plan` for the registered budget and `all` to run it on the local GPU. The original main/showcase actor remains frozen until independent qualification and manual review.
+
+Recorded MJX clips are available from Studio's **Recorded MJX climbs** page. These are not the CPU playground.
+
+## Frozen showcase: H40 120M
 
 The current source model is the **40 cm central-servo H40**: six 12 V Feetech ST-3215-C018 servos in a roughly 460 g central chassis (about **506 g estimated** including lightweight carbon limbs, feet and carriers), remote knee actuation, passive knee/shin springs and **±0.980665 N·m capped** actuator output. Masses, transmission losses, thermal performance and carbon components are **not yet hardware-validated**.
 

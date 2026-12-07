@@ -419,8 +419,9 @@ def train(args: TrainingConfig) -> int:
         raise RuntimeError('Observation contract mismatch between trainer and sensor environment')
     from scripts.movement_lab_contract import training_options
     from scripts.specialist_lab_contract import training_options as specialist_options
-    from .school import options as school_options, SCHEMA as school_schema
+    from .school import options as school_options, SCHEMA as school_schema, validate_recipe as validate_school_recipe, MATURE_GUARD_START
     lab_options,lab_replay=school_options(args,resumed_step,parent_meta)
+    if lab_options is not None:validate_school_recipe(args)
     if lab_options is None:lab_options,lab_replay=specialist_options(args)
     if lab_options is None:lab_options,lab_replay=training_options(args)
     if lab_options is not None:
@@ -831,6 +832,10 @@ def train(args: TrainingConfig) -> int:
             from .scaffold_school import ZERO_STEP
             from .scaffold_guard import catastrophic_lesson_failure
             failure=catastrophic_lesson_failure(observer.counts,scaffold_teacher is not None or step<ZERO_STEP)
+            if lab_options and lab_options.get('schema')==school_schema and step<MATURE_GUARD_START:
+                # This was a mature-actor abort, not a cold learning test.
+                # Preserve all evidence while novices discover balance.
+                failure=None
             if failure:
                 observer.flush(reason="scaffold_catastrophic_abort",force=True)
                 write_json(run_dir/"scaffold_abort.json",dict(step=int(step),reason=failure,

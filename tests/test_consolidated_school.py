@@ -37,10 +37,10 @@ def test_cold_memory_and_resume_guard(tmp_path):
 
 def test_qualification_requires_each_exam_80():
     cells={("pulse",family+"/a","mission"):(100,100) for family in ("resilience","slope","control","step","command","transition")}
-    cells.update({("signed_stairs",f"step_up/{float(h)}mm","traversed_5frame"):(10,10) for h in (48,60,80)})
+    cells.update({("signed_stairs",f"step_up/{float(h)}mm","safe_traversal"):(10,10) for h in (48,60,80)})
     d={seed:dict(cells) for seed in s.EXAM_SEEDS}
     assert s.qualification(d)["pass_all"]
-    d[s.EXAM_SEEDS[0]][("signed_stairs","step_up/80.0mm","traversed_5frame")]=(0,10)
+    d[s.EXAM_SEEDS[0]][("signed_stairs","step_up/80.0mm","safe_traversal")]=(0,10)
     assert not s.qualification(d)["pass_all"]
 
 def test_intermediate_checkpoint_is_not_graduation(tmp_path):

@@ -6,6 +6,7 @@ only at registered, completed same-run stage boundaries.
 """
 from pathlib import Path
 import hashlib,json
+from dataclasses import asdict
 
 SCHEMA="emu_school_v1"
 MODEL="21b5856b7a248e5d5b988e2735255d57ec79bae1a7cab0bcb72f481bfc36f470"
@@ -24,6 +25,10 @@ LIBRARY_CAP=16384
 HISTORICAL_STUDY="specialist-lab-v2-2fe05ec77832"
 HISTORICAL_DEMO="6a2ef5bc3c5fa9ba99c512105500fcc6362eaaa1ec9dcf5c96f1ff6197718a86"
 HISTORICAL_ROWS=7944
+RECIPE_SHA256="71bdfa76589372d1a20b40e04a465c1b6782e368be46260be0ed9b25d66eb606"
+# The prior catastrophic lesson guard assumed an already mature 120M actor.
+# Novices may fail; physical torque/fall/nonfinite/rollback checks remain active.
+MATURE_GUARD_START=STAGES[1]
 RECIPE=(
     "--profile","sim2real","--envs","4096","--device","cuda",
     "--pitch-deg","8","--terrain-actor","--terrain-step-max-m",".055",
@@ -52,6 +57,12 @@ def sha(path):
         for b in iter(lambda:f.read(1048576),b""):h.update(b)
     return h.hexdigest()
 def read(path):return json.loads(Path(path).read_text())
+def validate_recipe(config):
+    data=asdict(config)
+    for k in ("steps","run_dir","resume","device","seed"):data.pop(k)
+    digest=hashlib.sha256(json.dumps(data,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+    if digest!=RECIPE_SHA256:raise RuntimeError("Consolidated physical/teaching recipe differs from the proven B recipe: "+digest)
+
 def identify(config):
     run=Path(config.run_dir).resolve()
     root=run.parent.parent
@@ -126,6 +137,6 @@ def qualification(counts):
     def pulse(family=None):return ratio(lambda k:k[0]=="pulse" and k[2]=="mission" and (family is None or k[1].startswith(family+"/")))
     scores=dict(overall=pulse(),resilience=pulse("resilience"),slope=pulse("slope"),control=pulse("control"))
     for h in (48,60):
-        scores[f"up{h}"]=ratio(lambda k:k[0]=="signed_stairs" and k[1]==f"step_up/{float(h)}mm" and k[2]=="traversed_5frame")
-    repeat=all(c.get(("signed_stairs","step_up/80.0mm","traversed_5frame"),(0,0))[0]>0 for c in counts.values())
+        scores[f"up{h}"]=ratio(lambda k:k[0]=="signed_stairs" and k[1]==f"step_up/{float(h)}mm" and k[2]=="safe_traversal")
+    repeat=all(c.get(("signed_stairs","step_up/80.0mm","safe_traversal"),(0,0))[0]>0 for c in counts.values())
     return dict(scores=scores,goals=GOALS,repeat80=repeat,pass_all=repeat and all(scores[k]>=v for k,v in GOALS.items()))

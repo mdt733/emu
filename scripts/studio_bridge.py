@@ -28,7 +28,12 @@ def studio_state(checkout):
 
 
 def companion_command(checkout, env):
-    if env.get("EMU_STUDIO_UI_REV")=="eta-v7-nn-scaffold": return None
+    rev=env.get("EMU_STUDIO_UI_REV")
+    if rev=="school-v1":return None
+    if rev=="eta-v7-nn-scaffold":
+        try:is_school=json.loads((Path(checkout)/"launch.json").read_text()).get("module")=="scripts.consolidated_school"
+        except (OSError,ValueError):is_school=False
+        if not is_school:return None
     state=studio_state(checkout)
     if state is None: return None
     checkout=Path(checkout).resolve()

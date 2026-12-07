@@ -86,6 +86,7 @@ def seal_stage(root,name,target,commit):
     from emu.adaptive_scaffold import AdaptiveScaffold
     run=root/"runs"/name;out=stage_folder(root,name,target);out.mkdir(parents=True,exist_ok=True)
     cfg=TrainingConfig.load(run/"training_config.json")
+    validate_recipe(cfg)
     ck=run/"checkpoints"/"final.pkl";payload=load_checkpoint(ck,expected_sensor_contract=training_sensor_contract(cfg))
     meta=payload["meta"];t=meta.get("movement_lab",{})
     mem=read(library_folder(root,name,target)/"library.json")
@@ -153,7 +154,17 @@ def evaluate_release(root,status):
             folder=root/("evidence" if i==0 else "secondary")/name
             if not (folder/"endpoint.json").is_file():continue
             q=read(folder/"endpoint.json");require_files(folder,q["files"])
-            cells,_=_exam_cells(q,seed);counts[seed]=cells
+            cells,_=_exam_cells(q,seed)
+            # Qualification requires crossing AND full-horizon survival in
+            # the same raw physical attempt, not two separate marginal counts.
+            matrix=folder/f"stairs-{seed}"/"matrix_worlds.csv"
+            with matrix.open(newline="") as fp:
+                raw=list(csv.DictReader(fp))
+            for h in (48,60,80):
+                selected=[r for r in raw if r["kind"]=="step_up" and abs(float(r["exact_step_m"])*1000-h)<.001]
+                if len(selected)!=10 or any(r[k] not in ("True","False") for r in selected for k in ("survived","traversed_5frame")):raise RuntimeError("Missing raw safe traversal evidence")
+                cells[("signed_stairs",f"step_up/{float(h)}mm","safe_traversal")]=(sum(r["survived"]=="True" and r["traversed_5frame"]=="True" for r in selected),len(selected))
+            counts[seed]=cells
             for key,(k,n) in sorted(cells.items()):
                 rows.append(dict(student=name,exam_seed=seed,exam=key[0],task=key[1],gate=key[2],passes=k,attempts=n))
         if set(counts)==set(EXAM_SEEDS):results[name]=qualification(counts)
@@ -192,7 +203,7 @@ def go(root,parent):
     root.mkdir(parents=True,exist_ok=True)
     spec=dict(schema=SCHEMA,source_commit=commit,model_sha256=MODEL,recipe=list(RECIPE),stages=list(STAGES),students=list(STUDENTS),
         arms=ARMS,worlds=WORLDS,rollout=ROLLOUT,target=TARGET,parent_step=0,exam_seeds=list(EXAM_SEEDS),speed_seeds=list(SPEED_SEEDS),
-        goals=GOALS,historical_demo_sha256=HISTORICAL_DEMO,historical_root=str(parent),initialization="random",total_steps=TARGET*len(STUDENTS))
+        goals=GOALS,recipe_sha256=RECIPE_SHA256,mature_guard_start=MATURE_GUARD_START,historical_demo_sha256=HISTORICAL_DEMO,historical_root=str(parent),initialization="random",total_steps=TARGET*len(STUDENTS))
     with locked(root):
         if (root/"study.json").is_file():
             if read(root/"study.json")!=spec:raise RuntimeError("Study registration changed")
@@ -243,6 +254,19 @@ def go(root,parent):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root",type=Path,required=True);p.add_argument("--parent-root",type=Path,default=Path.home()/"emu-data/studies"/HISTORICAL_STUDY)
+    mode=p.add_mutually_exclusive_group();mode.add_argument("--plan",action="store_true");mode.add_argument("--preflight",action="store_true");mode.add_argument("--gpu-smoke",action="store_true")
     a=p.parse_args()
+    if a.plan:
+        print(json.dumps(dict(students=STUDENTS,stages=STAGES,worlds=WORLDS,recipe=RECIPE,goals=GOALS,total_steps=TARGET*len(STUDENTS),historical_demo_sha256=HISTORICAL_DEMO),indent=2));return
+    if a.preflight or a.gpu_smoke:
+        os.environ["EMU_PHYSICAL_PROFILE"]="h40-spring-only"
+        os.environ.pop("EMU_COLD_SCHOOL_MILESTONES",None)
+        root=root_checked(a.root);commit=source();verify_model()
+        for name in STUDENTS:
+            if not (root/"runs"/name/"training_config.json").is_file():call("-m","emu.cli","train","--check-resume-only",*args_for(root,name,STAGES[0]))
+        if a.gpu_smoke:
+            root.mkdir(parents=True,exist_ok=True)
+            with locked(root):acceptance(root,commit)
+        print("CONSOLIDATED SCHOOL PREFLIGHT PASS");return
     with legacy_eta_monitor(a.root):go(a.root,a.parent_root)
 if __name__=="__main__":main()
