@@ -6,18 +6,21 @@ Consolidation did complete at 260,046,848 world steps but did not qualify. Prese
 
 New isolated branch research/climbing-momentum-v1. Compare both historical B specialists (346,554,368) and consolidated 180M/260M actors. Source and model verified; consolidated actor hashes pinned from the supplied results ZIP, historical actor digests verified against their local sealed training receipts (not independently pinned here). 0/32/40/48/60/80/100 mm, .10/.16/.25/.30/.35/.40/.45/.50 m/s, seven paired birth keys per cell, two fresh seeds 70601/70602, 3,136 total worlds. Identical fixture evaluator and normal .012m clearance, no external assistance or servo residual, no PPO. Flat survival is not climbing success; consult achieved speed and progress. Record actual pre-contact velocity, contact and traversal gates, survival, live-frame torque/wrench audit and selected mechanical traces. An optional separately labelled fixed clearance intervention (--lift-mm 36/60/80) is not qualification. No new teacher library is produced by this diagnostic.
 
-From WSL, with the existing CUDA virtual environment and the earlier studies intact:
+## Studio launch
+
+The branch now publishes a Studio launch manifest for the momentum diagnostic. One-time restart is required because the previous Studio server fetches the older consolidated branch. Close the idle Studio with Ctrl-C, then from WSL:
 
 ```bash
 cd ~/emu
 git fetch origin research/climbing-momentum-v1
-git worktree add --detach ~/emu-momentum FETCH_HEAD
-cd ~/emu-momentum
-~/emu/.venv/bin/python -m scripts.climbing_momentum --output ~/emu-data/studies/climbing-momentum-v1 &&
-~/emu/.venv/bin/python -m zipfile -c ~/emu-data/results-climbing-momentum-v1.zip ~/emu-data/studies/climbing-momentum-v1
+git worktree add --detach ~/emu-momentum-studio FETCH_HEAD
+cd ~/emu-momentum-studio
+~/emu/.venv/bin/python -m scripts.studio --repo ~/emu
 ```
 
-CLI only at this point; do not use the unchanged consolidated Studio launch manifest for this branch. Output root must not already exist. All actor artifacts checked before creating output. Results contain plan, per-world CSV, representative traces and receipt on completion. No automatic resume or checkpoint modification. Host-side matrix/metric regression tests added, not executed in this environment; actual CUDA fixture and actor loading require operator PC. Diagnostic traces have their own file layout and are not wired into Studio recordings yet.
+Open http://localhost:8770 and choose Get update & run. Studio fetches the research branch, launches an isolated source-pinned worktree, holds the GPU lock, shows 16 completed batches and measured ETA after the first batch, and downloads results-climbing-momentum-v1.zip from the new study directory. Zero PPO steps; 98 concurrent worlds per batch, two seeds per batch. The final ZIP is published atomically after all 3,136 rows are written. The standard viewer cannot load these frozen diagnostic traces yet, so training preview is disabled. Resume is intentionally disabled (no checkpoint writes); preserve or rename a partial diagnostic output before rerunning. The original consolidated and specialist studies must remain in their pinned directories. CLI mode remains available through scripts.climbing_momentum.
+
+Host tests and GPU validation are separate; CUDA actor loading and simulation must run on the operator PC.
 
 ## Follow-up branches (not yet registered for training)
 

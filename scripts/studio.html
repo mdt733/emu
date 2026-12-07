@@ -172,19 +172,19 @@ function render(d){
   put("worlds",fm?fm.worlds.toLocaleString()+" worlds":"—");put("budget",fm?million((fm.target_step-fm.parent_step)*fm.students.length)+" steps":"—");
   show("busy",!!d.busy);put("busy",d.busy?"Working: "+d.busy+"…":"");
   show("error",!!(requestError||d.error));put("error",requestError||d.error||"");
-  $("run").disabled=!sel||d.active||!!d.busy;$("resume").disabled=!job||d.active||!!d.busy;
+  $("run").disabled=!sel||d.active||!!d.busy;$("resume").disabled=!job||d.active||!!d.busy||fm?.module==="scripts.climbing_momentum";
   $("updateRun").disabled=d.active||!!d.busy;$("update").disabled=!!d.busy;
-  $("stop").disabled=!d.can_stop;$("viewBtn").disabled=!!d.busy||(!sel&&!job);
+  $("stop").disabled=!d.can_stop;$("viewBtn").disabled=!!d.busy||(!sel&&!job)||fm?.module==="scripts.climbing_momentum";
   show("monitorNotice",!!d.monitor);if(d.monitor)for(const id of ["run","resume","updateRun","update","stop","viewBtn"])$(id).disabled=true;
   const students=d.students||[],done=students.filter(s=>s.endpoint).length;
   put("finished",students.length?done+" / "+students.length:"—");
   const p=d.progress,overall=p&&p.training_total?100*p.training_done/p.training_total:0;
   renderEta(p?.eta,job);
   if(p?.eta_error)put("etaNote","Forecast unavailable: "+p.eta_error);
-  if(p?.diagnostic)put("finished",p.sealed+" / "+p.students_total+" cases");
+  if(p?.diagnostic)put("finished",p.sealed+" / "+p.students_total+(fm?.module==="scripts.climbing_momentum"?" actors":" cases"));
   $("totalProgress").style.width=overall+"%";put("totalPercent",overall.toFixed(1)+"%");
   put("overallLabel",p?.diagnostic?"Diagnostic campaign":"Overall training");
-  put("totalSteps",p?(p.diagnostic?p.training_done+" / "+p.training_total+" sealed cases":million(p.training_done)+" / "+million(p.training_total)+" additional world steps"):"Waiting for training");
+  put("totalSteps",p?(p.diagnostic?p.training_done+" / "+p.training_total+(fm?.module==="scripts.climbing_momentum"?" completed batches":" sealed cases"):million(p.training_done)+" / "+million(p.training_total)+" additional world steps"):"Waiting for training");
   if(p?.diagnostic)put("budget",p.diagnostic_budget||"18 frozen exam cases + 3 two-update audits");
   const phasePct=p&&p.total?100*p.done/p.total:0;
   put("phase",p?(p.phase+(p.student?" · "+p.student:"")):"Waiting");
@@ -197,7 +197,7 @@ function render(d){
   if($("autoStudent").checked||!students.find(s=>s.name===chosen))chosen=(students.find(s=>!s.endpoint&&s.history.length)||students.find(s=>!s.endpoint)||students[students.length-1])?.name;
   const list=$("students");list.replaceChildren();
   if(!students.length)list.append(node("p","Waiting for launch manifest","empty"));
-  for(const s of students){const row=node("div",null,"student"),btn=node("button",s.name,s.name===chosen?"selected":""),bar=node("div",null,"bar"),fill=node("span");fill.style.width=(100*s.progress)+"%";bar.append(fill);btn.onclick=()=>{$("autoStudent").checked=false;chosen=s.name;render(current)};row.append(btn,bar,node("span",s.endpoint?"Sealed":s.final_checkpoint?"Exam pending":s.history.length?Math.round(s.progress*100)+"%":"Waiting","label"));list.append(row)}
+  for(const s of students){const row=node("div",null,"student"),btn=node("button",s.name,s.name===chosen?"selected":""),bar=node("div",null,"bar"),fill=node("span");fill.style.width=(100*s.progress)+"%";bar.append(fill);btn.onclick=()=>{$("autoStudent").checked=false;chosen=s.name;render(current)};row.append(btn,bar,node("span",s.endpoint?"Sealed":s.final_checkpoint?"Exam pending":(s.history.length||p?.diagnostic)?Math.round(s.progress*100)+"%":"Waiting","label"));list.append(row)}
   inspect(students.find(s=>s.name===chosen));
   const log=$("log");if(log.textContent!==d.log&&d.log){log.textContent=d.log;if($("follow").checked)log.scrollTop=log.scrollHeight}
   put("command",job?.command?job.command.map(x=>JSON.stringify(x)).join(" "):"No launch yet.");
@@ -208,7 +208,7 @@ function render(d){
   const viewerUrl="http://127.0.0.1:8771/"+(previewRequest?"?"+new URLSearchParams(previewRequest).toString():"");
   if(ready&&(!viewLoaded||loadedViewerUrl!==viewerUrl)){$("viewerFrame").src=viewerUrl;$("viewLink").href=viewerUrl;loadedViewerUrl=viewerUrl;show("viewerFrame",true);show("sceneStart",false);viewLoaded=true}
   if(!ready&&viewLoaded){$("viewerFrame").removeAttribute("src");show("viewerFrame",false);show("sceneStart",true);viewLoaded=false}
-  $("previewBtn").disabled=$("sweepBtn").disabled=!!d.monitor||!!d.busy||!chosen;
+  $("previewBtn").disabled=$("sweepBtn").disabled=!!d.monitor||!!d.busy||!chosen||fm?.module==="scripts.climbing_momentum";
   put("resultState",d.result_ready?"Final results archive ready":d.partial_ready?"Partial evidence available":"Awaiting experiment");put("resultPath",focus?focus.root+"/"+fm.result:"The registered results archive will appear here.");show("download",!!d.result_ready);show("partialDownload",!!d.partial_ready);
 }
 async function poll(){

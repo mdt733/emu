@@ -1,22 +1,25 @@
 {
   "schema": "emu.launch.v1",
-  "id": "consolidated-school-v2",
-  "title": "EMU · one consolidated cold-start school",
-  "description": "One random-init learner, historical targeted memory after 20M, own discovery refreshes at 120M/180M, progressively taller dedicated practice through 100mm, final at 260M. No inherited weights, tournament or automatic promotion.",
-  "module": "scripts.consolidated_school",
+  "id": "climbing-momentum-v1",
+  "title": "EMU · climbing momentum research",
+  "description": "Four frozen brains, 0–100 mm obstacles, eight commanded speeds from 0.10–0.50 m/s, paired fresh births. 3,136 trials; zero PPO, residuals or external assistance. Preserves all historical checkpoints.",
+  "module": "scripts.climbing_momentum",
   "args": [
-    "--root",
+    "--output",
     "{study_root}",
     "--parent-root",
     "{parent_root}"
   ],
-  "parent_study": "specialist-lab-v2-2fe05ec77832",
-  "result": "results-consolidated-school-v2.zip",
-  "worlds": 4096,
+  "parent_study": "consolidated-school-v2-3784ae75694d",
+  "result": "results-climbing-momentum-v1.zip",
+  "worlds": 98,
   "students": [
-    "school-s9701"
+    "school-180M",
+    "school-260M",
+    "B-s9501",
+    "B-s9502"
   ],
   "parent_step": 0,
-  "target_step": 260046848,
+  "target_step": 4,
   "profile": "h40-spring-only"
 }

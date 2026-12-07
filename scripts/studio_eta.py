@@ -125,6 +125,9 @@ def forecast(focus,students,status,log,state,now=None):
                     finish_unix=None,current_seconds=0,rate=None,components=[],timeline=[],
                     note="Results archive complete",sample_counts={},stale=False)
     if not active: return None
+    if m.get("module")=="scripts.climbing_momentum":
+        from scripts.momentum_progress import diagnostic_eta
+        return diagnostic_eta(focus,now)
     if m.get("module")=="scripts.consolidated_school":
         from scripts.school_progress import school_eta
         return school_eta(focus,students,status,now)

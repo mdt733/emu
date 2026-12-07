@@ -10,9 +10,13 @@ import gc
 import itertools
 import json
 import os
+import time
+import zipfile
 from pathlib import Path
 
 import numpy as np
+
+from scripts.momentum_progress import ACTORS, BATCHES, RESULT, write_status
 
 SCHOOL_SOURCE = "3784ae75694df77c425266cd0440e2c635ab5190"
 SPECIALIST_SOURCE = "2fe05ec778322ee0af84f8d06cb4a84c848198c4"
@@ -96,6 +100,8 @@ def run(studies, out, lift):
     import jax
 
     items = sources(studies)
+    if tuple(item[0] for item in items) != ACTORS or len(plan()) != BATCHES:
+        raise RuntimeError("Diagnostic matrix differs from Studio contract")
     authenticated = [(item[0], *authenticate(item)) for item in items]
     out.mkdir(parents=True,exist_ok=False)
     manifest = dict(source_commit=commit, model_sha256=MODEL, seeds=list(SEEDS), speeds=list(SPEEDS),
@@ -108,6 +114,8 @@ def run(studies, out, lift):
                 for name,path,digest,identity in authenticated])
     write_json(out/"plan.json",manifest)
     rows = []
+    status = dict(source_commit=commit, current=None, started=None, finished={})
+    write_status(out,status)
     for name,path,digest,identity in authenticated:
         params,norm,actor = load_exported_actor_for_exam(path)
         if (actor["artifact_sha256"] != digest or actor["source"] != identity
@@ -116,6 +124,10 @@ def run(studies, out, lift):
         dest = out/name; dest.mkdir()
         actor_rows=[]; clips=[]
         for batch,cells in enumerate(plan()):
+            case=f"{name}-batch-{batch+1}"
+            started=time.time()
+            status.update(current=case,started=started)
+            write_status(out,status)
             heights,commands,groups=packet(cells)
             n=len(heights)
             evaluate=evaluator(params,norm,actor,heights,commands)
@@ -152,21 +164,47 @@ def run(studies, out, lift):
                 del d,tr
             csv_out(dest/"worlds.csv",actor_rows)
             write_json(dest/"trajectories.json",clips)
-            print(f"{name}: batch {batch+1}/{len(plan())}, {len(actor_rows)} worlds",flush=True)
             del evaluate
             jax.clear_caches();gc.collect()
+            status["finished"][case]=dict(kind="exam",seconds=max(.001,time.time()-started))
+            status.update(current=None,started=None)
+            write_status(out,status)
+            print(f"{name}: batch {batch+1}/{len(plan())}, {len(actor_rows)} worlds",flush=True)
         rows.extend(actor_rows)
     expected=len(items)*len(HEIGHTS)*len(SPEEDS)*REPS*len(SEEDS)
     if len(rows)!=expected: raise RuntimeError("Incomplete momentum screen")
     csv_out(out/"worlds.csv",rows)
     write_json(out/"receipt.json",dict(**manifest,worlds=len(rows),
         files={str(p.relative_to(out)):sha(p) for p in out.rglob("*") if p.is_file()}))
+    archive(out)
+    print(f"Results ready: {out/RESULT}",flush=True)
+
+def archive(out):
+    if not (out/"receipt.json").is_file():
+        raise RuntimeError("Cannot package an unfinished diagnostic")
+    final=out/RESULT
+    temp=out/(RESULT+".partial")
+    if final.exists() or temp.exists():
+        raise RuntimeError("Diagnostic archive already exists")
+    files=sorted(p for p in out.rglob("*") if p.is_file())
+    with zipfile.ZipFile(temp,"x",compression=zipfile.ZIP_DEFLATED,compresslevel=3) as z:
+        for path in files:
+            z.write(path,path.relative_to(out))
+    os.replace(temp,final)
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--studies",type=Path,default=Path.home()/"emu-data/studies")
     p.add_argument("--output",type=Path,required=True)
     p.add_argument("--lift-mm",type=int,choices=(12,36,60,80),default=12)
-    a=p.parse_args();run(a.studies,a.output,a.lift_mm/1000)
+    p.add_argument("--parent-root",type=Path,help="Studio's pinned consolidated study")
+    a=p.parse_args()
+    studies=a.studies
+    if a.parent_root is not None:
+        parent=a.parent_root.resolve()
+        if parent.name!="consolidated-school-v2-3784ae75694d" or not parent.is_dir():
+            raise RuntimeError("Wrong consolidated study directory")
+        studies=parent.parent
+    run(studies.resolve(),a.output.resolve(),a.lift_mm/1000)
 
 if __name__=="__main__":main()

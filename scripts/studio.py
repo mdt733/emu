@@ -28,7 +28,7 @@ from scripts.studio_progress import progress, partial_archive
 from scripts.studio_eta import forecast
 from scripts.studio_scaffold_curve import read_curve
 
-BRANCH = "research/ks150-live-skill-school-v1"
+BRANCH = "research/climbing-momentum-v1"
 ORIGINS = {"https://github.com/mdt733/emu", "https://github.com/mdt733/emu.git",
            "git@github.com:mdt733/emu.git", "ssh://git@github.com/mdt733/emu.git"}
 SLUG = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}\Z")
@@ -260,6 +260,8 @@ class Studio:
             raise RuntimeError("A Studio-managed GPU campaign is already active")
         folder=self.worktree(selected)
         m=selected["manifest"]
+        if m["module"]=="scripts.climbing_momentum" and Path(selected["root"]).exists():
+            raise RuntimeError("Frozen diagnostic cannot resume; preserve or rename the existing output directory before rerunning")
         args=[selected["root"] if a=="{study_root}" else
               selected["parent"] if a=="{parent_root}" else a for a in m["args"]]
         if m["module"]!="scripts.consolidated_school" and not Path(selected["parent"]).is_dir():
