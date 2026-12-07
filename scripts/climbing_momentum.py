@@ -9,7 +9,15 @@ import argparse
 import gc
 import itertools
 import json
+import os
 from pathlib import Path
+
+# Match the original school runtime before importing any EMU modules.
+if os.environ.get("EMU_PHYSICAL_PROFILE","h40-spring-only") != "h40-spring-only":
+    raise RuntimeError("Momentum diagnostic requires h40-spring-only")
+os.environ["EMU_PHYSICAL_PROFILE"]="h40-spring-only"
+os.environ["EMU_UNIFIED_CONTINUOUS"]="cold-growth-approved"
+os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE","false")
 
 import numpy as np
 
@@ -80,6 +88,8 @@ def approach_metrics(tr, i):
                 first_contact_frame=int(contact[0]) if len(contact) else -1)
 
 def run(studies, out, lift):
+    from scripts.ks150_abc_school import source, verify_model
+    commit=source(); verify_model()
     from emu.ppo import configure_jax, require_backend
     configure_jax("cuda"); require_backend(False)
     from emu.policy_export import load_exported_actor_for_exam
@@ -88,11 +98,12 @@ def run(studies, out, lift):
     items = sources(studies)
     authenticated = [(item[0], *authenticate(item)) for item in items]
     out.mkdir(parents=True,exist_ok=False)
-    manifest = dict(model_sha256=MODEL, seeds=list(SEEDS), speeds=list(SPEEDS),
+    manifest = dict(source_commit=commit, model_sha256=MODEL, seeds=list(SEEDS), speeds=list(SPEEDS),
         heights_mm=list(HEIGHTS), reps=REPS, lift_m=lift, zero_residual=True,
         zero_external_assistance=True, school_source=SCHOOL_SOURCE,
         specialist_source=SPECIALIST_SOURCE,
         historical_pins="verified against local sealed training receipts",
+        flat_clip_success="survival only; consult speed error and progress for flat locomotion",
         actors=[dict(name=name,artifact_sha256=digest,source=identity)
                 for name,path,digest,identity in authenticated])
     write_json(out/"plan.json",manifest)
@@ -128,13 +139,16 @@ def run(studies, out, lift):
                         torque=np.asarray(tr["torque_nm"][:,i])[valid]
                         limits=np.asarray(tr["torque_limit_nm"][:,i])[valid]
                         if (not np.isfinite(wrench).all() or np.any(np.abs(wrench)>1e-6)
-                            or not np.isfinite(torque).all() or np.any(np.abs(torque)>limits+1e-4)):
+                            or not np.isfinite(torque).all() or not np.isfinite(limits).all() or np.any(np.abs(torque)>limits+1e-4)):
                             raise RuntimeError("Live frame physical audit failed")
                         actor_rows.append(dict(actor=name,batch=batch,seed=seed,rep=int(groups[i]),
                             world=i,height_mm=h,vx_mps=v,lift_m=lift,
                             trace_safe=int(trace_safe(tr,i)),**outcome(d,i),**approach_metrics(tr,i)))
+                # Mechanical diagnostics only, not a new imitation library.
+                # Omit duplicated observation history and full simulator states.
+                omit={"actor_obs","pre_qpos","pre_qvel","post_qpos","post_qvel"}
                 np.savez_compressed(dest/f"traces-{batch}-{seed}.npz",world=np.asarray(selected,dtype=np.int32),
-                    **{k:np.asarray(a)[:,selected] for k,a in tr.items()})
+                    **{k:np.asarray(a)[:,selected] for k,a in tr.items() if k not in omit})
                 del d,tr
             csv_out(dest/"worlds.csv",actor_rows)
             write_json(dest/"trajectories.json",clips)
