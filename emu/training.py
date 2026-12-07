@@ -418,9 +418,11 @@ def train(args: TrainingConfig) -> int:
     if env.obs_dim != obs_dim or env.sensor_contract != sensor_contract:
         raise RuntimeError('Observation contract mismatch between trainer and sensor environment')
     from scripts.movement_lab_contract import training_options
-    lab_options,lab_replay=training_options(args)
+    from scripts.specialist_lab_contract import training_options as specialist_options
+    lab_options,lab_replay=specialist_options(args)
+    if lab_options is None:lab_options,lab_replay=training_options(args)
     if lab_options is not None:
-        if resumed_step>245891072 and parent_meta.get('movement_lab')!=lab_options:
+        if resumed_payload is not None and not continuation and parent_meta.get('movement_lab')!=lab_options:
             raise RuntimeError('Movement lab replay/treatment differs from saved checkpoint')
         obs_meta['movement_lab']=lab_options
         env.movement_lab_lift=lab_options['vary_lift']

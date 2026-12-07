@@ -125,6 +125,9 @@ def forecast(focus,students,status,log,state,now=None):
                     finish_unix=None,current_seconds=0,rate=None,components=[],timeline=[],
                     note="Results archive complete",sample_counts={},stale=False)
     if not active: return None
+    if m.get("module")=="scripts.specialist_lab":
+        from scripts.specialist_lab_contract import lab_eta
+        return lab_eta(focus,students,status,now)
     if m.get("module")=="scripts.movement_lab":
         from scripts.movement_lab_contract import lab_eta
         return lab_eta(focus,students,status,now)
