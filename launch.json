@@ -1,29 +1,27 @@
 {
   "schema": "emu.launch.v1",
-  "id": "specialist-lab-v2",
-  "title": "EMU School of Specialists V2 · reverse learning",
-  "description": "Two L generalists, four matched treatments each. A/X specialist movement search, full-state reverse PPO in isolated fixture, targeted imitation of verified successes, two standard exam seeds and independent speed/height exam.",
-  "module": "scripts.specialist_lab",
+  "id": "consolidated-school-v1",
+  "title": "EMU consolidated school · cold-start qualification",
+  "description": "Six random-init students, same adaptive school. A practice only; B fixed targeted memory; C own movement discovery and memory. Four sealed stages, independent exams and real recorded climb viewer. No inherited checkpoints, no automatic promotion.",
+  "module": "scripts.consolidated_school",
   "args": [
     "--root",
     "{study_root}",
     "--parent-root",
     "{parent_root}"
   ],
-  "parent_study": "movement-discovery-lab-v1-e08b29a2cc72",
-  "result": "results-specialist-lab-v2.zip",
+  "parent_study": "specialist-lab-v2-2fe05ec77832",
+  "result": "results-consolidated-school-v1.zip",
   "worlds": 4096,
   "students": [
-    "A-s9501",
-    "B-s9501",
-    "C-s9501",
-    "D-s9501",
-    "D-s9502",
-    "C-s9502",
-    "B-s9502",
-    "A-s9502"
+    "A-s9701",
+    "B-s9701",
+    "C-s9701",
+    "C-s9702",
+    "B-s9702",
+    "A-s9702"
   ],
-  "parent_step": 304611328,
-  "target_step": 346554368,
+  "parent_step": 0,
+  "target_step": 240123904,
   "profile": "h40-spring-only"
 }

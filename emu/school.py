@@ -126,6 +126,6 @@ def qualification(counts):
     def pulse(family=None):return ratio(lambda k:k[0]=="pulse" and k[2]=="mission" and (family is None or k[1].startswith(family+"/")))
     scores=dict(overall=pulse(),resilience=pulse("resilience"),slope=pulse("slope"),control=pulse("control"))
     for h in (48,60):
-        scores[f"up{h}"]=ratio(lambda k:k[0]=="signed_stairs" and k[1]==f"uphill/{h}mm" and k[2]=="traversed_5frame")
-    repeat=all(c.get(("signed_stairs","uphill/80mm","traversed_5frame"),(0,0))[0]>0 for c in counts.values())
+        scores[f"up{h}"]=ratio(lambda k:k[0]=="signed_stairs" and k[1]==f"step_up/{float(h)}mm" and k[2]=="traversed_5frame")
+    repeat=all(c.get(("signed_stairs","step_up/80.0mm","traversed_5frame"),(0,0))[0]>0 for c in counts.values())
     return dict(scores=scores,goals=GOALS,repeat80=repeat,pass_all=repeat and all(scores[k]>=v for k,v in GOALS.items()))
