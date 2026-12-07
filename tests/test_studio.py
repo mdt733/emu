@@ -31,6 +31,7 @@ class StudioTests(unittest.TestCase):
         self.git("remote","add","origin","https://github.com/mdt733/emu.git")
         self.m=studio.manifest(MANIFEST.read_text())
         self.m["module"]="scripts.dummy"
+        self.m["args"]=["--root","{study_root}","--parent-root","{parent_root}"]
         (self.repo/"scripts").mkdir()
         (self.repo/"scripts/dummy.py").write_text(
             "import pathlib,sys,time\n"

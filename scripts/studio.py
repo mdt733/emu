@@ -302,6 +302,8 @@ class Studio:
                 self.viewer=None
         if not selected:
             raise RuntimeError("Fetch a revision before opening the viewer")
+        if selected["manifest"]["module"]=="scripts.climbing_momentum":
+            raise RuntimeError("Frozen momentum recordings are not yet connected to the live training viewer")
         folder=self.worktree(selected)
         root=Path(selected["root"])/"runs"
         args=[str(self.python),"-m","emu.cli","viewer",str(folder/"showcase/champion.emupolicy"),
@@ -400,6 +402,8 @@ class Studio:
             parent,target=m["parent_step"],m["target_step"]
             for row in rows:
                 row["progress"]=(status["student_steps"][row["name"]]-parent)/(target-parent)
+                if m["module"]=="scripts.climbing_momentum":
+                    row["endpoint"]=status["student_steps"][row["name"]]==target
         return dict(selected=selected,job=job,busy=busy,error=error,active=active,
                     monitor=self.monitor,progress=status,partial_ready=bool(job),
                     can_stop=not self.monitor and self.proc is not None and self.proc.poll() is None,

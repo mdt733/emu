@@ -182,6 +182,13 @@ def partial_archive(focus,log_path,status):
                 for p in sorted((root/"cases").rglob("*")):
                     if p.is_file() and p.suffix in (".json",".csv",".npz"):
                         copy(p,str(p.relative_to(root)))
+            if m.get("module")=="scripts.climbing_momentum":
+                for name in ("plan.json","diagnostic-progress.json","worlds.csv","receipt.json"):
+                    copy(root/name,name)
+                for name in m["students"]:
+                    for p in sorted((root/name).glob("*")):
+                        if p.suffix in (".csv",".json",".npz"):
+                            copy(p,str(p.relative_to(root)))
             # Only receipt and raw exam/evidence files; never binary policies.
             for p in sorted((root/"evidence").rglob("*")):
                 if p.is_file() and p.suffix in (".json",".jsonl",".csv",".zip"):
