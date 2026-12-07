@@ -429,6 +429,8 @@ def train(args: TrainingConfig) -> int:
             raise RuntimeError('Movement lab replay/treatment differs from saved checkpoint')
         obs_meta['movement_lab']=lab_options
         env.movement_lab_lift=lab_options['vary_lift']
+        if lab_options.get("schema")==school_schema:
+            env.skill_uphill_practice_heights=tuple(h/1000 for h in lab_options["practice_heights_mm"])
         meta['movement_lab']=lab_options
         write_json(run_dir/'run_meta.json',meta)
         print(f'{LOG_PREFIX} MOVEMENT LAB '+str(lab_options),flush=True)
@@ -549,6 +551,15 @@ def train(args: TrainingConfig) -> int:
         print(f'{LOG_PREFIX} V6: restored registered adaptive scaffold teacher at {resumed_step:,}',flush=True)
     elif scaffold_teacher is not None and same_run_resume and resumed_payload is not None:
         scaffold_teacher=AdaptiveScaffold.from_state_dict(parent_meta.get('adaptive_scaffold_teacher'),resumed_step)
+        if lab_options and lab_options.get('schema')==school_schema:
+            old=parent_meta.get('movement_lab',{}).get('practice_heights_mm')
+            new=lab_options['practice_heights_mm']
+            if old!=new:
+                from .school import move_teacher
+                if resumed_step!=lab_options['stage_start'] or old is None:
+                    raise RuntimeError("Unexpected change of physical lesson identity")
+                scaffold_teacher=move_teacher(scaffold_teacher,old,new)
+                print(f'{LOG_PREFIX} SCHOOL teacher remapped by height: {old} -> {new}',flush=True)
     def teacher_meta(step):
         out={}
         if teacher is not None: out['live_recovery_teacher']=teacher.state_dict(step)
@@ -810,7 +821,8 @@ def train(args: TrainingConfig) -> int:
                     source_commit=source_provenance_from_env().get('git_commit',''),
                     recovery_bins=RECOVERY_BINS, edge_directions=EDGE_DIRS,
                     field_evidence_from_taught=args.field_evidence_from_taught,
-                    uphill_profile=args.skill_uphill_profile)
+                    uphill_profile=args.skill_uphill_profile,
+                    practice_override=env.skill_uphill_practice_heights if lab_options and lab_options.get('schema')==school_schema else None)
                 if args.live_skill_observer else None)
     if observer is not None and lab_options is not None:
         observer.header['movement_lab']=lab_options

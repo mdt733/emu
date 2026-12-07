@@ -76,6 +76,7 @@ def main():
     from emu.live_skill_uphill import UPHILL_PROFILES, DISCOVERY_PROFILES, uphill_share_cap
     p.add_argument("--uphill-profile",choices=UPHILL_PROFILES,default="ladder")
     p.add_argument("--novice-fall-relief",action="store_true")
+    p.add_argument("--school-tall-smoke",action="store_true")
     p.add_argument("--movement-lab-smoke",action="store_true",help="Bounded varied clearance, raised std and replay gradient acceptance")
     p.add_argument("--recovery-reference-share",type=float,default=.15)
     p.add_argument("--recovery-practice-share",type=float,default=.15)
@@ -231,6 +232,10 @@ def main():
         params.update({f"skill_uphill_stage_{i}":float((2,4,5)[i%3] if a.uphill_profile=="engagement" else 2) for i in range(6)})
         params.update({f"skill_uphill_bonus_{i}":4. for i in range(6)})
     if a.movement_lab_smoke:env.movement_lab_lift=True
+    if a.school_tall_smoke:
+        if not a.movement_lab_smoke:raise ValueError("Tall school smoke needs combined acceptance")
+        from emu.school import practice_for,TARGET
+        env.skill_uphill_practice_heights=practice_for(TARGET)
     packet=env.params_array(params)
     state,obs=env.reset(params)
     if a.abc_refresher_smoke:
@@ -301,7 +306,7 @@ def main():
         assert np.all(np.asarray(state.academy_active)[active])
         assert np.all(np.asarray(state.step_i)[active]==0)
         np.testing.assert_allclose(np.asarray(state.academy_birth_lip_m)[active],
-            assigned_height(np,ids[active],UP_HEIGHTS_M,practice_heights(a.uphill_profile)),atol=5e-5)
+            assigned_height(np,ids[active],UP_HEIGHTS_M,env.skill_uphill_practice_heights),atol=5e-5)
         if a.uphill_profile=="scaffold-transfer":
             from emu.scaffold_transfer import audit_reset_geometry
             seen=audit_reset_geometry(ids,state.skill_transfer_birth_variant,state.data.qpos)
@@ -530,7 +535,8 @@ def main():
             live_observer=LiveSkillObserver(live_temp.name,start_step=0,worlds=a.worlds,
                 field_shape=live_field.shape,field_bounds=live_field.bounds,
                 recovery_bins=RECOVERY_BINS,edge_directions=EDGE_DIRS,
-                source_commit="bounded_gpu_acceptance",uphill_profile=a.uphill_profile)
+                source_commit="bounded_gpu_acceptance",uphill_profile=a.uphill_profile,
+                practice_override=env.skill_uphill_practice_heights if a.school_tall_smoke else None)
             if a.uphill_profile in ("scaffold-control","scaffold-train","scaffold-adaptive","scaffold-transfer"):
                 live_observer.header["scaffold_weight_audit"]=env.scaffold_weight_audit
             if a.movement_lab_smoke:
@@ -579,7 +585,7 @@ def main():
                 ordinary_falls+=int((fell & ~eligible).sum())
             assert ids.shape==(32,a.worlds) and active.any()
             np.testing.assert_allclose(m["skill_first_birth_lip_m"][active],
-                assigned_height(np,ids[active].astype(int),UP_HEIGHTS_M,practice_heights(a.uphill_profile)),atol=5e-5)
+                assigned_height(np,ids[active].astype(int),UP_HEIGHTS_M,env.skill_uphill_practice_heights),atol=5e-5)
             if a.uphill_profile in DISCOVERY_PROFILES:
                 extra={k:np.asarray(v) for k,v in jax.device_get({k:metrics[k] for k in (
                     "skill_style_removed","reward_weighted_clearance","reward_weighted_smoothness")}).items()}

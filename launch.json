@@ -2,7 +2,7 @@
   "schema": "emu.launch.v1",
   "id": "consolidated-school-v2",
   "title": "EMU · one consolidated cold-start school",
-  "description": "One randomly initialized learner, proven school recipe, authenticated targeted movement library after 20M, one own-actor discovery refresh at 120M, finish at 160M. Independent qualification and recorded climbs. No tournament, inherited network, or automatic promotion.",
+  "description": "One random-init learner, historical targeted memory after 20M, own discovery refreshes at 120M/180M, progressively taller dedicated practice through 100mm, final at 260M. No inherited weights, tournament or automatic promotion.",
   "module": "scripts.consolidated_school",
   "args": [
     "--root",
@@ -17,6 +17,6 @@
     "school-s9701"
   ],
   "parent_step": 0,
-  "target_step": 160038912,
+  "target_step": 260046848,
   "profile": "h40-spring-only"
 }

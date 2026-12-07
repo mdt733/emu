@@ -31,7 +31,7 @@ class LiveSkillObserver:
     def __init__(self, folder, *, start_step, worlds, field_shape, field_bounds,
                  source_commit, window_steps=WINDOW_STEPS,
                  recovery_bins=6, edge_directions=(), field_evidence_from_taught=False,
-                 uphill_profile='ladder'):
+                 uphill_profile='ladder',practice_override=None):
         if worlds <= 0 or window_steps <= 0:
             raise ValueError("Invalid observer dimensions")
         folder = Path(folder)
@@ -42,6 +42,8 @@ class LiveSkillObserver:
         from .live_skill_uphill import uphill_heights,practice_heights,UP_DISCOVERY_SPEEDS,UP_FRAMES,UP_VX,UP_APPROACH_M,UP_SENSOR_SCALE
         self.uphill_profile=uphill_profile
         self.uphill_heights=uphill_heights(uphill_profile)
+        self.practice_heights=tuple(practice_heights(uphill_profile) if practice_override is None else practice_override)
+        if len(self.practice_heights)!=6 or any(not 0<h<=.100001 for h in self.practice_heights):raise ValueError('Invalid practice heights')
         self.header = dict(schema=SCHEMA, worlds=int(worlds),
                            uphill_heights_m=list(self.uphill_heights),uphill_horizon_frames=UP_FRAMES,
                            uphill_vx_mps=UP_VX,uphill_approach_m=UP_APPROACH_M,
@@ -66,7 +68,7 @@ class LiveSkillObserver:
         if self.uphill_profile in ('engagement','discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train','scaffold-adaptive','scaffold-transfer'):
             self.header['uphill_profile']=self.uphill_profile
         if self.uphill_profile in ('discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train','scaffold-adaptive','scaffold-transfer'):
-            self.header['uphill_practice_heights_m']=list(practice_heights(uphill_profile))
+            self.header['uphill_practice_heights_m']=list(self.practice_heights)
             self.header['uphill_practice_speeds_mps']=list(UP_DISCOVERY_SPEEDS)
             from .live_skill_uphill import UP_LIFT_TARGETS_M
             self.header['uphill_practice_lift_commands_m']=list(UP_LIFT_TARGETS_M if uphill_profile=='lift-discovery' else (.012,))
@@ -388,7 +390,7 @@ class LiveSkillObserver:
                 raise ValueError('Invalid uphill cohort identity')
             if fixed.any():
                 from .live_skill_uphill import assigned_height,practice_heights
-                expected=assigned_height(np,ids[fixed],self.uphill_heights,practice_heights(self.uphill_profile))*1000.
+                expected=assigned_height(np,ids[fixed],self.uphill_heights,self.practice_heights)*1000.
                 if not np.allclose(lip[fixed],expected,atol=.05):
                     raise ValueError('Physical uphill lip mismatch')
                 length=terminal('episode_length')

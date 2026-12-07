@@ -13,8 +13,31 @@ MODEL="21b5856b7a248e5d5b988e2735255d57ec79bae1a7cab0bcb72f481bfc36f470"
 WORLDS=4096
 ROLLOUT=32
 BATCH=WORLDS*ROLLOUT
-STAGES=tuple(((n+BATCH-1)//BATCH)*BATCH for n in (20_000_000,120_000_000,160_000_000))
+STAGES=tuple(((n+BATCH-1)//BATCH)*BATCH for n in (20_000_000,120_000_000,180_000_000,260_000_000))
 TARGET=STAGES[-1]
+# Only dedicated exact-seam practice changes. Sentinel and ordinary
+# terrain caps remain fixed. Heights are immutable within each stage.
+PRACTICE_HEIGHTS_MM=((28,30,32,34,38,48),(28,30,32,34,38,48),
+                     (28,32,40,48,60,80),(32,48,60,72,80,100))
+def practice_for(target):
+    return tuple(h/1000 for h in PRACTICE_HEIGHTS_MM[STAGES.index(target)])
+def practice_at(start):
+    return practice_for(next(s for s in STAGES if s>start))
+
+def move_teacher(teacher,old_heights,new_heights):
+    """Preserve dose/history by physical height, not slot index."""
+    from .adaptive_scaffold import AdaptiveScaffold
+    result=AdaptiveScaffold()
+    for i,h in enumerate(new_heights):
+        if h not in old_heights:continue
+        j=old_heights.index(h)
+        result.table[i]=teacher.table[j][:]
+        result.history[i]=[v[:] for v in teacher.history[j]]
+        result.pending[i]={k:v[:] for k,v in teacher.pending[j].items()}
+        result.confirm[i]=dict(teacher.confirm[j])
+        result.regressions[i]=teacher.regressions[j]
+    return result
+
 SEED=9701
 STUDENT=f"school-s{SEED}"
 STUDENTS=(STUDENT,)
@@ -106,14 +129,14 @@ def options(config,resumed_step,parent_meta):
     if len(obs)!=seal.get("rows"):raise RuntimeError("Stage memory row count mismatch")
     if idx==0 and (len(obs) or seal.get("external")):raise RuntimeError("Unexpected foundation replay")
     if idx==1 and (digest!=HISTORICAL_DEMO or len(obs)!=HISTORICAL_ROWS):raise RuntimeError("Historical library differs")
-    if idx==2:
+    if idx>=2:
         prior_path=library_folder(root,run.name,STAGES[1])/"demo.npz"
         if sha(prior_path)!=HISTORICAL_DEMO:raise RuntimeError("Original faculty changed")
         base_obs,base_act=load_memory(prior_path)
         if len(obs)<HISTORICAL_ROWS or not np.array_equal(obs[:HISTORICAL_ROWS],base_obs) or not np.array_equal(act[:HISTORICAL_ROWS],base_act):
             raise RuntimeError("Refresh must retain the entire original faculty")
     settings=dict(schema=SCHEMA,arm="school",seed=config.seed,stage_start=start,stage_target=target,
-        exploration_floor=.10,vary_lift=True,demo_weight=.30,library_sha256={"demo":digest},replay_rows={"demo":len(obs)})
+        practice_heights_mm=list(PRACTICE_HEIGHTS_MM[idx]),exploration_floor=.10,vary_lift=True,demo_weight=.30,library_sha256={"demo":digest},replay_rows={"demo":len(obs)})
     if config.resume:
         p=Path(config.resume).resolve()
         if p.parent!=(run/"checkpoints").resolve() or not start<=resumed_step<target or (parent_meta.get("source_provenance") or {}).get("git_commit")!=spec["source_commit"] or parent_meta.get("run_name")!=run.name:

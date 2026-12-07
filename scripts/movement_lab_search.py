@@ -34,7 +34,7 @@ def actor_setup(policy,seed,teacher_name=None,school_receipt=None):
         from scripts.ks150_abc_school import source as current_source
         receipt=json.loads(Path(school_receipt).read_text())
         name=receipt.get('student');source=current_source();step=receipt.get('step');pin=receipt.get('artifact_sha256')
-        if (name!=STUDENT or seed!=SEED or step!=STAGES[1]
+        if (name!=STUDENT or seed!=SEED or step not in STAGES[1:-1]
             or receipt.get('source_commit')!=source or receipt.get('schema')!=SCHEMA
             or receipt.get('actor_source')!=src or sha(policy)!=pin):
             raise RuntimeError("Wrong self-discovery source")

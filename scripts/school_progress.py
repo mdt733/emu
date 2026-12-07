@@ -22,7 +22,7 @@ def school_progress(focus,students,log,active,log_age=None):
         phase="Independent examination";detail=current;unit="exam";pd,pt=0,1
     elif "-at-" in current and not current.endswith("-development"):
         name,age=current.rsplit("-at-",1);target=int(age);idx=STAGES.index(target);start=STAGES[idx-1] if idx else 0
-        phase="Movement discovery" if start==STAGES[1] and not (library_folder(root,name,target)/"library.json").is_file() else "Student training"
+        phase="Movement discovery" if start in STAGES[1:-1] and not (library_folder(root,name,target)/"library.json").is_file() else "Student training"
         detail=current;unit="world steps";pd=max(0,steps.get(name,0)-start);pt=target-start
     else:
         phase="Qualification";detail=current or "Starting";unit="stages";pd,pt=0,1
@@ -39,7 +39,7 @@ def school_eta(focus,students,status,now):
     rate=statistics.median(rates) if rates else 38000.
     work=sum(max(0,TARGET-status["student_steps"].get(n,0)) for n in pending)
     starts=sum(not (stage_folder(root,n,s)/"training.json").is_file() for n in pending for s in STAGES)
-    searches=sum(not (library_folder(root,n,TARGET)/"library.json").is_file() for n in pending)
+    searches=sum(not (library_folder(root,n,s)/"library.json").is_file() for n in pending for s in STAGES[2:])
     exams=sum(stages.get(k)!="complete" for n in STUDENTS if stages.get(n) not in ("failed","skipped") for k in [*(f"{n}-at-{s}-development" for s in STAGES[1:-1]),*(f"{n}-{s}" for s in EXAM_SEEDS),n+"-speeds"])
     parts=[("training",work/rate),("startup",starts*55.),("discovery",searches*360.),("exams",exams*100.),("acceptance",0. if (root/"acceptance"/"combined.json").is_file() else 240.)]
     total=sum(v for _,v in parts)

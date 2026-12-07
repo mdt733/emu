@@ -442,12 +442,13 @@ def live_coverage(run,commit,plan=DEFAULT,profile=None):
                     torn.append(p.name)
                     break
                 raise
+            expected_practice=(plan.practice_at(row["start_step"]) if hasattr(plan,"practice_at") else practice_heights(profile))
             if (row["source_commit"]!=commit or row["worlds"]!=WORLDS
                     or not plan.parent_step<=row["start_step"]<row["end_step"]<=plan.target
                     or (profile!="ladder" and row.get("uphill_heights_m")!=list(uphill_heights(profile)))
                     or (profile in ("engagement","discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train","scaffold-adaptive","scaffold-transfer") and (row.get("uphill_profile")!=profile
                          or not isinstance(row.get("uphill_motion_reward_sums"),dict)))
-                    or (profile in ("discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train","scaffold-adaptive","scaffold-transfer") and row.get("uphill_practice_heights_m")!=list(practice_heights(profile)))
+                    or (profile in ("discovery","lift-discovery","style-discovery","scaffold-control","scaffold-train","scaffold-adaptive","scaffold-transfer") and row.get("uphill_practice_heights_m")!=list(expected_practice))
                     or (plan.name in ("freedom","retention","simplicity") and not isinstance(row.get("uphill_fall_cost_sums"),dict))
                     or row["world_frames"]!=row["end_step"]-row["start_step"]
                     or (previous is not None and row["start_step"]!=previous)):
@@ -496,7 +497,7 @@ def live_coverage(run,commit,plan=DEFAULT,profile=None):
             key=(p.name,row["policy_epoch"])
             g=groups.setdefault(key,dict(segment=p.name,policy_epoch=row["policy_epoch"],
                 start_step=row["start_step"],end_step=row["end_step"],world_frames=0,
-                reference_recovery_attempts=[0]*6,reference_uphill_attempts=[0]*6,
+                practice_heights_m=list(expected_practice),reference_recovery_attempts=[0]*6,reference_uphill_attempts=[0]*6,
                 recovery_reference_frames=[0]*6,uphill_reference_frames=[0]*6,
                 recovery_practice_frames=[0]*6,uphill_practice_frames=[0]*6))
             g["end_step"]=row["end_step"]

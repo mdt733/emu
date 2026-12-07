@@ -17,7 +17,7 @@ from scripts.studio_bridge import legacy_eta_monitor
 def atomic(path,value):
     tmp=path.with_suffix(".tmp");tmp.write_text(json.dumps(value,indent=2,allow_nan=False)+"\n");os.replace(tmp,path)
 def plan(step,seed=EXAM_SEEDS[0]):
-    return SimpleNamespace(name="scaffold",parent_step=0,target=step,profile="scaffold-transfer",exam_seed=seed)
+    return SimpleNamespace(name="scaffold",parent_step=0,target=step,profile="scaffold-transfer",exam_seed=seed,practice_at=practice_at)
 def args_for(root,name,target):
     from emu.checkpoint_io import find_resume
     run=root/"runs"/name
@@ -77,9 +77,13 @@ def stage_memory(root,parent,name,target,commit):
         # Keep all validated research memory. The one optional discovery
         # refresh adds examples from this learner, never replaces the base.
         prev=library_folder(root,name,start)/"demo.npz"
-        verify_faculty(prev)
+        old_seal=read(prev.parent/"library.json")
+        if sha(prev)!=old_seal["sha256"]:raise RuntimeError("Previous stage memory changed")
         obs,act=load_memory(prev)
-        sources=[dict(kind="historical",sha256=HISTORICAL_DEMO,rows=len(obs))]
+        base_obs,base_act=load_memory(verify_faculty(faculty_path(root)))
+        if len(obs)<HISTORICAL_ROWS or not np.array_equal(obs[:HISTORICAL_ROWS],base_obs) or not np.array_equal(act[:HISTORICAL_ROWS],base_act):
+            raise RuntimeError("Previous memory lost historical faculty")
+        sources=[dict(kind="previous_memory",sha256=old_seal["sha256"],rows=len(obs))]
         old=stage_folder(root,name,start);receipt=read(old/"training.json")
         if receipt["student"]!=name or receipt["step"]!=start or receipt["source_commit"]!=commit:raise RuntimeError("Foreign discovery actor")
         src=root/"discovery"/f"{name}-at-{start}"
@@ -95,7 +99,8 @@ def stage_memory(root,parent,name,target,commit):
             new=records(src)
             if new:
                 no=np.concatenate([x["obs"] for x in new]);na=np.concatenate([x["action"] for x in new])
-                cap=min(len(no),LIBRARY_CAP-len(obs))
+                cap=min(len(no),LIBRARY_CAP-len(obs), (LIBRARY_CAP-HISTORICAL_ROWS)//2 if i==2 else LIBRARY_CAP)
+                if not cap:raise RuntimeError("No space for new examples")
                 ids=np.linspace(0,len(no)-1,cap,dtype=int)
                 obs=np.concatenate([obs,no[ids]]);act=np.concatenate([act,na[ids]])
                 sources.append(dict(kind="own_search",actor_sha256=receipt["artifact_sha256"],step=start,trajectories=len(new),selected_rows=cap))
@@ -108,7 +113,7 @@ def stage_memory(root,parent,name,target,commit):
             # An optional search failure is not a failure of the teaching
             # library. Preserve the failed attempt and complete the run.
             obs,act=load_memory(prev)
-        if len(obs)==HISTORICAL_ROWS:publish_copy(prev,path,HISTORICAL_DEMO)
+        if len(obs)==old_seal["rows"]:publish_copy(prev,path,old_seal["sha256"])
         else:np.savez_compressed(path,obs=obs,action=act)
     q=dict(schema=SCHEMA,source_commit=commit,student=name,start=start,target=target,kind=EDUCATION,external=external,
         sha256=sha(path),rows=len(obs),sources=sources,refresh=refresh)
@@ -209,7 +214,18 @@ def evaluate_release(root,status):
     passed=bool(results.get(STUDENT,{}).get("pass_all",False) and status["stages"].get(STUDENT)=="complete"
         and status["stages"].get(STUDENT+"-speeds")=="complete"
         and read(library_folder(root,STUDENT,TARGET)/"library.json")["rows"]>=HISTORICAL_ROWS)
-    value=dict(qualification=results,school_qualifies=passed,automatic_promotion=False,
+    # 100mm is a stretch goal, never equate optimised search with actor mastery.
+    tall={}
+    speed_file=root/"speeds"/STUDENT/"worlds.csv"
+    if speed_file.is_file() and status["stages"].get(STUDENT+"-speeds")=="complete":
+        with speed_file.open(newline="") as fp:raw=list(csv.DictReader(fp))
+        for seed in SPEED_SEEDS:
+            selected=[r for r in raw if int(r["seed"])==seed and int(r["height_mm"])==100]
+            if len(selected)!=21:raise RuntimeError("Incomplete 100mm speed exam")
+            tall[str(seed)]=dict(attempts=len(selected),short=sum(r["survived"]=="1" and r["lab_near_traversal"]=="1" for r in selected),
+                long=sum(r["survived"]=="1" and r["traversed_5frame"]=="1" for r in selected))
+    value=dict(qualification=results,school_qualifies=passed,autonomous_100mm=tall,
+        repeatable_100mm=len(tall)==len(SPEED_SEEDS) and all(v["long"]>0 for v in tall.values()),automatic_promotion=False,
         note="One cold-start simulated learner with inherited teaching examples, not weights. Manual main comparison and hardware review remain separate.")
     atomic(root/"qualification.json",value);return value
 
@@ -236,7 +252,7 @@ def go(root,parent):
     root.mkdir(parents=True,exist_ok=True)
     spec=dict(schema=SCHEMA,source_commit=commit,model_sha256=MODEL,recipe=list(RECIPE),stages=list(STAGES),students=list(STUDENTS),
         education=EDUCATION,worlds=WORLDS,rollout=ROLLOUT,target=TARGET,parent_step=0,exam_seeds=list(EXAM_SEEDS),speed_seeds=list(SPEED_SEEDS),
-        goals=GOALS,recipe_sha256=RECIPE_SHA256,mature_guard_start=MATURE_GUARD_START,historical_demo_sha256=HISTORICAL_DEMO,historical_root=str(parent),initialization="random",total_steps=TARGET*len(STUDENTS))
+        practice_heights_mm=[list(h) for h in PRACTICE_HEIGHTS_MM],goals=GOALS,recipe_sha256=RECIPE_SHA256,mature_guard_start=MATURE_GUARD_START,historical_demo_sha256=HISTORICAL_DEMO,historical_root=str(parent),initialization="random",total_steps=TARGET*len(STUDENTS))
     with locked(root):
         if (root/"study.json").is_file():
             if read(root/"study.json")!=spec:raise RuntimeError("Study registration changed")
@@ -256,7 +272,7 @@ def go(root,parent):
             if not (root/"runs"/name/"training_config.json").is_file():
                 call("-m","emu.cli","train","--check-resume-only",*args_for(root,name,STAGES[0]))
         # Real 4096-world varied-clearance and replay smoke plus baseline.
-        status["current"]="acceptance";atomic(path,status);acceptance(root,commit)
+        status["current"]="acceptance";atomic(path,status);acceptance(root,commit,tall_school=True)
         for name in STUDENTS:
             for target in STAGES:
                 key=f"{name}-at-{target}"
@@ -271,9 +287,9 @@ def go(root,parent):
                     seal_stage(root,name,target,commit)
                 ok,_=record(key,train_stage)
                 if not ok:break
-                # One development check at 120M, on a separate seed from final qualification.
-                if target==STAGES[1]:
-                    record(key+"-development",lambda:exam(root,name,target,9899))
+                # Separate development checks, never used as teaching data.
+                if target in STAGES[1:-1]:
+                    record(key+"-development",lambda:exam(root,name,target,9898+STAGES.index(target)))
             else:
                 status["stages"][name]="complete";atomic(path,status)
                 for seed in EXAM_SEEDS:record(f"{name}-{seed}",lambda:exam(root,name,TARGET,seed))
@@ -299,7 +315,7 @@ def main():
             if not (root/"runs"/name/"training_config.json").is_file():call("-m","emu.cli","train","--check-resume-only",*args_for(root,name,STAGES[0]))
         if a.gpu_smoke:
             root.mkdir(parents=True,exist_ok=True)
-            with locked(root):acceptance(root,commit)
+            with locked(root):acceptance(root,commit,tall_school=True)
         print("CONSOLIDATED SCHOOL PREFLIGHT PASS");return
     with legacy_eta_monitor(a.root):go(a.root,a.parent_root)
 if __name__=="__main__":main()

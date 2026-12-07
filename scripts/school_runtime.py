@@ -3,13 +3,14 @@ import subprocess
 from scripts.ks150_abc_school import call,read,write_new
 from scripts.studio_eta import timed_stage
 
-def acceptance(root,commit):
+def acceptance(root,commit,tall_school=False):
     seal=root/"acceptance"/"combined.json"
     args=["-m","scripts.smoke_gpu_carpet","--worlds","4096","--device","cuda","--prisms","--ppo",
           "--full-update","--stair-survival-curriculum","--live-recovery-smoke","--live-uphill-smoke",
           "--benchmark-updates","12","--uphill-profile","scaffold-transfer",
           "--recovery-reference-share",".50","--recovery-practice-share",".25"]
     variants=[args,args+["--movement-lab-smoke"]]
+    if tall_school:variants.append(args+["--movement-lab-smoke","--school-tall-smoke"])
     want=dict(source_commit=commit,args=args,variants=variants)
     if seal.exists():
         if read(seal)!=want:raise RuntimeError("Acceptance receipt changed")
