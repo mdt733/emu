@@ -3,21 +3,23 @@ import hashlib,json
 from pathlib import Path
 import numpy as np
 
-def load_clips(base):
+def load_clips(base,*,study_name=None,actor=None,height=None,speed=None):
     base=Path(base).resolve();clips=[];seen=set()
     if not base.is_dir():return clips
     # Restrict scanning to known study layout and retained recordings.
     for study in sorted(base.glob('*'),key=lambda p:(p.name.startswith('climbing-momentum-v1-'),p.stat().st_mtime_ns),reverse=True):
-        if not study.is_dir() or study.is_symlink():continue
+        if not study.is_dir() or study.is_symlink() or (study_name is not None and study.name!=study_name):continue
         paths=list((study/'discovery').glob('*/trajectories.json'))+list((study/'discovery').glob('historical/*/trajectories.json'))+list((study/'speeds').glob('*/replays/trajectories.json'))
         if study.name.startswith('climbing-momentum-v1-'):
             paths=[p for n in ('school-180M','school-260M','B-s9501','B-s9502')
                    if (p:=study/n/'trajectories.json').is_file()]+paths
         for mf in paths:
+            if actor is not None and mf.parent.name!=actor:continue
             if not mf.resolve().is_relative_to(base) or mf.stat().st_size>200000:continue
             try:manifest=json.loads(mf.read_text())
             except (OSError,ValueError):continue
             momentum=study.name.startswith('climbing-momentum-v1-') and mf.parent.parent==study
+            manifest=[x for x in manifest if (height is None or x['height_mm']==height) and (speed is None or x['vx_mps']==speed)]
             groups=sorted({(int(x['seed']),int(x.get('batch',-1))) for x in manifest})
             for seed,batch in groups:
                 p=mf.parent/(f'traces-{batch}-{seed}.npz' if momentum else f'trajectories-{seed}.npz')
@@ -27,8 +29,14 @@ def load_clips(base):
                 seen.add(digest)
                 try:
                     with np.load(p,allow_pickle=False) as z:
-                        keys=('world','valid','post_qpos','foot_xyz','target_contact','torque_nm','root_vx','gravity_z','actual_wrench')
+                        keys=('world','valid','foot_xyz','target_contact','torque_nm','root_vx','gravity_z','actual_wrench')
                         a={k:z[k] for k in keys}
+                        if 'post_qpos' in z:a['post_qpos']=z['post_qpos']
+                        elif momentum:
+                            # Earlier momentum revision omitted full pose but retained measured torso, joints and shins.
+                            j=z['joint_rad'];s=z['shin_rad']
+                            a['post_qpos']=np.concatenate((z['root_xyz'],z['root_quat'],j[...,:3],s[...,:1],j[...,3:],s[...,1:2]),axis=-1)
+                        else:continue
                         a['knots']=np.zeros((len(a['world']),9,6),np.float32) if momentum else z['knots']
                     for row in (x for x in manifest if int(x['seed'])==seed and int(x.get('batch',-1))==batch):
                         i=int(np.flatnonzero(a['world']==row['world']).item())
@@ -52,7 +60,7 @@ def load_clips(base):
                 except (OSError,ValueError,KeyError,IndexError,TypeError):continue
     return clips
 
-def render_gallery(base):
-    data=json.dumps(dict(clips=load_clips(base)),separators=(',',':'),allow_nan=False).replace('<','\\u003c')
+def render_gallery(base,**filters):
+    data=json.dumps(dict(clips=load_clips(base,**filters)),separators=(',',':'),allow_nan=False).replace('<','\\u003c')
     html=Path(__file__).with_name('replay_gallery.html').read_text()
     return html.replace('__REPLAY_DATA__',data).encode()

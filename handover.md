@@ -6,19 +6,21 @@ Consolidation did complete at 260,046,848 world steps but did not qualify. Prese
 
 New isolated branch research/climbing-momentum-v1. Compare both historical B specialists (346,554,368) and consolidated 180M/260M actors. Source and model verified; consolidated actor hashes pinned from the supplied results ZIP, historical actor digests verified against their local sealed training receipts (not independently pinned here). 0/32/40/48/60/80/100 mm, .10/.16/.25/.30/.35/.40/.45/.50 m/s, seven paired birth keys per cell, two fresh seeds 70601/70602, 3,136 total worlds. Identical fixture evaluator and normal .012m clearance, no external assistance or servo residual, no PPO. Flat survival is not climbing success; consult achieved speed and progress. Record actual pre-contact velocity, contact and traversal gates, survival, live-frame torque/wrench audit and selected mechanical traces. An optional separately labelled fixed clearance intervention (--lift-mm 36/60/80) is not qualification. No new teacher library is produced by this diagnostic.
 
-## Studio launch and update channel
+## Studio UI contract
 
-Stable Studio update channel is research/ks150-live-skill-school-v1; the momentum research branch and this channel publish the same release. The earlier consolidated run remains immutable at 3784ae7 and its local study path is unchanged. The old Studio can fetch and launch this diagnostic immediately with Get update & run. It starts a compatibility read-only monitor at localhost:8772 and prints measured ETA to the console when batches finish. To get the integrated status and recorded-climb gallery on port 8770, restart the idle Studio from the current source:
+Stable update channel research/ks150-live-skill-school-v1; momentum research branch publishes the same release. A server already running from an older checkout cannot reload imported Python or the captured HTML; refresh alone only changes its experiment selection. Start updated Studio on the normal port 8770 from a new pinned worktree (after any active run finishes):
 
 ```bash
 cd ~/emu
 git fetch origin research/ks150-live-skill-school-v1
-git worktree add --detach ~/emu-studio-current FETCH_HEAD
-cd ~/emu-studio-current
+rev=$(git rev-parse --short=12 FETCH_HEAD)
+dir="$HOME/emu-studio-$rev"
+test -d "$dir" || git worktree add --detach "$dir" FETCH_HEAD
+cd "$dir"
 ~/emu/.venv/bin/python -m scripts.studio --repo ~/emu
 ```
 
-Then Get update & run (or, if already running in the old Studio, keep it open and use the read-only monitor rather than interrupting it). 16 completed batches, ETA from measured wall-clock samples, atomic final ZIP. The recorded-climb gallery reads the new diagnostic traces with actual post-integration poses, speed and contact filters; no live simulation or fallback to champion. Diagnostic runs do not support PPO resume. All previous local studies remain prerequisites. Host-only tests added; GPU and real browser validation still required.
+Existing dashboard is authoritative: selected/running titles distinguished, 16 batch / 3136 trial counters, rate and ETA including a clearly provisional first-batch estimate and measured per-actor endpoint timeline, actual frozen exam heatmap with lead/both/near/strict/survival gates and achieved approach velocities, click a measured cell to load recorded poses into the existing playground iframe. Training-only panels hidden for frozen exams; CPU live playground/education panels preserved for training. No console-only ETA or secondary monitor required in the current Studio. Existing diagnostic outputs can be inspected from persisted job state, including earlier traces with measured torso/joints but without full pose. Final and partial archives unchanged. No resume or fresh run required to review existing evidence. All prior studies remain intact. Host regression tests committed; real CUDA and operator browser integration not yet verified.
 
 ## Follow-up branches (not yet registered for training)
 

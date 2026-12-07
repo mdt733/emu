@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-from scripts.momentum_progress import ACTORS, BATCHES, RESULT, write_status
+from scripts.momentum_progress import ACTORS, BATCHES, RESULT, SPEEDS, HEIGHTS, SEEDS, REPS, write_status
 
 SCHOOL_SOURCE = "3784ae75694df77c425266cd0440e2c635ab5190"
 SPECIALIST_SOURCE = "2fe05ec778322ee0af84f8d06cb4a84c848198c4"
@@ -24,10 +24,6 @@ SCHOOL_PINS = {
     180092928: "ad39f6ab5b2351eadc43fa215304c6782cb28ab14a5481c90b01d894e1935c9a",
     260046848: "c25270042d83055288832f6431d3ffca8c116c9db6109fa5883abab490d2eb93",
 }
-HEIGHTS = (0, 32, 40, 48, 60, 80, 100)
-SPEEDS = (.10, .16, .25, .30, .35, .40, .45, .50)
-SEEDS = (70601, 70602)
-REPS = 7
 CELLS_PER_BATCH = 14
 
 def plan():
@@ -162,8 +158,10 @@ def run(studies, out, lift):
                 np.savez_compressed(dest/f"traces-{batch}-{seed}.npz",world=np.asarray(selected,dtype=np.int32),
                     **{k:np.asarray(a)[:,selected] for k,a in tr.items() if k not in omit})
                 del d,tr
-            csv_out(dest/"worlds.csv",actor_rows)
-            write_json(dest/"trajectories.json",clips)
+            csv_out(dest/"worlds.csv.tmp",actor_rows)
+            os.replace(dest/"worlds.csv.tmp",dest/"worlds.csv")
+            write_json(dest/"trajectories.json.tmp",clips)
+            os.replace(dest/"trajectories.json.tmp",dest/"trajectories.json")
             del evaluate
             jax.clear_caches();gc.collect()
             status["finished"][case]=dict(kind="exam",seconds=max(.001,time.time()-started))
@@ -205,8 +203,7 @@ def main():
         if parent.name!="consolidated-school-v2-3784ae75694d" or not parent.is_dir():
             raise RuntimeError("Wrong consolidated study directory")
         studies=parent.parent
-    from scripts.studio_bridge import legacy_eta_monitor
-    with legacy_eta_monitor(a.output.resolve()):
-        run(studies.resolve(),a.output.resolve(),a.lift_mm/1000)
+    # The current Studio owns the ETA and viewer. Do not spawn another UI or console forecast thread.
+    run(studies.resolve(),a.output.resolve(),a.lift_mm/1000)
 
 if __name__=="__main__":main()

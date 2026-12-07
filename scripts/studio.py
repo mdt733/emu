@@ -22,7 +22,7 @@ import subprocess
 import sys
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs
 
 from scripts.studio_progress import progress, partial_archive
 from scripts.studio_eta import forecast
@@ -404,7 +404,11 @@ class Studio:
                 row["progress"]=(status["student_steps"][row["name"]]-parent)/(target-parent)
                 if m["module"]=="scripts.climbing_momentum":
                     row["endpoint"]=status["student_steps"][row["name"]]==target
-        return dict(selected=selected,job=job,busy=busy,error=error,active=active,
+        momentum=None
+        if focus and m["module"]=="scripts.climbing_momentum":
+            from scripts.momentum_progress import diagnostic_cells
+            momentum=diagnostic_cells(focus)
+        return dict(selected=selected,job=job,busy=busy,error=error,active=active,momentum=momentum,
                     monitor=self.monitor,progress=status,partial_ready=bool(job),
                     can_stop=not self.monitor and self.proc is not None and self.proc.poll() is None,
                     students=rows,result_ready=result,
@@ -430,14 +434,14 @@ def handler(studio,port):
     html=(Path(__file__).parent/"studio.html").read_text(encoding="utf-8")
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self,*args): pass
-        def send(self,status,data,kind="application/json; charset=utf-8",extra=None):
+        def send(self,status,data,kind="application/json; charset=utf-8",extra=None,embed=False):
             self.send_response(status)
             self.send_header("Content-Type",kind)
             self.send_header("Cache-Control","no-store")
             self.send_header("X-Content-Type-Options","nosniff")
             self.send_header("Referrer-Policy","no-referrer")
             self.send_header("Content-Security-Policy",
-                "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-src http://127.0.0.1:8771 http://localhost:8771; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+                "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-src 'self' http://127.0.0.1:8771 http://localhost:8771; object-src 'none'; base-uri 'none'; frame-ancestors "+("'self'" if embed else "'none'"))
             for k,v in (extra or {}).items(): self.send_header(k,v)
             self.send_header("Content-Length",str(len(data)))
             self.end_headers()
@@ -448,12 +452,27 @@ def handler(studio,port):
         def trusted(self): return self.headers.get("Host") in allowed
         def do_GET(self):
             if not self.trusted(): return self.json(403,{"error":"Local host required"})
-            path=urlsplit(self.path).path
+            url=urlsplit(self.path); path=url.path
             if path=="/":
                 return self.send(200,html.replace("__STUDIO_TOKEN__",studio.token).encode(),"text/html; charset=utf-8")
             if path=="/recordings":
                 try:
                     from scripts.replay_gallery import render_gallery
+                    query=parse_qs(url.query)
+                    if query.get("embed")==["1"]:
+                        if studio.monitor:studio.snapshot()
+                        with studio.lock: focus=studio.job or studio.selected
+                        if not focus or focus["manifest"]["module"]!="scripts.climbing_momentum":
+                            return self.json(404,{"error":"No momentum recordings selected"})
+                        actor=query.get("actor",[""])[0]
+                        if actor not in focus["manifest"]["students"]:return self.json(400,{"error":"Unknown actor"})
+                        height=query.get("height",[None])[0];speed=query.get("speed",[None])[0]
+                        from scripts.momentum_progress import HEIGHTS,SPEEDS
+                        height=int(height) if height is not None else None
+                        speed=float(speed) if speed is not None else None
+                        if (height is not None and height not in HEIGHTS) or (speed is not None and speed not in SPEEDS):
+                            return self.json(400,{"error":"Unknown height or speed"})
+                        return self.send(200,render_gallery(studio.study_base,study_name=Path(focus["root"]).name,actor=actor,height=height,speed=speed),"text/html; charset=utf-8",embed=True)
                     return self.send(200,render_gallery(studio.study_base),"text/html; charset=utf-8")
                 except Exception as e:return self.json(500,{"error":str(e)})
             if path=="/api/status":
