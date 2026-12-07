@@ -419,10 +419,12 @@ def train(args: TrainingConfig) -> int:
         raise RuntimeError('Observation contract mismatch between trainer and sensor environment')
     from scripts.movement_lab_contract import training_options
     from scripts.specialist_lab_contract import training_options as specialist_options
-    lab_options,lab_replay=specialist_options(args)
+    from .school import options as school_options, SCHEMA as school_schema
+    lab_options,lab_replay=school_options(args,resumed_step,parent_meta)
+    if lab_options is None:lab_options,lab_replay=specialist_options(args)
     if lab_options is None:lab_options,lab_replay=training_options(args)
     if lab_options is not None:
-        if resumed_payload is not None and not continuation and parent_meta.get('movement_lab')!=lab_options:
+        if lab_options.get('schema')!=school_schema and resumed_payload is not None and not continuation and parent_meta.get('movement_lab')!=lab_options:
             raise RuntimeError('Movement lab replay/treatment differs from saved checkpoint')
         obs_meta['movement_lab']=lab_options
         env.movement_lab_lift=lab_options['vary_lift']
@@ -784,7 +786,7 @@ def train(args: TrainingConfig) -> int:
                     if previous_rows else 0)
     # Canonical rollback candidate: never overwrite a stronger existing
     # recovery snapshot after resume/fork.
-    recovery_path = run_dir / 'checkpoints' / 'recovery.pkl'
+    recovery_path = run_dir / 'checkpoints' / ('recovery-school-'+str(args.steps)+'.pkl' if lab_options and lab_options.get('schema')==school_schema else 'recovery.pkl')
     best_recovery_rank = (-1, -1.0)
     if recovery_path.exists():
         try:

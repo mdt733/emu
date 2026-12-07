@@ -22,14 +22,23 @@ def csv_out(path,rows):
     with path.open("w",newline="") as fp:
         w=csv.DictWriter(fp,fieldnames=list(rows[0]));w.writeheader();w.writerows(rows)
 
-def actor_setup(policy,seed,teacher_name=None):
+def actor_setup(policy,seed,teacher_name=None,school_receipt=None):
     from emu.policy_export import load_exported_actor_for_exam
     from emu.ppo import configure_jax,require_backend
     configure_jax("cuda")
     require_backend(False)
     params,norm,actor=load_exported_actor_for_exam(policy)
     src=actor["source"]
-    if teacher_name is None:
+    if school_receipt is not None:
+        from emu.school import STAGES,STUDENTS,SCHEMA
+        from scripts.ks150_abc_school import source as current_source
+        receipt=json.loads(Path(school_receipt).read_text())
+        name=receipt.get('student');source=current_source();step=receipt.get('step');pin=receipt.get('artifact_sha256')
+        if (name not in STUDENTS or not name.startswith('C-') or name!=f'C-s{seed}' or step not in STAGES[:-1]
+            or receipt.get('source_commit')!=source or receipt.get('schema')!=SCHEMA
+            or receipt.get('actor_source')!=src or sha(policy)!=pin):
+            raise RuntimeError("Wrong self-discovery source")
+    elif teacher_name is None:
         name,source,step,pin=f'B-s{seed}',SOURCE,PARENT_STEP,PARENTS[seed]['actor']
     else:
         from scripts.specialist_lab_contract import SOURCE as source,PARENT_STEP as step,TEACHERS
@@ -151,10 +160,10 @@ def save_library(path,pairs):
     np.savez_compressed(path,obs=obs,action=act)
     return len(obs)
 
-def search(policy,seed,out,teacher_name=None):
+def search(policy,seed,out,teacher_name=None,school_receipt=None):
     import gc
     out.mkdir(parents=True,exist_ok=False)
-    params,norm,actor=actor_setup(policy,seed,teacher_name)
+    params,norm,actor=actor_setup(policy,seed,teacher_name,school_receipt)
     import jax
     heights,cmd,groups=layout(CANDIDATES)
     run=evaluator(params,norm,actor,heights,cmd)
@@ -269,9 +278,10 @@ def search(policy,seed,out,teacher_name=None):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--actor",type=Path,required=True);p.add_argument("--seed",type=int,choices=tuple(PARENTS),required=True)
+    p.add_argument("--actor",type=Path,required=True);p.add_argument("--seed",type=int,required=True)
     p.add_argument("--output",type=Path,required=True)
     p.add_argument('--teacher-name',choices=('A-s9502','X-s9502'))
-    a=p.parse_args();search(a.actor,a.seed,a.output,a.teacher_name)
+    p.add_argument('--school-receipt',type=Path)
+    a=p.parse_args();search(a.actor,a.seed,a.output,a.teacher_name,a.school_receipt)
 
 if __name__=="__main__":main()
