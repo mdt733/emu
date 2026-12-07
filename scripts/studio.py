@@ -162,7 +162,7 @@ def student_data(root,name,parent,target):
               "reference_kicks_mps","uphill_heights_m","uphill_practice_heights_m","uphill_practice_speeds_mps")}
         lesson["cells"]={k:v for k,v in cells.items() if
                          k.startswith(("reference_recovery/","practice_recovery/",
-                                       "reference_uphill/","practice_uphill/",
+                                       "reference_uphill/","practice_uphill/","practice_uphill_speed_",
                                        "reference_uphill_before_approach_frame/"))}
     endpoint=(root/"evidence"/name/"endpoint.json").is_file() or (root/"cases"/name/"receipt.json").is_file()
     final=(folder/"checkpoints"/"final.pkl").is_file()

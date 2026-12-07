@@ -43,6 +43,7 @@ class LiveSkillObserver:
         self.uphill_profile=uphill_profile
         self.practice_speeds=tuple(UP_DISCOVERY_SPEEDS if speed_override is None else speed_override)
         self.approaches=tuple((.18,.22,.28) if approach_override is None else approach_override)
+        self.movement_speeds=tuple(sorted(set(self.practice_speeds)|{UP_VX}))
         if not self.practice_speeds or any(not 0<v<=.65 for v in self.practice_speeds):raise ValueError('Invalid practice speeds')
         self.uphill_heights=uphill_heights(uphill_profile)
         self.practice_heights=tuple(practice_heights(uphill_profile) if practice_override is None else practice_override)
@@ -73,6 +74,7 @@ class LiveSkillObserver:
         if self.uphill_profile in ('discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train','scaffold-adaptive','scaffold-transfer'):
             self.header['uphill_practice_heights_m']=list(self.practice_heights)
             self.header['uphill_practice_speeds_mps']=list(self.practice_speeds)
+            if speed_override is not None:self.header['uphill_movement_speed_bins_mps']=list(self.movement_speeds)
             from .live_skill_uphill import UP_LIFT_TARGETS_M
             self.header['uphill_practice_lift_commands_m']=list(UP_LIFT_TARGETS_M if uphill_profile=='lift-discovery' else (.012,))
         if uphill_profile=='scaffold-transfer':
@@ -373,7 +375,9 @@ class LiveSkillObserver:
                 if np.any(np.abs(lift[active & ~practice]-.012)>1e-5):
                     raise ValueError('Reference lift command changed')
                 li=np.argmin(np.abs(lift[...,None]-np.asarray(UP_LIFT_TARGETS_M)),axis=-1)
-                si=np.argmin(np.abs(speed[...,None]-np.asarray(self.practice_speeds)),axis=-1)
+                si=np.argmin(np.abs(speed[...,None]-np.asarray(self.movement_speeds)),axis=-1)
+                if np.any(np.abs(speed[practice,None]-np.asarray(self.practice_speeds)).min(axis=-1)>1e-5):
+                    raise ValueError('Unregistered practice speed in rollout')
                 if np.any(np.abs(lift[practice]-np.asarray(UP_LIFT_TARGETS_M)[li[practice]])>1e-5):
                     raise ValueError('Unregistered lift command')
                 varied_lift=(self.uphill_profile=='lift-discovery' or bool(self.header.get('movement_lab',{}).get('vary_lift',False)))
@@ -381,7 +385,7 @@ class LiveSkillObserver:
                     raise ValueError('Lift treatment escaped arm')
                 # Frame counts near the approach, not episode maxima.
                 take=active & (pos[...,0]>=.65) & (pos[...,0]<1.) & (np.asarray(metrics['skill_physics_diverged'])<.5)
-                bins=assigned_up*(3*len(self.practice_speeds))+si*3+li
+                bins=assigned_up*(3*len(self.movement_speeds))+si*3+li
                 for name,passed in (
                     ('clearance_ge_032',clearance>=.032),('clearance_ge_048',clearance>=.048),
                     ('clearance_ge_064',clearance>=.064),('clearance_ge_080',clearance>=.080),
@@ -426,7 +430,7 @@ class LiveSkillObserver:
                         sc=terminal('target_cmd_vx')
                         li=np.argmin(np.abs(lc[:,None]-np.asarray(UP_LIFT_TARGETS_M)),axis=1)
                         si=np.argmin(np.abs(sc[:,None]-np.asarray(self.practice_speeds)),axis=1)
-                        bins=(ids%6)*(3*len(self.practice_speeds))+si*3+li
+                        bins=(ids%6)*(3*len(self.movement_speeds))+si*3+li
                         for gate in ('approach','first_contact','first_support','each_foot_five','traversed'):
                             self._binned(prefix+'_movement/'+gate,bins[cohort],
                                 (terminal('skill_stair_'+gate)>.5)[cohort])

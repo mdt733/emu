@@ -12,7 +12,7 @@ def campaign_progress(focus,students,log,active,log_age=None):
     steps={r["name"]:max(PARENT_STEP,min(TARGET,TARGET if r.get("final_checkpoint") else max(r.get("last",{}).get("step") or PARENT_STEP,notices.get(r["name"],PARENT_STEP)))) for r in students}
     name=next((n for n in STUDENTS if cur.startswith(n)),None)
     if (root/RESULT).is_file():phase,detail,done,total,unit="Complete","Results ZIP ready",1,1,"archive"
-    elif not (root/"acceptance"/"combined.json").is_file():phase,detail,done,total,unit="GPU acceptance","Checking exact parent and real PPO physics",0,1,"acceptance"
+    elif not (root/"acceptance"/"combined.json").is_file():phase,detail,done,total,unit=("GPU acceptance" if cur=="acceptance" else "Preflight setup"),"Checking exact parent and real PPO physics",0,1,"acceptance"
     elif cur.endswith("-memory"):phase,detail,done,total,unit="Movement discovery" if name=="D-s9701" else "Memory setup",cur,0,1,"library"
     elif cur.endswith("-exam"):phase,detail,done,total,unit="Independent examinations",cur,0,1,"exam suite"
     elif cur in STUDENTS:phase,detail,done,total,unit="Student training",cur,steps.get(cur,PARENT_STEP)-PARENT_STEP,TARGET-PARENT_STEP,"world steps"

@@ -185,6 +185,11 @@ def partial_archive(focus,log_path,status):
                 for p in sorted((root/"cases").rglob("*")):
                     if p.is_file() and p.suffix in (".json",".csv",".npz"):
                         copy(p,str(p.relative_to(root)))
+            if m.get("module")=="scripts.momentum_school":
+                copy(root/"campaign-status.json","campaign-status.json")
+                for p in sorted((root/"education").glob("*/library.json")):copy(p,str(p.relative_to(root)))
+                for p in sorted((root/"speeds").rglob("*.csv")):copy(p,str(p.relative_to(root)))
+                for p in sorted((root/"speeds").glob("*/receipt.json")):copy(p,str(p.relative_to(root)))
             if m.get("module")=="scripts.climbing_momentum":
                 for name in ("plan.json","diagnostic-progress.json","worlds.csv","receipt.json"):
                     copy(root/name,name)
