@@ -12,18 +12,7 @@ import json
 import os
 from pathlib import Path
 
-# Match the original school runtime before importing any EMU modules.
-if os.environ.get("EMU_PHYSICAL_PROFILE","h40-spring-only") != "h40-spring-only":
-    raise RuntimeError("Momentum diagnostic requires h40-spring-only")
-os.environ["EMU_PHYSICAL_PROFILE"]="h40-spring-only"
-os.environ["EMU_UNIFIED_CONTINUOUS"]="cold-growth-approved"
-os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE","false")
-
 import numpy as np
-
-from emu.movement_search import KNOTS
-from scripts.movement_lab_search import evaluator, outcome, trace_safe, csv_out, write_json
-from scripts.specialist_lab_contract import MODEL, sha
 
 SCHOOL_SOURCE = "3784ae75694df77c425266cd0440e2c635ab5190"
 SPECIALIST_SOURCE = "2fe05ec778322ee0af84f8d06cb4a84c848198c4"
@@ -62,6 +51,7 @@ def sources(studies):
     return items
 
 def authenticate(item):
+    from scripts.specialist_lab_contract import MODEL, sha
     label, folder, name, source, step, pin = item
     path = folder/"actor.emupolicy"
     rec = json.loads((folder/"training.json").read_text())
@@ -88,6 +78,16 @@ def approach_metrics(tr, i):
                 first_contact_frame=int(contact[0]) if len(contact) else -1)
 
 def run(studies, out, lift):
+    # Match the original school runtime before importing any EMU modules.
+    # Pure matrix/metric helpers must not alter the test process environment.
+    if os.environ.get("EMU_PHYSICAL_PROFILE","h40-spring-only") != "h40-spring-only":
+        raise RuntimeError("Momentum diagnostic requires h40-spring-only")
+    os.environ["EMU_PHYSICAL_PROFILE"]="h40-spring-only"
+    os.environ["EMU_UNIFIED_CONTINUOUS"]="cold-growth-approved"
+    os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE","false")
+    from emu.movement_search import KNOTS
+    from scripts.movement_lab_search import evaluator, outcome, trace_safe, csv_out, write_json
+    from scripts.specialist_lab_contract import MODEL, sha
     from scripts.ks150_abc_school import source, verify_model
     commit=source(); verify_model()
     from emu.ppo import configure_jax, require_backend
