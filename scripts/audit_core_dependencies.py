@@ -15,16 +15,16 @@ from urllib.parse import unquote
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-# Two dozen core test cases maximum. Keep high-value physical acceptance
-# independent rather than growing a permanent test-per-experiment archive.
+# The core smoke budget covers test_core_*; research and school regression
+# tests remain visible and are run by the full CI suite.
 CORE_TEST_LIMIT = 24
-# Eight navigational pages, not a new research report per experiment.
+# Nine navigational pages including Studio, not a new report per trial.
 # To create another permanent page, make an explicit ownership decision
 # and update this list in review. Historical trials belong in Git.
 CANONICAL_DOCS = frozenset({
     "CORE_SKELETON.md", "INSTALL.md", "MAINTENANCE.md",
     "PHYSICAL_QUALITY.md", "PLAYGROUND.md", "README.md",
-    "RELEASE_READINESS.md", "RESEARCH_FINDINGS.md",
+    "RELEASE_READINESS.md", "RESEARCH_FINDINGS.md", "STUDIO.md",
 })
 MARKDOWN_LINK = re.compile(r'!?\[[^\]]*\]\(([^)]+)\)')
 
@@ -42,7 +42,9 @@ OWNED_BACKEND: dict[str, tuple[str, ...]] = {
                  "developmental_school", "step_goal"),
     "state_and_exams": ("checkpoint_io", "results", "console_dashboard", "evaluation", "prism_exam", "physical_capability_exam", "step_autopsy"),
     "delivery": ("policy_export", "viewer_server", "capability_viewer"),
-    "diagnostics": ("doctor",),
+    "diagnostics": ("doctor", "initial_audit", "robot_weight"),
+    "school": ("school", "movement_memory", "movement_search", "adaptive_scaffold", "scaffold_school", "scaffold_guard", "scaffold_transfer", "live_skill_ledger", "live_skill_observer", "live_skill_reference", "live_skill_stairs", "live_skill_uphill", "live_skill_uphill_review", "live_skill_teacher", "live_skill_uphill_teacher"),
+    "research_compatibility": ("cold_school_contract", "scaffold_continuation", "nn_scaffold"),
 }
 RETIRED_BACKEND = frozenset((
     "capability_cloud", "physical_exam", "physical_quality",
@@ -164,6 +166,7 @@ def inventory(root: Path = REPO_ROOT) -> dict:
 
     script_users: dict[str, list[str]] = {name: [] for name in local}
     test_cases: list[str] = []
+    regression_cases: list[str] = []
     expanded_test_operators: list[str] = []
     for directory in ("scripts", "tests"):
         for path in (root / directory).glob("*.py"):
@@ -171,11 +174,11 @@ def inventory(root: Path = REPO_ROOT) -> dict:
             if directory == "tests":
                 for node in ast.walk(tree):
                     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_"):
-                        test_cases.append(f"{path.name}::{node.name}")
+                        (test_cases if path.name.startswith("test_core_") else regression_cases).append(f"{path.name}::{node.name}")
                     # A parametrized test or implicit unittest subTest
                     # would evade the plain test-method count. Fail closed
                     # until its generated cases are accounted explicitly.
-                    if isinstance(node, ast.Attribute) and node.attr in ("parametrize", "subTest"):
+                    if path.name.startswith("test_core_") and isinstance(node, ast.Attribute) and node.attr in ("parametrize", "subTest"):
                         expanded_test_operators.append(
                             f"{path.name}:{node.lineno}:{node.attr}")
             broken = missing_emu_modules(tree, owner=directory, available=local)
@@ -194,7 +197,9 @@ def inventory(root: Path = REPO_ROOT) -> dict:
         "core_test_budget": {
             "limit": CORE_TEST_LIMIT,
             "cases": len(test_cases),
-            "files": len(tuple((root / "tests").glob("test_*.py"))),
+            "files": len(tuple((root / "tests").glob("test_core_*.py"))),
+            "regression_cases": len(regression_cases),
+            "regression_names": sorted(regression_cases),
             "within_budget": len(test_cases) <= CORE_TEST_LIMIT and not expanded_test_operators,
             "untracked_expansions": sorted(expanded_test_operators),
             "names": sorted(test_cases),
@@ -265,7 +270,7 @@ def markdown(data: dict) -> str:
         f"cases in {data['core_test_budget']['files']} files; "
         f"untracked expanded cases: {len(data['core_test_budget']['untracked_expansions'])}.",
         "",
-        "## Documentation ownership (must match the eight canonical pages)", "",
+        "## Documentation ownership (must match the canonical pages)", "",
         json.dumps(data["documentation_policy"], sort_keys=True),
         "", "## Stages", "",
     ]

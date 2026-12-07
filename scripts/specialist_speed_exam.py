@@ -3,7 +3,7 @@ import argparse
 from pathlib import Path
 import numpy as np
 from scripts.specialist_lab_contract import SPEED_EXAM_SEEDS,MODEL,sha
-from scripts.movement_lab_search import evaluator,layout,outcome,write_json,csv_out
+from scripts.movement_lab_search import evaluator,layout,outcome,write_json,csv_out,trace_safe
 from emu.movement_search import GROUPS,KNOTS
 
 def run(policy,digest,out,seeds=SPEED_EXAM_SEEDS):
@@ -21,7 +21,7 @@ def run(policy,digest,out,seeds=SPEED_EXAM_SEEDS):
         tr=d.pop("mechanical_trace");selected=[]
         for g,(h,v) in enumerate(GROUPS):
             cell=list(range(g*7,g*7+7))
-            successes=[i for i in cell if d["survived"][i] and d["lab_near_traversal"][i]]
+            successes=[i for i in cell if d["survived"][i] and d["lab_near_traversal"][i] and trace_safe(tr,i)]
             fails=[i for i in cell if i not in successes and np.asarray(tr["valid"][:,i]).any()]
             for i in successes[:1]+sorted(fails,key=lambda i:float(d["best_forward_progress_m"][i]),reverse=True)[:1]:
                 selected.append(i);clips.append(dict(seed=seed,world=i,height_mm=h,vx_mps=v,slot=0,held_out=True,success=i in successes,kind="autonomous exam"))

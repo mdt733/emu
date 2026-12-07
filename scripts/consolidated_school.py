@@ -11,7 +11,7 @@ import numpy as np
 from emu.school import *
 from scripts.ks150_abc_school import source,verify_model,root_checked,locked,call,write_new
 from scripts.live_skill_pilot import publish_copy,require_files,preserve_unsealed,endpoint,live_coverage,_exam_cells,timed_stage
-from scripts.specialist_lab import logged_call
+from scripts.school_runtime import logged_call,acceptance
 from scripts.studio_bridge import legacy_eta_monitor
 
 def atomic(path,value):
@@ -26,7 +26,7 @@ def args_for(root,name,target):
     return args
 
 def stage_memory(root,parent,name,target,commit):
-    from scripts.reverse_specialist import records
+    from emu.movement_memory import records
     arm=name.split("-")[0];i=STAGES.index(target);start=0 if i==0 else STAGES[i-1]
     folder=library_folder(root,name,target);seal=folder/"library.json"
     if seal.is_file():
@@ -210,7 +210,6 @@ def go(root,parent):
         historical_ok=hist.is_file() and sha(hist)==HISTORICAL_DEMO
         if not historical_ok:print("SCHOOL: historical library unavailable; B skipped, A and C require no ancestor",flush=True)
         # Real 4096-world varied-clearance and replay smoke plus baseline.
-        from scripts.specialist_lab import acceptance
         status["current"]="acceptance";atomic(path,status);acceptance(root,commit)
         for name in STUDENTS:
             if name.startswith("B-") and not historical_ok:

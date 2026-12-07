@@ -6,7 +6,7 @@ import numpy as np
 def load_clips(base):
     base=Path(base).resolve();clips=[];seen=set()
     # Restrict scanning to known study layout and retained recordings.
-    for study in sorted(base.glob('*'),reverse=True):
+    for study in sorted(base.glob('*'),key=lambda p:p.stat().st_mtime_ns,reverse=True):
         if not study.is_dir() or study.is_symlink():continue
         paths=list((study/'discovery').glob('*/trajectories.json'))+list((study/'discovery').glob('historical/*/trajectories.json'))+list((study/'speeds').glob('*/replays/trajectories.json'))
         for mf in paths:
