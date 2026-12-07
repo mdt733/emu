@@ -28,7 +28,7 @@ def score(result,knots):
             -.2*np.mean(np.square(knots),axis=(1,2)))
 
 def population(rng,mean,std,elite=None):
-    shape=(len(GROUPS),CANDIDATES,KNOTS,6)
+    shape=(mean.shape[0],CANDIDATES,KNOTS,6)
     a=np.clip(mean[:,None]+std[:,None]*rng.standard_normal(shape),-BOUND,BOUND).astype(np.float32)
     a[:,:,0]=0.;a[:,:,-1]=0.
     a[:,0]=0.
@@ -37,7 +37,9 @@ def population(rng,mean,std,elite=None):
 
 def refine(a,s):
     idx=np.argsort(s,axis=1)[:,-8:][:,::-1]
-    elite=a[np.arange(len(GROUPS))[:,None],idx]
+    if a.ndim!=4 or s.shape!=a.shape[:2] or a.shape[1]<8:
+        raise ValueError('Invalid movement search population/score dimensions')
+    elite=a[np.arange(a.shape[0])[:,None],idx]
     return elite.mean(1),np.maximum(elite.std(1),.075),elite[:,:4].copy()
 
 

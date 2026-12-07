@@ -38,7 +38,7 @@ def identify(cfg):
     if run.name not in STUDENTS or run.parent.name!="runs" or cfg.steps!=TARGET or cfg.envs!=WORLDS or cfg.seed!=SEED:
         raise RuntimeError("Unregistered momentum student")
     spec=read(root/"study.json")
-    if spec.get("schema")!=SCHEMA or spec.get("arms")!=ARMS or spec.get("source_commit")!=os.environ.get("EMU_GIT_COMMIT",spec.get("source_commit")) or spec.get("parent_checkpoint")!=PARENT_CHECKPOINT:
+    if spec.get("schema")!=SCHEMA or run.name not in spec.get("students",[]) or spec.get("arms")!=ARMS or spec.get("source_commit")!=os.environ.get("EMU_GIT_COMMIT",spec.get("source_commit")) or spec.get("parent_checkpoint")!=PARENT_CHECKPOINT:
         raise RuntimeError("Momentum registration mismatch")
     validate_recipe(cfg)
     return root,run,spec

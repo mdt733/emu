@@ -104,35 +104,40 @@ def examine(root,name,folder,receipt):
     if q["actor_sha256"]!=receipt["artifact_sha256"]:raise RuntimeError("Speed exam source mismatch")
     require_files(out,q["files"])
 
-def archive(root):
-    dest=root/RESULT;tmp=dest.with_suffix(".partial");preserve_unsealed(tmp)
-    with zipfile.ZipFile(tmp,"x",zipfile.ZIP_DEFLATED,compresslevel=3) as z:
+def archive(root,students=STUDENTS,result=RESULT):
+    dest=root/result;tmp=dest.with_suffix(".partial");preserve_unsealed(tmp)
+    from scripts.research_archive import AnalysisArchive
+    with zipfile.ZipFile(tmp,"x",zipfile.ZIP_DEFLATED,compresslevel=6) as z:
+        compact=AnalysisArchive(root,z)
         for p in (root/"study.json",root/"campaign-status.json"):
-            z.write(p,p.name)
+            compact.add(p)
         for kind in ("acceptance","education","discovery","evidence","secondary","speeds"):
             for p in sorted((root/kind).rglob("*")):
                 if p.is_file() and p.suffix not in (".pkl",".emupolicy") and not any(".unsealed-" in x or x.endswith(".partial") for x in p.relative_to(root).parts):
-                    z.write(p,str(p.relative_to(root)))
-        for name in STUDENTS:
+                    compact.add(p)
+        for name in students:
             for rel in ("console.log","run_meta.json","training_config.json","metrics.csv","scaffold_abort.json"):
                 p=root/"runs"/name/rel
-                if p.is_file():z.write(p,str(p.relative_to(root)))
+                if p.is_file():compact.add(p)
+        compact.finish()
     os.replace(tmp,dest);print("UPLOAD READY:",dest,flush=True)
 
-def go(root,parent):
+def go(root,parent,only_d=False):
+    students=(STUDENTS[-1],) if only_d else STUDENTS
+    result='results-momentum-school-d-retry-v1.zip' if only_d else RESULT
     os.environ["EMU_PHYSICAL_PROFILE"]="h40-spring-only"
     os.environ.pop("EMU_COLD_SCHOOL_MILESTONES",None)
     root=root_checked(root);parent=parent.resolve();commit=source();verify_model()
     if root==parent or root in parent.parents or parent in root.parents:raise RuntimeError("Separate study required")
     root.mkdir(parents=True,exist_ok=True)
     spec=dict(schema=SCHEMA,source_commit=commit,parent_source=SOURCE,parent_checkpoint=PARENT_CHECKPOINT,parent_memory=PARENT_MEMORY,
-        parent_step=PARENT_STEP,target=TARGET,students=list(STUDENTS),arms=ARMS,worlds=WORLDS,rollout=ROLLOUT,
-        total_additional_steps=(TARGET-PARENT_STEP)*len(STUDENTS),heights_mm=list(HEIGHTS),exam_seeds=list(EXAM_SEEDS),speed_seeds=list(SPEED_SEEDS))
+        parent_step=PARENT_STEP,target=TARGET,students=list(students),arms=ARMS,worlds=WORLDS,rollout=ROLLOUT,
+        total_additional_steps=(TARGET-PARENT_STEP)*len(students),heights_mm=list(HEIGHTS),exam_seeds=list(EXAM_SEEDS),speed_seeds=list(SPEED_SEEDS))
     with locked(root):
         if (root/"study.json").exists():
             if read(root/"study.json")!=spec:raise RuntimeError("Study registration changed")
         else:write_new(root/"study.json",spec)
-        if (root/RESULT).exists():print("UPLOAD READY:",root/RESULT,flush=True);return
+        if (root/result).exists():print("UPLOAD READY:",root/result,flush=True);return
         dest=stage_parent(root,parent)
         path=root/"campaign-status.json";status=read(path) if path.exists() else dict(current=None,stages={},failures={})
         def record(key,fn):
@@ -143,10 +148,10 @@ def go(root,parent):
                 traceback.print_exc();status["stages"][key]="failed";status["failures"][key]=str(e);atomic(path,status);return False
             status["stages"][key]="complete";status["failures"].pop(key,None);atomic(path,status);return True
         # Check all exact resume contracts before GPU work.
-        for name in STUDENTS:
+        for name in students:
             if not (root/"evidence"/name/"training.json").exists():call("-m","emu.cli","train","--check-resume-only",*train_args(root,name,dest))
         status["current"]="acceptance";atomic(path,status);acceptance(root,commit,tall_school=True)
-        for name in STUDENTS:
+        for name in students:
             if not record(name+"-memory",lambda:prepare_memory(root,name,dest,commit)):continue
             def train():
                 run=root/"runs"/name
@@ -156,11 +161,13 @@ def go(root,parent):
                     seal_student(root,name,commit)
             if not record(name,train):continue
             record(name+"-exam",lambda:examine(root,name,root/"evidence"/name,read(root/"evidence"/name/"training.json")))
-        record("parent-exam",lambda:examine(root,"parent",dest,read(dest/"training.json")))
-        status["current"]="package";status["all_successful"]=not status["failures"];atomic(path,status);archive(root)
+        if not only_d:record("parent-exam",lambda:examine(root,"parent",dest,read(dest/"training.json")))
+        # D retry compares to the original sealed parent exam on the same seeds.
+        status["current"]="package";status["all_successful"]=not status["failures"];atomic(path,status);archive(root,students,result)
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root",type=Path,required=True);p.add_argument("--parent-root",type=Path,required=True)
-    a=p.parse_args();go(a.root,a.parent_root)
+    p.add_argument("--only-d",action="store_true",help="Retry missing D from the exact original parent; never retrain A/B/C")
+    a=p.parse_args();go(a.root,a.parent_root,a.only_d)
 if __name__=="__main__":main()

@@ -11,7 +11,7 @@ from scripts.momentum_school_progress import campaign_progress,campaign_eta
 def test_registered_training_manifest():
     m=manifest((Path(__file__).resolve().parents[1]/"launch.json").read_text())
     assert m["module"]=="scripts.momentum_school"
-    assert m["students"]==list(STUDENTS)
+    assert m["students"]==[STUDENTS[-1]] and "--only-d" in m["args"]
     assert m["parent_step"]==PARENT_STEP and m["target_step"]==TARGET
     assert TARGET-PARENT_STEP==WORLDS*ROLLOUT*UPDATES==60030976
     assert ARMS["A"]["speeds"]==[.1,.16,.25]
@@ -36,10 +36,35 @@ def test_studio_progress_is_real_ppo_steps(tmp_path):
     m=json.loads((Path(__file__).resolve().parents[1]/"launch.json").read_text())
     focus={"root":str(tmp_path),"manifest":m}
     (tmp_path/"acceptance").mkdir();(tmp_path/"acceptance"/"combined.json").touch()
-    (tmp_path/"campaign-status.json").write_text(json.dumps({"current":STUDENTS[0],"stages":{}}))
-    students=[dict(name=n,last={},history=[],final_checkpoint=False) for n in STUDENTS]
-    p=campaign_progress(focus,students,f"STUDIO TRAIN {STUDENTS[0]} {PARENT_STEP+WORLDS*ROLLOUT}",True)
+    (tmp_path/"campaign-status.json").write_text(json.dumps({"current":STUDENTS[-1],"stages":{}}))
+    students=[dict(name=n,last={},history=[],final_checkpoint=False) for n in m["students"]]
+    p=campaign_progress(focus,students,f"STUDIO TRAIN {STUDENTS[-1]} {PARENT_STEP+WORLDS*ROLLOUT}",True)
     assert p["phase"]=="Student training"
     assert p["training_done"]==WORLDS*ROLLOUT
-    assert p["training_total"]==240123904
+    assert p["training_total"]==60030976
     assert campaign_eta(focus,students,p,100)["remaining_seconds"]>0
+
+def test_refine_variable_cell_count():
+    from emu.movement_search import refine
+    for groups in (16,18):
+        a=np.broadcast_to(np.arange(32,dtype=np.float32)[None,:,None,None],(groups,32,9,6)).copy()
+        s=np.tile(np.arange(32),(groups,1))
+        mean,std,elite=refine(a,s)
+        assert mean.shape==(groups,9,6)
+        assert elite.shape==(groups,4,9,6)
+        assert np.all(elite[:,0]==31)
+        assert np.all(mean==27.5)
+
+def test_analysis_archive_keeps_receipts_and_arrays_locally(tmp_path):
+    import hashlib,zipfile
+    from scripts.research_archive import AnalysisArchive
+    binary=tmp_path/"demo.npz";binary.write_bytes(b"memory")
+    csv=tmp_path/"worlds.csv";csv.write_text("x,y\n1,2\n")
+    result=tmp_path/"results.zip"
+    with zipfile.ZipFile(result,"w") as z:
+        a=AnalysisArchive(tmp_path,z);a.add(binary);a.add(csv);a.finish()
+    with zipfile.ZipFile(result) as z:
+        assert "worlds.csv" in z.namelist() and "demo.npz" not in z.namelist()
+        row=json.loads(z.read("archive-scope.json"))["omitted"][0]
+        assert row["sha256"]==hashlib.sha256(binary.read_bytes()).hexdigest()
+    assert binary.read_bytes()==b"memory"

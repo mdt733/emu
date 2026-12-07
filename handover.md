@@ -1,3 +1,11 @@
+# Momentum school — D-only retry and compact evidence
+
+Original ddcf1e7ab3e03b5119585c2cb6057124c6f63966 completed A/B/C plus parent exams; D failed in first search round because refine indexed the old 18-group constant against a 16-group matrix. The original run and sealed archive must remain intact. No repeat of A/B/C or parent exam. This registered continuation runs only D-s9701 from the exact same original 260046848 parent, identical 458 PPO updates (60030976 new steps), identical treatment and independent exam seeds. Refine derives group count from the input population; regression covers both shapes. No claimed successful GPU execution yet. Compare D against the prior archive, not an invented endpoint.
+
+Normal results ZIP is now analysis-only. All numerical rows, text logs, raw pulse archives, JSON provenance and receipts included; NPZ binary replay/teaching arrays retained locally and explicitly inventoried with path, size and SHA256 in archive-scope.json. Never delete local study folders or attempt to restore faculty from this compact ZIP. Previous archives unchanged. Default launch: momentum-school-d-retry-v1, results-momentum-school-d-retry-v1.zip. Restart Studio using the existing update helper for D-only ETA and progress denominator; Get update & run. Main stays frozen.
+
+--- 
+
 # EMU — momentum climbing school
 
 Current update channel: research/ks150-live-skill-school-v1. Research branch: research/momentum-school-v1. Main frozen. Launch via Studio Get update & run; this is real PPO training, not the earlier frozen diagnostic.
