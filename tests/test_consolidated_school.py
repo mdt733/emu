@@ -62,7 +62,7 @@ def test_refresh_cannot_discard_original_faculty(tmp_path,monkeypatch):
     monkeypatch.setattr(s,"HISTORICAL_DEMO",s.sha(prior/"demo.npz"))
     folder=s.library_folder(tmp_path,name,s.TARGET);folder.mkdir(parents=True)
     np.savez_compressed(folder/"demo.npz",obs=obs+1,action=act)
-    seal=dict(schema=s.SCHEMA,source_commit="a"*40,student=name,start=s.STAGES[1],target=s.TARGET,kind=s.EDUCATION,external=True,sha256=s.sha(folder/"demo.npz"),rows=2)
+    seal=dict(schema=s.SCHEMA,source_commit="a"*40,student=name,start=s.STAGES[-2],target=s.TARGET,kind=s.EDUCATION,external=True,sha256=s.sha(folder/"demo.npz"),rows=2)
     (folder/"library.json").write_text(json.dumps(seal))
     cfg=SimpleNamespace(run_dir=str(run),seed=s.SEED,steps=s.TARGET,resume="")
     with pytest.raises(RuntimeError,match="retain the entire original faculty"):s.options(cfg,0,{})
