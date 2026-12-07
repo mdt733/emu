@@ -8,7 +8,7 @@ EMU uses PPO reinforcement learning in MuJoCo/MJX to discover balancing, walking
 
 ## Consolidated school — release candidate
 
-The default Studio launch now qualifies a repeatable cold-start education, not another warm-start tournament. Six random-init learners share one physical/teaching recipe, with no demonstrations, a fixed historical library, or their own periodically discovered targeted movement memory. See [current handover](handover.md) and [Studio](docs/STUDIO.md). Use `bash scripts/run_h40_school_wsl.sh plan` for the registered budget and `all` to run it on the local GPU. The original main/showcase actor remains frozen until independent qualification and manual review.
+The default Studio launch trains one randomly initialized learner using the consolidated teaching recipe and verified historical movement library, with one refresh from its own mature actor. The first qualification target is 160M steps, not a comparison tournament. See [current handover](handover.md) and [Studio](docs/STUDIO.md). Use `bash scripts/run_h40_school_wsl.sh plan` for the registered budget and `all` to run it on the local GPU. The original main/showcase actor remains frozen until independent qualification and manual review.
 
 Recorded MJX clips are available from Studio's **Recorded MJX climbs** page. These are not the CPU playground.
 
@@ -79,7 +79,7 @@ bash scripts/run_h40_school_wsl.sh gpu-smoke
 bash scripts/run_h40_school_wsl.sh all
 ```
 
-The six learners begin at zero; the 40M, 120M and 200M boundaries preserve the entire learned state and introduce stage-pinned movement memory. A and C require no previous study. B consumes only the original targeted demonstration arrays. Older standalone 120M/180M launch recipes and warm-start studies remain reproducible at their source commits, not as competing defaults. See [handover](handover.md).
+The learner begins at zero. At 20M it starts using the preserved historical teaching library; at 120M it refreshes that library from its own actor, retaining every original teaching frame. At 160M it takes the independent final exams. Only the authenticated teaching arrays are reused, not the trained checkpoints. The library is cached independently of previous studies. Older standalone 120M/180M launch recipes and warm-start studies remain reproducible at their source commits, not as competing defaults. See [handover](handover.md).
 
 **Release is separate from source promotion.** GitHub Pages deployment is manual and requires `showcase/release_approval.json` matching the exact actor and the original checkpoint SHA-256; `python scripts/verify_showcase_release.py` must pass before the public build can deploy. A merge alone does not update GitHub Pages.
 

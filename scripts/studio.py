@@ -165,6 +165,8 @@ def student_data(root,name,parent,target):
                                        "reference_uphill_before_approach_frame/"))}
     endpoint=(root/"evidence"/name/"endpoint.json").is_file() or (root/"cases"/name/"receipt.json").is_file()
     final=(folder/"checkpoints"/"final.pkl").is_file()
+    if name.startswith("school-s"):
+        final=final and ((root/"evidence"/f"{name}-at-{target}"/"training.json").is_file() or (last.get("step") or 0)>=target)
     return dict(name=name,history=list(history),last=last,lesson=lesson,scaffold_curve=curve,
                 scaffold_teacher=latest("scaffold-teacher-segment-*.jsonl"),
                 recovery_teacher=latest("teacher-segment-*.jsonl"),

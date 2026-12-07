@@ -1,6 +1,6 @@
 # EMU Studio
 
-**Consolidated candidate:** the default launch is `consolidated-school-v1`. Open **Recorded MJX climbs** (or `/recordings`) for actual stored physical traces. This page is independent of the CPU playground and can be opened during GPU training. Intermediate `final.pkl` is a sealed stage, not overall graduation. Restart the Studio server from the new source to load the updated UI. See [handover](../handover.md) for exact stages and qualification.
+**Consolidated candidate:** the default launch is `consolidated-school-v2`. Open **Recorded MJX climbs** (or `/recordings`) for actual stored physical traces. This page is independent of the CPU playground and can be opened during GPU training. Intermediate `final.pkl` is a sealed stage, not overall graduation. Restart the Studio server from the new source to load the updated UI. See [handover](../handover.md) for exact stages and qualification.
 
 
 Local browser control centre for EMU research, inspired by Micro Moth.

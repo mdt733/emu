@@ -16,7 +16,7 @@ The maintained entry points are the [core skeleton](CORE_SKELETON.md), [H40 hand
 
 **Current source:** H40 120M was promoted to `main` via [PR #53](https://github.com/mdt733/emu/pull/53), commit `1b796144b128b326be1ac54f6a289ad87857cde6`. The policy is checked into `showcase/champion.emupolicy`; its original training checkpoint SHA-256 and strict release approval are recorded. Actual GitHub Pages publication remains a separate manual workflow.
 
-**Active release candidate:** [research/ks150-live-skill-school-v1](https://github.com/mdt733/emu/tree/research/ks150-live-skill-school-v1). One shared physical/actor contract, six cold learners, adaptive assistance, variable clearance and staged movement memory. No automatic main or showcase promotion.
+**Active release candidate:** [research/ks150-live-skill-school-v1](https://github.com/mdt733/emu/tree/research/ks150-live-skill-school-v1). One shared physical/actor contract, one cold learner, adaptive assistance, variable clearance and staged movement memory. No automatic main or showcase promotion.
 
 The [Studio guide](STUDIO.md) covers the default launch, recorded MJX viewer and ETA. Earlier cold and warm experiments remain historical evidence; see [research findings](RESEARCH_FINDINGS.md) and the pinned V2 report linked in [handover](../handover.md).
 
