@@ -71,11 +71,11 @@ def assigned_height(xp,ids,heights=UP_HEIGHTS_M,practice=None):
     return xp.where(ids>=0,xp.where(ids>=6,practice,reference),0.)
 
 
-def assigned_speed(jax,xp,keys,ids,profile):
+def assigned_speed(jax,xp,keys,ids,profile,speeds=UP_DISCOVERY_SPEEDS):
     if profile not in DISCOVERY_PROFILES:
         return xp.full(ids.shape,UP_VX,dtype=xp.float32)
-    index=jax.vmap(lambda k:jax.random.randint(jax.random.fold_in(k,50614),(),0,3))(keys)
-    return xp.where(ids>=6,xp.asarray(UP_DISCOVERY_SPEEDS,dtype=xp.float32)[index],UP_VX)
+    index=jax.vmap(lambda k:jax.random.randint(jax.random.fold_in(k,50614),(),0,len(speeds)))(keys)
+    return xp.where(ids>=6,xp.asarray(speeds,dtype=xp.float32)[index],UP_VX)
 
 
 def assigned_lift(jax,xp,keys,ids,profile):

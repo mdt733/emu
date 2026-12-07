@@ -48,6 +48,8 @@ def matching_recipe(parent,child):
 
 
 def validate_parent(config,path,meta):
+    from .momentum_school import is_parent as is_momentum,validate_parent as validate_momentum
+    if is_momentum(config,meta):return validate_momentum(config,path,meta)
     from scripts.specialist_lab_contract import is_lab_parent as is_specialist,validate_lab_parent as validate_specialist
     if is_specialist(config,meta):return validate_specialist(config,path,meta)
     from scripts.movement_lab_contract import is_lab_parent,validate_lab_parent
@@ -74,6 +76,8 @@ def validate_parent(config,path,meta):
 
 
 def is_registered_extension(config,meta):
+    from .momentum_school import is_parent as is_momentum
+    if is_momentum(config,meta):return True
     from scripts.specialist_lab_contract import is_lab_parent as is_specialist
     from scripts.movement_lab_contract import is_lab_parent
     if is_specialist(config,meta) or is_lab_parent(config,meta):return True

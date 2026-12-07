@@ -11,16 +11,16 @@ def assign_variant(xp,ids,draw,choice):
     return xp.where((ids>=6)&(ids<12),xp.where(draw<.5,0,choice),-1).astype(xp.int32)
 
 
-def variant_geometry(xp,variant):
+def variant_geometry(xp,variant,approaches=tuple(CONTRACT['approach_m'])):
     v=xp.maximum(variant,0)
     index=xp.where(v==0,13,xp.where(v<=13,v-1,v))
-    distance=xp.asarray(CONTRACT['approach_m'],dtype=xp.float32)[index//9]
+    distance=xp.asarray(approaches,dtype=xp.float32)[index//9]
     offset=xp.asarray(CONTRACT['lateral_offset_m'],dtype=xp.float32)[index//3%3]
     yaw=xp.asarray(CONTRACT['heading_deg'],dtype=xp.float32)[index%3]
     return distance,offset,yaw
 
 
-def audit_variant(metrics,ids,done,age,previous):
+def audit_variant(metrics,ids,done,age,previous,approaches=tuple(CONTRACT['approach_m'])):
     v=np.asarray(metrics['skill_transfer_birth_variant'])
     practice=(ids>=6)&(ids<12)
     if (v.shape!=done.shape or not np.isfinite(v).all() or np.any(v!=np.floor(v))
@@ -31,7 +31,7 @@ def audit_variant(metrics,ids,done,age,previous):
     if previous is not None and np.any(v[0][~previous[1]]!=previous[0][~previous[1]]):
         raise ValueError('Transfer variant changed across rollouts')
     birth=practice&(age==0)
-    d,y,yaw=variant_geometry(np,v[birth].astype(int))
+    d,y,yaw=variant_geometry(np,v[birth].astype(int),approaches)
     x=np.asarray(metrics['skill_scaffold_pre_x'])[birth]
     actual_y=np.asarray(metrics['skill_transfer_pre_y'])[birth]
     qw=np.asarray(metrics['skill_transfer_pre_qw'])[birth]

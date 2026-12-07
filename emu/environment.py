@@ -3381,7 +3381,8 @@ class EmuMJXEnv(TaskSampler):
             scaffold_code=birth_code(jnp,uphill_id,draw,params[UNIFIED_TASK_PARAM_DIM:])
         if self.skill_uphill_reference_share>0.:
             task=uphill_task(jnp,task,T,uphill_id,self.vx_hi_max,self.phase_speed_gain,
-                speed=assigned_speed(jax,jnp,keys,uphill_id,self.skill_uphill_profile),
+                speed=assigned_speed(jax,jnp,keys,uphill_id,self.skill_uphill_profile,
+                    getattr(self,'skill_uphill_practice_speeds',(.10,.16,.25))),
                 lift=assigned_lift(jax,jnp,keys,uphill_id,'lift-discovery' if getattr(self,'movement_lab_lift',False) else self.skill_uphill_profile))
         if self.skill_reference_recovery_share>0.:
             task=reference_task(jnp,task,T,reference_id,self.vx_hi_max,self.phase_speed_gain)
@@ -3424,9 +3425,10 @@ class EmuMJXEnv(TaskSampler):
                 draw=jax.vmap(lambda k:jax.random.uniform(jax.random.fold_in(k,50621),()))(keys)
                 choice=jax.vmap(lambda k:jax.random.randint(jax.random.fold_in(k,50622),(),1,27))(keys)
                 transfer_variant=assign_variant(jnp,uphill_id,draw,choice)
-                distance,offset,yaw=variant_geometry(jnp,transfer_variant)
+                approaches=getattr(self,'skill_transfer_approaches',(.18,.22,.28))
+                distance,offset,yaw=variant_geometry(jnp,transfer_variant,approaches)
                 varied=transfer_variant>0
-                qpos=qpos.at[:,0].set(jnp.where(varied,CARPET_TILE_M-distance,qpos[:,0]))
+                qpos=qpos.at[:,0].set(jnp.where(transfer_variant>=0,CARPET_TILE_M-distance,qpos[:,0]))
                 qpos=qpos.at[:,1].set(jnp.where(varied,.5*CARPET_TILE_M+offset,qpos[:,1]))
                 half=yaw*jnp.pi/360.
                 qyaw=jnp.stack((jnp.cos(half),jnp.zeros_like(half),jnp.zeros_like(half),jnp.sin(half)),axis=-1)

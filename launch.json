@@ -1,25 +1,25 @@
 {
   "schema": "emu.launch.v1",
-  "id": "climbing-momentum-v1",
-  "title": "EMU · climbing momentum research",
-  "description": "Four frozen brains, 0–100 mm obstacles, eight commanded speeds from 0.10–0.50 m/s, paired fresh births. 3,136 trials; zero PPO, residuals or external assistance. Preserves all historical checkpoints.",
-  "module": "scripts.climbing_momentum",
+  "id": "momentum-school-v1",
+  "title": "EMU · momentum climbing school — four training arms",
+  "description": "Matched 60M-step PPO continuations from the exact 260M learner: A existing school; B fast stair commands; C athletic speeds up to .65 m/s and longer run-ups; D C plus fresh validated unassisted movement discovery. Paired independent exams; preserve main.",
+  "module": "scripts.momentum_school",
   "args": [
-    "--output",
+    "--root",
     "{study_root}",
     "--parent-root",
     "{parent_root}"
   ],
   "parent_study": "consolidated-school-v2-3784ae75694d",
-  "result": "results-climbing-momentum-v1.zip",
-  "worlds": 98,
+  "result": "results-momentum-school-v1.zip",
+  "worlds": 4096,
   "students": [
-    "school-180M",
-    "school-260M",
-    "B-s9501",
-    "B-s9502"
+    "A-s9701",
+    "B-s9701",
+    "C-s9701",
+    "D-s9701"
   ],
-  "parent_step": 0,
-  "target_step": 4,
+  "parent_step": 260046848,
+  "target_step": 320077824,
   "profile": "h40-spring-only"
 }

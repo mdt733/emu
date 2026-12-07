@@ -422,6 +422,8 @@ def train(args: TrainingConfig) -> int:
     from .school import options as school_options, SCHEMA as school_schema, validate_recipe as validate_school_recipe, MATURE_GUARD_START
     lab_options,lab_replay=school_options(args,resumed_step,parent_meta)
     if lab_options is not None:validate_school_recipe(args)
+    from .momentum_school import options as momentum_options, SCHEMA as momentum_schema
+    if lab_options is None:lab_options,lab_replay=momentum_options(args,resumed_step,parent_meta)
     if lab_options is None:lab_options,lab_replay=specialist_options(args)
     if lab_options is None:lab_options,lab_replay=training_options(args)
     if lab_options is not None:
@@ -429,8 +431,11 @@ def train(args: TrainingConfig) -> int:
             raise RuntimeError('Movement lab replay/treatment differs from saved checkpoint')
         obs_meta['movement_lab']=lab_options
         env.movement_lab_lift=lab_options['vary_lift']
-        if lab_options.get("schema")==school_schema:
+        if lab_options.get("schema") in (school_schema,momentum_schema):
             env.skill_uphill_practice_heights=tuple(h/1000 for h in lab_options["practice_heights_mm"])
+        if lab_options.get("schema")==momentum_schema:
+            env.skill_uphill_practice_speeds=tuple(lab_options["practice_speeds_mps"])
+            env.skill_transfer_approaches=tuple(lab_options["approach_m"])
         meta['movement_lab']=lab_options
         write_json(run_dir/'run_meta.json',meta)
         print(f'{LOG_PREFIX} MOVEMENT LAB '+str(lab_options),flush=True)
@@ -822,7 +827,9 @@ def train(args: TrainingConfig) -> int:
                     recovery_bins=RECOVERY_BINS, edge_directions=EDGE_DIRS,
                     field_evidence_from_taught=args.field_evidence_from_taught,
                     uphill_profile=args.skill_uphill_profile,
-                    practice_override=env.skill_uphill_practice_heights if lab_options and lab_options.get('schema')==school_schema else None)
+                    practice_override=env.skill_uphill_practice_heights if lab_options and lab_options.get('schema') in (school_schema,momentum_schema) else None,
+                    speed_override=getattr(env,'skill_uphill_practice_speeds',None),
+                    approach_override=getattr(env,'skill_transfer_approaches',None))
                 if args.live_skill_observer else None)
     if observer is not None and lab_options is not None:
         observer.header['movement_lab']=lab_options
