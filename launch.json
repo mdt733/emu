@@ -1,29 +1,25 @@
 {
   "schema": "emu.launch.v1",
-  "id": "specialist-lab-v2",
-  "title": "EMU School of Specialists V2 · reverse learning",
-  "description": "Two L generalists, four matched treatments each. A/X specialist movement search, full-state reverse PPO in isolated fixture, targeted imitation of verified successes, two standard exam seeds and independent speed/height exam.",
-  "module": "scripts.specialist_lab",
+  "id": "climb-school-v1",
+  "title": "EMU Targeted Climb School · recordings and reverse retry",
+  "description": "Matched B parents: original versus expanded targeted demonstrations, independent reverse-capture retry, actual MJX recording gallery and autonomous exam clips.",
+  "module": "scripts.climb_school",
   "args": [
     "--root",
     "{study_root}",
     "--parent-root",
     "{parent_root}"
   ],
-  "parent_study": "movement-discovery-lab-v1-e08b29a2cc72",
-  "result": "results-specialist-lab-v2.zip",
+  "parent_study": "specialist-lab-v2-2fe05ec77832",
+  "result": "results-climb-school-v1.zip",
   "worlds": 4096,
   "students": [
     "A-s9501",
     "B-s9501",
-    "C-s9501",
-    "D-s9501",
-    "D-s9502",
-    "C-s9502",
     "B-s9502",
     "A-s9502"
   ],
-  "parent_step": 304611328,
-  "target_step": 346554368,
+  "parent_step": 346554368,
+  "target_step": 388497408,
   "profile": "h40-spring-only"
 }

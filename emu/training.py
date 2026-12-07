@@ -419,7 +419,9 @@ def train(args: TrainingConfig) -> int:
         raise RuntimeError('Observation contract mismatch between trainer and sensor environment')
     from scripts.movement_lab_contract import training_options
     from scripts.specialist_lab_contract import training_options as specialist_options
-    lab_options,lab_replay=specialist_options(args)
+    from scripts.climb_school_contract import training_options as climb_options
+    lab_options,lab_replay=climb_options(args)
+    if lab_options is None:lab_options,lab_replay=specialist_options(args)
     if lab_options is None:lab_options,lab_replay=training_options(args)
     if lab_options is not None:
         if resumed_payload is not None and not continuation and parent_meta.get('movement_lab')!=lab_options:
