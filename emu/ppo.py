@@ -1039,7 +1039,8 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
     def evaluate_matrix(params, curriculum_params, obs_mean, obs_std,
                         world_commands, target_mask, eval_key, horizon,
                         program_codes=None, snapshot_frame=None, mechanical_trace=False, scaffold_mode=None,
-                        lab_residuals=None, lab_reset_groups=None, lab_lifts=None, lab_trace=False):
+                        lab_residuals=None, lab_reset_groups=None, lab_lifts=None, lab_trace=False,
+                        lab_birth_keys=None, lab_capture_frames=None):
         """Read-only heterogeneous 2048-world physical capability screen.
 
         One shared REAL eight-prism MJX batch / frozen actor. Each world
@@ -1066,8 +1067,12 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
         if lab:
             if scaffold_mode is not None or snapshot_frame is not None or lab_residuals.shape!=(env.num_envs,9,ACTION_DIM) or lab_reset_groups is None or lab_reset_groups.shape!=(env.num_envs,) or lab_lifts is None or lab_lifts.shape!=(env.num_envs,):
                 raise ValueError('Invalid registered movement search inputs')
-        elif lab_trace or lab_reset_groups is not None or lab_lifts is not None:
+        elif lab_trace or lab_reset_groups is not None or lab_lifts is not None or lab_birth_keys is not None or lab_capture_frames is not None:
             raise ValueError('Incomplete movement search inputs')
+        if lab_birth_keys is not None and lab_birth_keys.shape!=(env.num_envs,2):
+            raise ValueError('Invalid per-world birth keys')
+        if lab_capture_frames is not None and (mechanical_trace or env.num_envs>128 or lab_capture_frames.shape!=(env.num_envs,)):
+            raise ValueError('Full-state capture requires bounded non-traced lab evaluation')
         if lab_trace and not mechanical_trace:
             raise ValueError('Movement trace requires bounded mechanical trace')
         if scaffold_mode is not None:
@@ -1095,7 +1100,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
         recovery_gravity_limit=jnp.cos(jnp.deg2rad(20.))
         keys=jax.random.split(eval_key,env.num_envs)
         if lab:
-            keys=jax.vmap(lambda group:jax.random.fold_in(eval_key,group))(lab_reset_groups)
+            keys=jax.vmap(lambda group:jax.random.fold_in(eval_key,group))(lab_reset_groups) if lab_birth_keys is None else lab_birth_keys
         es0=env._reset_with_keys(keys,curriculum_params)
         initial_xy=es0.data.qpos[:,:2]
         measured_birth_vx=es0.data.qvel[:,0]
@@ -1335,6 +1340,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                     slip_sum,energy_sum,tail_motion,tail_yaw,tail_frames,
                     quiet_streak,quiet_max,transition_a,transition_b,
                     transition_c,near_streak,near_pass,relaxed_streak,relaxed_pass,max_goal_streak)
+            if lab_capture_frames is not None: return next_carry,current
             if not mechanical_trace: return next_carry
             # Record the actual post-integration state only on healthy
             # first-life frames. Terminal out.state is already a reset.
@@ -1378,7 +1384,20 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             zero,zero,zero,zero_i,false,zero_i,false,zero_i)
         snapshot=None
         trace=None
-        if mechanical_trace:
+        captured=None
+        if lab_capture_frames is not None:
+            def capture_step(i,carry):
+                old,bank,valid=carry
+                new,current=frame_step(i,old)
+                take=(i==lab_capture_frames)
+                def choose(a,b):
+                    if hasattr(a,'shape') and a.ndim and a.shape[0]==n:
+                        return jnp.where(take.reshape((n,)+(1,)*(a.ndim-1)),b,a)
+                    return a
+                bank=jax.tree_util.tree_map(choose,bank,current)
+                return new,bank,valid | (take & old[1])
+            finished,captured,captured_live=jax.lax.fori_loop(0,horizon,capture_step,(beginning,es0,false))
+        elif mechanical_trace:
             finished,trace=jax.lax.scan(lambda c,i:frame_step(i,c),beginning,jnp.arange(horizon))
         elif snapshot_frame is not None:
             # One physical trajectory, two observation windows. The first
@@ -1458,6 +1477,9 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                 snapshot_destination_without_slip_5frame=snapshot[-2],
                 snapshot_max_destination_streak_frames=snapshot[-1],
                 snapshot_completed_destination=snapshot[7])
+        if captured is not None:
+            result['captured_state']=captured
+            result['captured_live']=captured_live
         if lab: result['lab_near_traversal']=near_pass
         if mechanical_trace: result['mechanical_trace']=trace
         return result

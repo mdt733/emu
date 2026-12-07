@@ -22,15 +22,20 @@ def csv_out(path,rows):
     with path.open("w",newline="") as fp:
         w=csv.DictWriter(fp,fieldnames=list(rows[0]));w.writeheader();w.writerows(rows)
 
-def actor_setup(policy,seed):
+def actor_setup(policy,seed,teacher_name=None):
     from emu.policy_export import load_exported_actor_for_exam
     from emu.ppo import configure_jax,require_backend
     configure_jax("cuda")
     require_backend(False)
     params,norm,actor=load_exported_actor_for_exam(policy)
     src=actor["source"]
-    if (src.get("run_name")!=f"B-s{seed}" or src.get("git_commit")!=SOURCE
-        or src.get("step")!=PARENT_STEP or actor["artifact_sha256"]!=PARENTS[seed]["actor"]
+    if teacher_name is None:
+        name,source,step,pin=f'B-s{seed}',SOURCE,PARENT_STEP,PARENTS[seed]['actor']
+    else:
+        from scripts.specialist_lab_contract import SOURCE as source,PARENT_STEP as step,TEACHERS
+        name,pin=teacher_name,TEACHERS[teacher_name]['actor']
+    if (src.get("run_name")!=name or src.get("git_commit")!=source
+        or src.get("step")!=step or actor["artifact_sha256"]!=pin
         or actor["robot_model_sha256"]!=MODEL or not actor["array_only"]):
         raise RuntimeError("Movement search actor identity mismatch")
     return params,norm,actor
@@ -72,7 +77,7 @@ def evaluator(params,norm,actor,heights,commands,grades=None):
         probe_joint_rad=0.,terrain_exposure=0.,slope_exposure=0.,academy_episode_probability=0.)
     packet=env.params_array(teacher)
     target=jnp.asarray(heights>0)
-    def run(knots,groups,lifts,seed,trace=False):
+    def run(knots,groups,lifts,seed,trace=False,*,birth_keys=None,actor_params=None,capture_frames=None):
         knots=np.asarray(knots,dtype=np.float32);groups=np.asarray(groups,dtype=np.int32)
         lifts=np.asarray(lifts,dtype=np.float32)
         if (knots.shape!=(worlds,9,6) or not np.isfinite(knots).all() or
@@ -83,11 +88,18 @@ def evaluator(params,norm,actor,heights,commands,grades=None):
         import faulthandler
         faulthandler.dump_traceback_later(900,exit=True)
         try:
-            result=jax.device_get(trainer["evaluate_matrix"](params,packet,
+            result=trainer["evaluate_matrix"](params if actor_params is None else actor_params,packet,
                 jnp.asarray(norm["mean"]),jnp.asarray(norm["std"]),jnp.asarray(commands),target,
                 jax.random.PRNGKey(seed),HORIZON,mechanical_trace=trace,
                 lab_residuals=jnp.asarray(knots),lab_reset_groups=jnp.asarray(groups),
-                lab_lifts=jnp.asarray(lifts),lab_trace=trace))
+                lab_lifts=jnp.asarray(lifts),lab_trace=trace,
+                lab_birth_keys=None if birth_keys is None else jnp.asarray(birth_keys,dtype=jnp.uint32),
+                lab_capture_frames=None if capture_frames is None else jnp.asarray(capture_frames,dtype=jnp.int32))
+            if capture_frames is not None:
+                # Keep the complete MJX state on-device for reverse learning.
+                bank=result.pop('captured_state');jax.block_until_ready(bank)
+                result=jax.device_get(result);result['captured_state']=bank
+            else:result=jax.device_get(result)
         finally:faulthandler.cancel_dump_traceback_later()
         if not np.allclose(result["actual_lip_m"],heights,atol=.0005,rtol=0):
             raise RuntimeError("Search fixture measured incorrectly")
@@ -95,6 +107,7 @@ def evaluator(params,norm,actor,heights,commands,grades=None):
         if not np.allclose(result["actual_grade_deg"],expected_grade,atol=.30,rtol=0):
             raise RuntimeError("Search grade measured incorrectly")
         return result
+    run.env=env;run.packet=packet
     return run
 
 def layout(replicates,padded=None):
@@ -138,10 +151,10 @@ def save_library(path,pairs):
     np.savez_compressed(path,obs=obs,action=act)
     return len(obs)
 
-def search(policy,seed,out):
+def search(policy,seed,out,teacher_name=None):
     import gc
     out.mkdir(parents=True,exist_ok=False)
-    params,norm,actor=actor_setup(policy,seed)
+    params,norm,actor=actor_setup(policy,seed,teacher_name)
     import jax
     heights,cmd,groups=layout(CANDIDATES)
     run=evaluator(params,norm,actor,heights,cmd)
@@ -247,7 +260,7 @@ def search(policy,seed,out):
     csv_out(out/"anchor_worlds.csv",anchor_stats)
     write_json(out/"trajectories.json",manifest)
     files={p.name:sha(p) for p in sorted(out.iterdir()) if p.is_file()}
-    write_json(out/"library.json",dict(actor_sha256=PARENTS[seed]["actor"],seed=seed,source=SOURCE,
+    write_json(out/"library.json",dict(actor_sha256=actor['artifact_sha256'],seed=seed,source=actor['source']['git_commit'],
         model_sha256=MODEL,search_rounds=SEARCH_ROUNDS,search_worlds=SEARCH_WORLDS,
         search_attempts=SEARCH_WORLDS*SEARCH_ROUNDS,validation_seeds=list(VALIDATION_SEEDS),
         demo_rows=demo_rows,anchor_rows=anchor_rows,retained_trajectories=len(manifest),
@@ -258,6 +271,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--actor",type=Path,required=True);p.add_argument("--seed",type=int,choices=tuple(PARENTS),required=True)
     p.add_argument("--output",type=Path,required=True)
-    a=p.parse_args();search(a.actor,a.seed,a.output)
+    p.add_argument('--teacher-name',choices=('A-s9502','X-s9502'))
+    a=p.parse_args();search(a.actor,a.seed,a.output,a.teacher_name)
 
 if __name__=="__main__":main()
