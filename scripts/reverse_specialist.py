@@ -145,7 +145,8 @@ def train(policy,teacher_name,library,out):
             raise RuntimeError("Captured external assistance")
         banks.append(bank)
         audits.append(dict(stage=stage,minimum_frame=int(at.min()),maximum_frame=int(at.max()),
-            restored_nonzero=int(np.count_nonzero(at)),qpos_error=float(qerr.max()),qvel_error=float(verr.max()),obs_error=float(oerr.max())))
+            restored_nonzero=int(np.count_nonzero(at)),qpos_error=float(qerr.max()),qvel_error=float(verr.max()),obs_error=float(oerr.max()),
+            state_array_leaves=sum(hasattr(v,'shape') for v in jax.tree_util.tree_leaves(bank))))
     write_json(out/'capture-audit.json',audits)
     del tr,regenerated
     print("REVERSE CAPTURE PASS",teacher_name,int(good.sum()),"verified births",flush=True)
@@ -197,15 +198,19 @@ def train(policy,teacher_name,library,out):
     pairs=[];rows=[];selected_records=[]
     zero=np.zeros_like(knots);fresh_groups=np.arange(REVERSE_WORLDS,dtype=np.int32)
     for seed in FRESH_SEEDS:
-        base=run(zero,fresh_groups,lifts,seed)
-        forward_result=run(zero,fresh_groups,lifts,seed,actor_params=forward)
+        def safe_outcomes(actor_params=None):
+            q=run(zero,fresh_groups,lifts,seed,trace=True,actor_params=actor_params)
+            t=q.pop('mechanical_trace')
+            return np.asarray([bool(q['survived'][i] and q['lab_near_traversal'][i] and trace_safe(t,i)) for i in range(REVERSE_WORLDS)])
+        base=safe_outcomes()
+        forward_result=safe_outcomes(forward)
         result=run(zero,fresh_groups,lifts,seed,trace=True,actor_params=trained)
         tr=result.pop('mechanical_trace');selected=[];seen=set()
         for i,v in enumerate(chosen):
             success=bool(result['survived'][i] and result['lab_near_traversal'][i] and trace_safe(tr,i))
-            base_success=bool(base['survived'][i] and base['lab_near_traversal'][i])
+            base_success=bool(base[i])
             rows.append(dict(seed=seed,world=i,height_mm=v['height_mm'],vx_mps=v['vx_mps'],
-                parent_mission=int(base_success),forward_mission=int(bool(forward_result['survived'][i] and forward_result['lab_near_traversal'][i])),
+                parent_mission=int(base_success),forward_mission=int(forward_result[i]),
                 reverse_mission=int(success),**outcome(result,i)))
             cell=(v['height_mm'],v['vx_mps'])
             if not success or cell in seen:continue

@@ -74,7 +74,12 @@ approaches retained. Goals are research targets, not promotion gates.
 Case failures logged and remaining independent cases continue. Fatal
 ancestry or 4096-world baseline/combined GPU preflight stops training.
 Archive includes evidence and explicit failed/skipped case reports.
-No automated promotion. GPU integration not executed in this environment.
+No automated promotion. Local CPU checks of the new contact/phase/targeted
+frame math passed on all 27 archived historical clips (3344 targeted
+frames) and all 24 recorded library hashes. Both original L config
+hashes verified. JIT 128-world nested state selection and rejection of
+four-frame contact tested with synthetic arrays, not real MJX data.
+GPU integration and full repository tests not executed in this environment.
 Restart Studio from latest revision for specialist phases and ETA.
 
 ---
