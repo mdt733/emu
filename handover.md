@@ -6,6 +6,10 @@
 
 School of Specialists V2 (source 2fe05ec778322ee0af84f8d06cb4a84c848198c4) B arm: 87.21% independent pooled mission success, 45% 48mm and 25% 60mm traversal; occasional 80mm autonomous traversal. Search discovered one 100mm successful simulated movement using bounded servo-request residuals, **not** an independently autonomous 100mm climb. Its 7944 targeted observation/action frames (64 validated historical/new trajectories) are now reusable education. No trained weights, optimizer, governor or teacher state from any earlier student are inherited. The original library and B config canonical digests were reverified directly against the supplied V2 ZIP.
 
+## Launch correction
+
+The first b288bf4 cold run completed 20,054,016 steps (24.2% reported falls, mean episode length 619 frames), restored the validated final checkpoint and began the 120M phase. It failed on the first periodic metrics append because the newly active replay loss introduced a CSV column. The correction reserves lab_replay_loss in every consolidated-school row, including the empty-memory foundation; other run schemas remain unchanged. No training math changed. Relaunch on the corrected source in a new pinned study; old data remains intact. The 20M foundation must be repeated rather than bypassing source-provenance checks. GPU stage transitions beyond 20M remain unverified.
+
 ## Default launch
 
 Studio Get update & run: consolidated-school-v2, one school-s9701, 4096 worlds, exact target 260046848. No other student or control arm. CLI wrapper: bash scripts/run_h40_school_wsl.sh plan|preflight|gpu-smoke|all|report. Expected results-consolidated-school-v2.zip.

@@ -92,3 +92,23 @@ def test_final_classroom_preserves_real_height_assignment():
     heights=assigned_height(np,ids,uphill_heights("scaffold-transfer"),s.practice_for(s.TARGET))
     np.testing.assert_allclose(heights[:7],[0,.020,.028,.029,.030,.031,.032])
     np.testing.assert_allclose(heights[7:],[.032,.048,.060,.072,.080,.100])
+
+
+def test_replay_metrics_schema_is_stable_across_school_stages(tmp_path):
+    from emu.results import make_metrics_row,append_metrics_csv,read_csv_rows
+    kwargs=dict(step=1,elapsed=1.,wall_fps=100.,train_fps=100.,reward=0.,
+        row={},report={},nan_grad_skips=0,num_envs=4096,jax_backend="gpu",
+        perf_row={},rollout_steps=32,base_lr=.0002)
+    empty=make_metrics_row(**kwargs,aux={},school_replay_metrics=True)
+    learned=make_metrics_row(**{**kwargs,"step":2},aux={"lab_replay_loss":.125},school_replay_metrics=True)
+    assert list(empty)==list(learned)
+    assert empty["lab_replay_loss"]==0. and learned["lab_replay_loss"]==.125
+    path=tmp_path/"metrics.csv"
+    append_metrics_csv(path,empty)
+    append_metrics_csv(path,learned)
+    assert [float(r["lab_replay_loss"]) for r in read_csv_rows(path)]==[0.,.125]
+    # Do not silently modify the schema of historical, non-school runs.
+    legacy=make_metrics_row(**kwargs,aux={})
+    assert "lab_replay_loss" not in legacy
+    with pytest.raises(RuntimeError,match="metrics schema changed"):
+        append_metrics_csv(path,legacy)
