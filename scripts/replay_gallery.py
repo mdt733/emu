@@ -48,7 +48,7 @@ def load_clips(base):
                             mode=row.get('kind','optimised command' if row.get('slot',0)>=2 else 'autonomous')+(' · success' if row.get('success') is True else ' · unsuccessful' if row.get('success') is False else ''),
                             path=str(p.relative_to(base)),sha=digest,frames=frames)
                         json.dumps(c,allow_nan=False);clips.append(c)
-                        if len(clips)>=256:return clips
+                        if len(clips)>=(512 if momentum else 256):return clips
                 except (OSError,ValueError,KeyError,IndexError,TypeError):continue
     return clips
 
