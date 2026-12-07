@@ -1,3 +1,30 @@
+# EMU — climbing momentum research (8 December 2026)
+
+Consolidation did complete at 260,046,848 world steps but did not qualify. Preserve its entire study, all stage actors/checkpoints and historical faculty. Main, original consolidated branch and champion remain unchanged. Research aim: identify transferable school improvements, not an indefinitely patched champion.
+
+## First diagnostic: frozen-policy momentum matrix
+
+New isolated branch research/climbing-momentum-v1. Compare both historical B specialists (346,554,368) and consolidated 180M/260M actors. Source and model verified; consolidated actor hashes pinned from the supplied results ZIP, historical actor digests verified against their local sealed training receipts (not independently pinned here). 0/32/40/48/60/80/100 mm, .10/.16/.25/.30/.35/.40/.45/.50 m/s, seven paired birth keys per cell, two fresh seeds 70601/70602, 3,136 total worlds. Identical fixture evaluator and normal .012m clearance, no external assistance or servo residual, no PPO. Flat survival is not climbing success; consult achieved speed and progress. Record actual pre-contact velocity, contact and traversal gates, survival, live-frame torque/wrench audit and selected mechanical traces. An optional separately labelled fixed clearance intervention (--lift-mm 36/60/80) is not qualification. No new teacher library is produced by this diagnostic.
+
+From WSL, with the existing CUDA virtual environment and the earlier studies intact:
+
+```bash
+cd ~/emu
+git fetch origin research/climbing-momentum-v1
+git worktree add --detach ~/emu-momentum FETCH_HEAD
+cd ~/emu-momentum
+~/emu/.venv/bin/python -m scripts.climbing_momentum --output ~/emu-data/studies/climbing-momentum-v1 &&
+~/emu/.venv/bin/python -m zipfile -c ~/emu-data/results-climbing-momentum-v1.zip ~/emu-data/studies/climbing-momentum-v1
+```
+
+CLI only at this point; do not use the unchanged consolidated Studio launch manifest for this branch. Output root must not already exist. All actor artifacts checked before creating output. Results contain plan, per-world CSV, representative traces and receipt on completion. No automatic resume or checkpoint modification. Host-side matrix/metric regression tests added, not executed in this environment; actual CUDA fixture and actor loading require operator PC. Diagnostic traces have their own file layout and are not wired into Studio recordings yet.
+
+## Follow-up branches (not yet registered for training)
+
+Use the measured speed/height envelope and actual velocity rather than assuming high commands work. Search preparation and action residuals with unchanged physical limits and zero external force, validate on new reset seeds. Next matched continuation: control, speed/preparation curriculum, targeted imitation and combined treatment, same parent and world-step budget; add staged skill rehearsal and examine non-climbing regression. Compare development at 180M and 260M, don't confuse residual-assisted search with autonomous achievement. Decide budget and exact arms only after the diagnostic; avoid another large speculative tournament. Then return proven improvements to a reproducible cold-start school; no promotion without independent qualification.
+
+---
+
 # EMU — consolidated school (single learner)
 
 **Release candidate; one cold-start qualification, not an experiment tournament.** The six-arm registration at 28860e0 was superseded before validation; its exact source remains in Git. Main and the published champion remain frozen pending evidence.
