@@ -83,7 +83,8 @@ class ReverseEnv:
         dx=m['physical_position_xy_after_step'][:,0]-state.data.qpos[:,0]
         healthy=(m['episode_fell']<.5)&(m['gravity_z']>=.8)&(m['bad_contact']<.5)
         reward=out.reward+40.*jnp.clip(dx,-.03,.03)*healthy.astype(jnp.float32)
-        metrics={**m,'reverse_done':done.astype(jnp.float32),'reverse_forward_m':dx}
+        metrics={**m,'reverse_done':done.astype(jnp.float32),'reverse_forward_m':dx,
+            'reverse_force_max':jnp.max(jnp.abs(out.state.data.xfrc_applied),axis=(1,2))}
         return out._replace(state=next_state,obs=self.env.obs(next_state),done=done.astype(out.done.dtype),reward=reward,metrics=metrics)
 
 def save_library(out,pairs):
@@ -158,35 +159,54 @@ def train(policy,teacher_name,library,out):
         'log_std':jnp.full((6,),np.log(.10),dtype=jnp.float32)})
     mean=jnp.asarray(norm['mean']);std=jnp.asarray(norm['std'])
     log=[]
-    for stage,bank in zip(REVERSE_STAGES,banks):
-        state=state._replace(env_state=bank,obs=run.env.obs(bank))
-        for update in range(REVERSE_UPDATES):
-            state,metrics,aux,raw,_=trainer['train_update'](state,(run.packet,bank),mean,std,.5)
-            if update%8==0 or update+1==REVERSE_UPDATES:
-                a=jax.device_get(aux)
-                if not all(np.isfinite(np.asarray(v)).all() for v in jax.tree_util.tree_leaves(state.params)):
-                    raise RuntimeError("Nonfinite reverse specialist")
-                row=dict(stage=stage,update=update+1,reward=float(a['rollout_reward_mean']),
-                    done=float(a['rollout_done_rate']),kl=float(a['approx_kl_final']),
-                    exploration=float(a['exploration_std_mean']),fall_fraction=float(np.asarray(metrics['episode_fell']).mean()),
-                    mean_dx=float(np.asarray(metrics['reverse_forward_m']).mean()))
-                log.append(row);csv_out(out/'reverse-training.csv',log)
-                print("REVERSE PPO",teacher_name,stage,update+1,"/",REVERSE_UPDATES,row,flush=True)
-            del metrics,aux,raw,_
-    trained={'pi':state.params['pi']}
+    initial=state
+    import faulthandler
+    def fit(variant,schedule):
+        state=initial
+        for stage,bank in zip(REVERSE_STAGES,schedule):
+            state=state._replace(env_state=bank,obs=run.env.obs(bank))
+            for update in range(REVERSE_UPDATES):
+                faulthandler.dump_traceback_later(900,exit=True)
+                try:
+                    state,metrics,aux,raw,previous=trainer['train_update'](state,(run.packet,bank),mean,std,.5)
+                    # Every update audits actual external force, including
+                    # force from previous-frame state. Do not allow an
+                    # assisted specialist to masquerade as a physical one.
+                    force=float(np.asarray(jnp.max(metrics['reverse_force_max'])))
+                    if force>1e-6 or not np.isfinite(force):raise RuntimeError("Reverse training external force")
+                finally:faulthandler.cancel_dump_traceback_later()
+                if update%8==0 or update+1==REVERSE_UPDATES:
+                    a=jax.device_get(aux)
+                    if not all(np.isfinite(np.asarray(v)).all() for v in jax.tree_util.tree_leaves(state.params)):
+                        raise RuntimeError("Nonfinite specialist")
+                    row=dict(variant=variant,stage=stage,update=update+1,reward=float(a['rollout_reward_mean']),
+                        done=float(a['rollout_done_rate']),kl=float(a['approx_kl_final']),
+                        exploration=float(a['exploration_std_mean']),fall_fraction=float(np.asarray(metrics['episode_fell']).mean()),
+                        mean_dx=float(np.asarray(metrics['reverse_forward_m']).mean()),max_external_force_n=force)
+                    log.append(row);csv_out(out/'reverse-training.csv',log)
+                    print("SPECIALIST PPO",teacher_name,variant,stage,update+1,"/",REVERSE_UPDATES,row,flush=True)
+                del metrics,aux,raw,previous
+        return {'pi':state.params['pi']}
+    trained=fit("reverse",banks)
+    # Matched control: same actor, fresh critic/optimizer, RNG and budget,
+    # same exact terrain distribution and reward; only reset-state schedule
+    # changes. Even the stage-boundary reset cadence is identical.
+    forward=fit("fresh_only",[banks[-1]]*len(banks))
     # Independent fresh births, no saved states, no residual, normal 12mm
     # clearance command. Only verified successes become student examples.
     pairs=[];rows=[];selected_records=[]
     zero=np.zeros_like(knots);fresh_groups=np.arange(REVERSE_WORLDS,dtype=np.int32)
     for seed in FRESH_SEEDS:
         base=run(zero,fresh_groups,lifts,seed)
+        forward_result=run(zero,fresh_groups,lifts,seed,actor_params=forward)
         result=run(zero,fresh_groups,lifts,seed,trace=True,actor_params=trained)
         tr=result.pop('mechanical_trace');selected=[];seen=set()
         for i,v in enumerate(chosen):
             success=bool(result['survived'][i] and result['lab_near_traversal'][i] and trace_safe(tr,i))
             base_success=bool(base['survived'][i] and base['lab_near_traversal'][i])
             rows.append(dict(seed=seed,world=i,height_mm=v['height_mm'],vx_mps=v['vx_mps'],
-                parent_mission=int(base_success),reverse_mission=int(success),**outcome(result,i)))
+                parent_mission=int(base_success),forward_mission=int(bool(forward_result['survived'][i] and forward_result['lab_near_traversal'][i])),
+                reverse_mission=int(success),**outcome(result,i)))
             cell=(v['height_mm'],v['vx_mps'])
             if not success or cell in seen:continue
             seen.add(cell);selected.append(i)
@@ -196,16 +216,19 @@ def train(policy,teacher_name,library,out):
         if selected:
             np.savez_compressed(out/f'fresh-{seed}.npz',world=np.asarray(selected),
                 **{k:np.asarray(v)[:,selected] for k,v in tr.items()})
-        del tr,result,base
+        del tr,result,base,forward_result
     count=save_library(out/'reverse.npz',pairs)
     csv_out(out/'fresh-worlds.csv',rows)
     write_json(out/'fresh-trajectories.json',selected_records)
     # Portable non-executable actor weights, for later diagnostics only.
     np.savez_compressed(out/'specialist-weights.npz',**{f'{i}_{k}':np.asarray(v) for i,l in enumerate(trained['pi']) for k,v in l.items()},
         mean=np.asarray(mean),std=np.asarray(std))
+    np.savez_compressed(out/'forward-control-weights.npz',**{f'{i}_{k}':np.asarray(v) for i,l in enumerate(forward['pi']) for k,v in l.items()},
+        mean=np.asarray(mean),std=np.asarray(std))
     files={p.name:sha(p) for p in out.iterdir() if p.is_file()}
     write_json(out/'library.json',dict(teacher=teacher_name,actor_sha256=TEACHERS[teacher_name]['actor'],
         reverse_rows=count,stages=list(REVERSE_STAGES),updates_per_stage=REVERSE_UPDATES,worlds=REVERSE_WORLDS,
+        matched_fresh_control=True,specialist_world_steps=2*len(REVERSE_STAGES)*REVERSE_UPDATES*REVERSE_WORLDS*32,
         fresh_seeds=list(FRESH_SEEDS),files=files,regenerated_successes=int(good.sum()),
         note="Separate specialist; fresh autonomous examples only, no inherited capture or residual at evaluation."))
     print("REVERSE LIBRARY",teacher_name,count,"rows",flush=True)

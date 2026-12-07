@@ -1,3 +1,84 @@
+# EMU handover — School of Specialists V2 (7 December 2026)
+
+## Evidence and purpose
+V1 completed all 12 students, 704643072 new world steps, 28 independent
+exams, no failed arms. Source e08b29a2cc72e5c4cab4aae30c9458001b5fe212.
+L overall 88.22%, A 81.30%; globally raising std .10->.22 hurt resilience.
+Three independent full-horizon 80mm traversals in A/X. 27 recorded
+successful short-climb trajectories, zero applied external wrench; these
+remain historical evidence, not guaranteed hardware feasibility.
+Both L checkpoint/actor/config hashes pinned; uploaded V1 config byte
+digests matched their receipt. All historical source trajectories are
+pinned individually. Main/champion untouched.
+
+## Launch and budget
+Studio Get update & run selects specialist-lab-v2.
+Parent root ~/emu-data/studies/movement-discovery-lab-v1-e08b29a2cc72.
+Two L generalists x four treatments, 4096 worlds, 320 PPO updates each,
+304611328 -> 346554368, 335544320 additional generalist steps.
+Four isolated specialists (A/X teacher, each reverse and fresh-only),
+128 worlds x 32 rollout x 96 updates x 4 stages = 6291456 specialist
+steps total, separate from generalist lineage. Two CEM searches 27648
+first-life candidates, same V1 geometry 32,40,48,60,80,100mm x3 speeds.
+20 matched standard independent exam suites, plus 10 speed panels
+(each 252 assigned independent worlds, 32–100mm, .10/.16/.25m/s).
+Rough time budget ~3–4h subject to GPU compilation and capture audits.
+Expected results-specialist-lab-v2.zip.
+
+## Faculty and reverse learning
+Frozen A-s9502 and X-s9502 search with unchanged six-servo limits and
+zero external wrench. V1 27 historical successful clips are preserved
+and used alongside fresh successful clips for targeted imitation.
+Each clip selects from 50 frames before first sustained foot contact
+to 30 after both feet individually confirmed for five frames.
+For reverse PPO, rerun the successful candidate on the exact fixture,
+capture full live EnvState before the action: MJX data, sensor/actuator
+delays, hist, phase, terrain recycler, RNG, task and episode counters.
+Check capture against regenerated pre-action qpos, qvel and obs; reject
+dead/reset/assisted/mismatching captures. Reuse on-device within same
+env, same world fixture only. No invented poses. Failed regeneration
+worlds start at frame zero and are explicitly counted. Reset uses
+captured state with fresh future RNG; original age kept, timeout at
+original frame350; PPO bootstrap uses true next physical obs. Existing
+reward plus bounded forward progress, no applied force or residual.
+Fixed 96-update stages: after both sustained contacts, after first
+sustained contact, 20 frames before first sustained contact, fresh.
+Matched forward-only control uses same actor, fresh critic/optimizer,
+reward, RNG, update budget and stage reset cadence, only fresh births.
+Each specialist uses .10 exploration floor, frozen source normalizer.
+Four fresh exam seeds 70401..70404, no residual/oracle/saved state;
+report original vs forward vs reverse on same births. Fresh validated
+reverse successes alone form reverse demo library, not suffix rollouts.
+Preserve raw traces, targeted frame indexes, capture errors, candidate
+outcomes and specialist weights (non-executable NPZ), not full MJX banks
+on disk. Exact-state capture is regenerated from pinned source and
+trajectory metadata. No claim bitwise equality across GPU builds.
+
+## Generalists
+A unchanged L variable clearance school. B targeted demonstration MSE
+.30. C reverse specialist demonstration MSE .30. D both balanced
+libraries .30 each (averaged across replay examples, not summed). All
+continue exact L optimizer, governor, field, normalizer, teacher and
+varied clearance; no migration of teacher, no global exploration hike.
+Each 305M parent authenticated by SHA256 and metadata; same original
+recipe except target/run-dir/device/resume. Replay pins saved in run
+and checkpoints, verified on resume. Missing reverse library skips
+C/D rather than pretending to test it; A/B continue. A/B can use prior
+historical clips if new search fails. Recovery teacher D-s9501 archived,
+not used this round, to isolate climbing transfer. No direct reverse
+resets in generalists and no multi-network deployment router.
+Two standard exam seeds9890/9891, plus speed panel70381/70382. No
+added residual or height oracle on exam; 100mm only diagnostic geometry.
+No approach-angle variation in new exam; existing varied classroom
+approaches retained. Goals are research targets, not promotion gates.
+Case failures logged and remaining independent cases continue. Fatal
+ancestry or 4096-world baseline/combined GPU preflight stops training.
+Archive includes evidence and explicit failed/skipped case reports.
+No automated promotion. GPU integration not executed in this environment.
+Restart Studio from latest revision for specialist phases and ETA.
+
+---
+
 # EMU handover — Movement Discovery Lab V1 (7 December 2026)
 
 V6 completed at 245891072; varied B descendants are parents. Both V6 B

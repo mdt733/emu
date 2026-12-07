@@ -252,7 +252,7 @@ def go(root,parent):
         parent_step=PARENT_STEP,target=TARGET,worlds=WORLDS,rollout=ROLLOUT,updates=UPDATES,arms=ARMS,
         students=list(STUDENTS),parents={str(k):v for k,v in PARENTS.items()},
         exam_seeds=list(EXAM_SEEDS),result=RESULT,total_additional_steps=len(STUDENTS)*UPDATES*WORLDS*ROLLOUT,
-        teachers=TEACHERS,historical=HISTORICAL,reverse=dict(stages=list(REVERSE_STAGES),updates=REVERSE_UPDATES,worlds=REVERSE_WORLDS),speed_exam_seeds=list(SPEED_EXAM_SEEDS),
+        teachers=TEACHERS,historical=HISTORICAL,reverse=dict(stages=list(REVERSE_STAGES),updates=REVERSE_UPDATES,worlds=REVERSE_WORLDS,matched_fresh_control=True),speed_exam_seeds=list(SPEED_EXAM_SEEDS),
         search=dict(groups=[list(g) for g in GROUPS],rounds=SEARCH_ROUNDS,candidates=CANDIDATES,validation_seeds=list(VALIDATION_SEEDS)))
     with locked(root):
         if (root/"study.json").exists():
@@ -361,6 +361,7 @@ def go(root,parent):
         status["current"]="package";status["comparison_rows"]=count if ok else 0
         status["complete_students"]=sum(status["stages"].get(n)=="complete" for n in STUDENTS)
         status["complete_exams"]=sum((root/folder/n/"endpoint.json").is_file() for folder in ("evidence","secondary") for n in (*STUDENTS,*(f"parent-s{s}" for s in SEEDS)))
+        status['complete_speed_exams']=sum((root/'speeds'/n/'receipt.json').is_file() for n in (*STUDENTS,*(f'parent-s{s}' for s in SEEDS)))
         status["all_successful"]=not status["failures"]
         atomic_json(status_path,status)
         (root/"README.md").write_text("School of Specialists V2. Read campaign-status.json first; archive may contain failed/skipped cases.\n"

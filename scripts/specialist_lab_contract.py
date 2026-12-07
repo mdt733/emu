@@ -153,7 +153,7 @@ def lab_eta(focus,students,status,now):
     pending=[n for n in STUDENTS if stages.get(n) not in ('failed','skipped','complete')]
     work=sum(TARGET-status['student_steps'].get(n,PARENT_STEP) for n in pending)
     parts=[('training',work/rate),('startup',len(pending)*55.),('search',sum(stages.get('discovery-'+n) not in ('complete','failed') for n in TEACHERS)*360.),
-        ('reverse',sum(stages.get('reverse-'+n) not in ('complete','failed','skipped') for n in TEACHERS)*420.),('exams',max(0,3*(len(STUDENTS)+len(SEEDS))-sum(v=='complete' and (k.endswith(tuple(map(str,EXAM_SEEDS))) or k.endswith('-speeds')) for k,v in stages.items()))*80.),
+        ('reverse',sum(stages.get('reverse-'+n) not in ('complete','failed','skipped') for n in TEACHERS)*600.),('exams',max(0,3*(len(STUDENTS)+len(SEEDS))-sum(v=='complete' and (k.endswith(tuple(map(str,EXAM_SEEDS))) or k.endswith('-speeds')) for k,v in stages.items()))*80.),
         ('acceptance',0. if (root/'acceptance'/'combined.json').exists() else 240.)]
     total=sum(v for _,v in parts)
     return dict(remaining_seconds=total,low_seconds=total*.8,high_seconds=total*1.65,finish_unix=now+total,current_seconds=None,rate=rate,
