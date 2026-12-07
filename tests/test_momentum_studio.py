@@ -12,7 +12,7 @@ from scripts.studio_eta import forecast
 
 def test_momentum_manifest_and_measured_progress(tmp_path):
     root=tmp_path/"study";root.mkdir()
-    m=studio.manifest((Path(studio.__file__).resolve().parents[1]/"launch.json").read_text())
+    m=studio.manifest(json.dumps(dict(schema="emu.launch.v1",id="climbing-momentum-v1",title="Momentum diagnostic",description="Frozen",module="scripts.climbing_momentum",args=["--output","{study_root}","--parent-root","{parent_root}"],parent_study="parent",result=RESULT,worlds=98,students=list(ACTORS),parent_step=0,target_step=BATCHES,profile="h40-spring-only")))
     assert m["module"]=="scripts.climbing_momentum"
     assert m["students"]==list(ACTORS) and m["target_step"]==BATCHES
     focus=dict(root=str(root),commit="a"*40,manifest=m)
@@ -65,7 +65,7 @@ def test_sealed_cells_and_unsafe_traversal(tmp_path):
 
 def test_studio_recordings_route_same_origin_and_actor_validation(tmp_path):
     root=tmp_path/"climbing-momentum-v1-test";root.mkdir()
-    m=studio.manifest((Path(studio.__file__).resolve().parents[1]/"launch.json").read_text())
+    m=studio.manifest(json.dumps(dict(schema="emu.launch.v1",id="climbing-momentum-v1",title="Momentum diagnostic",description="Frozen",module="scripts.climbing_momentum",args=["--output","{study_root}","--parent-root","{parent_root}"],parent_study="parent",result=RESULT,worlds=98,students=list(ACTORS),parent_step=0,target_step=BATCHES,profile="h40-spring-only")))
     focus=dict(root=str(root),manifest=m,commit="a"*40)
     fake=SimpleNamespace(study_base=tmp_path,monitor=False,lock=threading.RLock(),job=focus,selected=focus,token="test")
     server=ThreadingHTTPServer(("127.0.0.1",0),studio.handler(fake,0))

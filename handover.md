@@ -1,3 +1,22 @@
+# EMU — momentum climbing school
+
+Current update channel: research/ks150-live-skill-school-v1. Research branch: research/momentum-school-v1. Main frozen. Launch via Studio Get update & run; this is real PPO training, not the earlier frozen diagnostic.
+
+Exact parent: consolidated-school-v2-3784ae75694d, school-s9701 at 260046848 steps, validated checkpoint and actor SHA256 from the original results. Four matched arms, 4096 worlds x 32 rollout x 458 updates each = 60,030,976 additional steps per arm, final 320077824. A keeps 0.10/0.16/0.25 commands and original run-up. B practises .25/.35/.45/.50, C and D also .65 and .28/.38/.48m approach. Fixed sentinel .16 unchanged; ordinary walking/retention/recovery/terrain unchanged. Existing 11013 replay frames and adaptive assistance preserved; B/C/D teacher confirmations refreshed for distribution change. D adds fresh bounded-residual discovery at 48/60/80/100mm and .30/.40/.50/.65m/s, zero external aid; only validated surviving physical successes enter memory, capped at 16384 total. Empty search explicitly labelled C-equivalent. Same full parent optimizer, normalizer, governor, health, field and physical model. No new velocity-relief reward intervention in this experiment, to avoid confounding speed/run-up changes; existing .55 stair relief retained. No forced minimum climb speed, no automatic promotion.
+
+Preflight exact fork checks and existing real GPU acceptance. Then sequential training A/B/C/D; each endpoint gets two independent standard pulse/stairs exams and matched 882-trial speed matrix through .65m/s. Frozen parent examined with the same seeds after training to avoid delaying PPO. Search and exam seeds separate. All results evidence ZIP; no policy/checkpoint binaries in ZIP. Resume same pinned source supported; catastrophic stops preserved. Failures recorded, subsequent arms continue. No training or GPU acceptance has been executed by the assistant. Studio progress and ETA dispatch added; use current dashboard via startup helper if server is stale. Existing live viewer/education panels retained, speed exam recordings appear in recorded climbs gallery. Earlier diagnostic and its completed runs are preserved.
+
+Start Studio from WSL (after active work completes):
+
+```bash
+cd ~/emu
+git fetch origin research/ks150-live-skill-school-v1 && git show FETCH_HEAD:scripts/start_studio_wsl.sh | bash
+```
+
+Get update & run. Expected results-momentum-school-v1.zip.
+
+---
+
 # EMU — climbing momentum research (8 December 2026)
 
 Consolidation did complete at 260,046,848 world steps but did not qualify. Preserve its entire study, all stage actors/checkpoints and historical faculty. Main, original consolidated branch and champion remain unchanged. Research aim: identify transferable school improvements, not an indefinitely patched champion.
