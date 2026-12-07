@@ -50,3 +50,11 @@ def test_balanced_library_and_hash_guard(tmp_path):
     np.testing.assert_array_equal(data[0][3:],0.)
     (folder/'reverse.npz').write_bytes(b'corrupt')
     with pytest.raises(RuntimeError,match='changed'):c.training_options(cfg)
+
+
+def test_historical_sha256_pin_lengths():
+    import re
+    for library in c.HISTORICAL.values():
+        assert len(library['files'])==6
+        for digest in [library['actor'],*library['files'].values()]:
+            assert re.fullmatch(r'[0-9a-f]{64}',digest)

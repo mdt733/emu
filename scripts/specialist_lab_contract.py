@@ -24,7 +24,7 @@ TEACHERS={
 # receipts include all generated trace hashes; old trace files are immutable.
 HISTORICAL={
 "B-s9501":dict(actor="870ae9318dde47831275a270024f506ad493b35f74ce021846e242aacac33b4e",files={
-"trajectories.json":"1f1e5835459ddfa42222f2b4d95b36aa691bf4ca337bfe00077ec36b688",
+"trajectories.json":"1f1e5835459ddfa42222f2b2cb1b4d95b36aa691bf4ca337bfe00077ec36b688",
 "trajectories-70101.npz":"f4c6c8ae034dc51f40912be52de283e1f3ad09fa607f6b9e94d692d79236fe37",
 "trajectories-70131.npz":"2739e746ac4b04804819d98ab547e027b880fadf1a4c88e1679ecbb840fd569d",
 "trajectories-70132.npz":"0d4f2d853576f42ac76c29610ed9b71103f7c9c7de1e0e6a20066f767bcf20c7",

@@ -1,5 +1,17 @@
 # EMU handover — School of Specialists V2 (7 December 2026)
 
+## Launch correction (19:52 Sydney)
+All eight exact L parent checks and both 4096-world acceptance passes
+succeeded on f6adbe594000 (38,601 and 38,498 world steps/s). Launch
+stopped before discovery: B-s9501 trajectories.json SHA256 was mistyped
+(57 hex characters rather than 64). Corrected from actual V1 archive
+bytes and original sealed library receipt; all 12 trajectory file pins
+match the archive and its CRC is clean. Historical copy now also checks
+the sealed receipt and happens before expensive GPU acceptance. Added
+pin-format regression check. No learning recipe change or checkpoint
+mutation; relaunch via Get update & run in a new source-pinned study.
+Reverse-state GPU integration remains untested.
+
 ## Evidence and purpose
 V1 completed all 12 students, 704643072 new world steps, 28 independent
 exams, no failed arms. Source e08b29a2cc72e5c4cab4aae30c9458001b5fe212.

@@ -281,7 +281,6 @@ def go(root,parent):
             for name in STUDENTS:
                 seed=int(name.rsplit("s",1)[1])
                 call("-m","emu.cli","train","--check-resume-only",*train_args(root,name,parents[seed]))
-        acceptance(root,commit)
         teachers={}
         for name,pin in TEACHERS.items():
             ev=parent/"evidence"/name
@@ -294,10 +293,14 @@ def go(root,parent):
             teachers[name]=policy
         for name,pin in HISTORICAL.items():
             src=parent/"discovery"/name;dest=root/"discovery"/"historical"/name
-            if read(src/"library.json")["actor_sha256"]!=pin["actor"]:
+            receipt=read(src/"library.json")
+            if receipt["actor_sha256"]!=pin["actor"]:
                 raise RuntimeError("Historical library actor differs")
             for file,digest in pin["files"].items():
+                if len(digest)!=64 or receipt["files"].get(file)!=digest:
+                    raise RuntimeError(f"Historical pin differs from sealed V1 receipt: {name}/{file}")
                 publish_copy(src/file,dest/file,digest)
+        acceptance(root,commit)
         for name,policy in teachers.items():
             folder=root/"discovery"/name
             def discover():
