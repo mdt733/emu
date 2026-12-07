@@ -96,7 +96,8 @@ def identify(config):
         raise RuntimeError("Unregistered consolidated learner")
     spec=read(root/"study.json")
     if (spec.get("schema")!=SCHEMA or spec.get("model_sha256")!=MODEL or spec.get("stages")!=list(STAGES)
-        or spec.get("students")!=list(STUDENTS) or spec.get("recipe")!=list(RECIPE) or spec.get("education")!=EDUCATION):
+        or spec.get("students")!=list(STUDENTS) or spec.get("recipe")!=list(RECIPE) or spec.get("education")!=EDUCATION
+        or spec.get("practice_heights_mm")!=[list(h) for h in PRACTICE_HEIGHTS_MM]):
         raise RuntimeError("Consolidated study registration mismatch")
     return root,run,spec
 def library_folder(root,name,target):

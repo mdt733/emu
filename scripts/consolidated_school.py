@@ -74,7 +74,7 @@ def stage_memory(root,parent,name,target,commit):
         obs,act=load_memory(path)
         sources=[dict(kind="historical",sha256=HISTORICAL_DEMO,rows=len(obs))]
     else:
-        # Keep all validated research memory. The one optional discovery
+        # Keep all validated research memory. Each optional discovery
         # refresh adds examples from this learner, never replaces the base.
         prev=library_folder(root,name,start)/"demo.npz"
         old_seal=read(prev.parent/"library.json")
@@ -222,8 +222,8 @@ def evaluate_release(root,status):
         for seed in SPEED_SEEDS:
             selected=[r for r in raw if int(r["seed"])==seed and int(r["height_mm"])==100]
             if len(selected)!=21:raise RuntimeError("Incomplete 100mm speed exam")
-            tall[str(seed)]=dict(attempts=len(selected),short=sum(r["survived"]=="1" and r["lab_near_traversal"]=="1" for r in selected),
-                long=sum(r["survived"]=="1" and r["traversed_5frame"]=="1" for r in selected))
+            tall[str(seed)]=dict(attempts=len(selected),short=sum(r["trace_safe"]=="1" and r["survived"]=="1" and r["lab_near_traversal"]=="1" for r in selected),
+                long=sum(r["trace_safe"]=="1" and r["survived"]=="1" and r["traversed_5frame"]=="1" for r in selected))
     value=dict(qualification=results,school_qualifies=passed,autonomous_100mm=tall,
         repeatable_100mm=len(tall)==len(SPEED_SEEDS) and all(v["long"]>0 for v in tall.values()),automatic_promotion=False,
         note="One cold-start simulated learner with inherited teaching examples, not weights. Manual main comparison and hardware review remain separate.")
@@ -289,7 +289,7 @@ def go(root,parent):
                 if not ok:break
                 # Separate development checks, never used as teaching data.
                 if target in STAGES[1:-1]:
-                    record(key+"-development",lambda:exam(root,name,target,9898+STAGES.index(target)))
+                    record(key+"-development",lambda:exam(root,name,target,9897+STAGES.index(target)))
             else:
                 status["stages"][name]="complete";atomic(path,status)
                 for seed in EXAM_SEEDS:record(f"{name}-{seed}",lambda:exam(root,name,TARGET,seed))
@@ -305,7 +305,7 @@ def main():
     mode=p.add_mutually_exclusive_group();mode.add_argument("--plan",action="store_true");mode.add_argument("--preflight",action="store_true");mode.add_argument("--gpu-smoke",action="store_true")
     a=p.parse_args()
     if a.plan:
-        print(json.dumps(dict(students=STUDENTS,stages=STAGES,worlds=WORLDS,recipe=RECIPE,goals=GOALS,total_steps=TARGET*len(STUDENTS),historical_demo_sha256=HISTORICAL_DEMO),indent=2));return
+        print(json.dumps(dict(students=STUDENTS,stages=STAGES,practice_heights_mm=PRACTICE_HEIGHTS_MM,worlds=WORLDS,recipe=RECIPE,goals=GOALS,total_steps=TARGET*len(STUDENTS),historical_demo_sha256=HISTORICAL_DEMO),indent=2));return
     if a.preflight or a.gpu_smoke:
         os.environ["EMU_PHYSICAL_PROFILE"]="h40-spring-only"
         os.environ.pop("EMU_COLD_SCHOOL_MILESTONES",None)

@@ -8,7 +8,7 @@ EMU uses PPO reinforcement learning in MuJoCo/MJX to discover balancing, walking
 
 ## Consolidated school — release candidate
 
-The default Studio launch trains one randomly initialized learner using the consolidated teaching recipe and verified historical movement library, with one refresh from its own mature actor. The first qualification target is 160M steps, not a comparison tournament. See [current handover](handover.md) and [Studio](docs/STUDIO.md). Use `bash scripts/run_h40_school_wsl.sh plan` for the registered budget and `all` to run it on the local GPU. The original main/showcase actor remains frozen until independent qualification and manual review.
+The default Studio launch trains one randomly initialized learner using the consolidated teaching recipe and verified historical movement library, with two refreshes from its own mature actor and a graduated 100mm practice classroom. The qualification target is 260M steps, not a comparison tournament. See [current handover](handover.md) and [Studio](docs/STUDIO.md). Use `bash scripts/run_h40_school_wsl.sh plan` for the registered budget and `all` to run it on the local GPU. The original main/showcase actor remains frozen until independent qualification and manual review.
 
 Recorded MJX clips are available from Studio's **Recorded MJX climbs** page. These are not the CPU playground.
 

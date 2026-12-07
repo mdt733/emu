@@ -9,8 +9,8 @@ from emu.movement_memory import contact_frames,targeted_indices
 from scripts.school_progress import school_progress
 
 def test_budget_and_new_seeds():
-    assert s.STAGES==(20054016,120061952,160038912)
-    assert s.STUDENTS==("school-s9701",) and s.TARGET==160038912
+    assert s.STAGES==(20054016,120061952,180092928,260046848)
+    assert s.STUDENTS==("school-s9701",) and s.TARGET==260046848
     assert s.SEED==9701
 
 def test_contact_memory():
@@ -20,7 +20,7 @@ def test_contact_memory():
 
 def test_cold_memory_and_resume_guard(tmp_path):
     name=s.STUDENT;run=tmp_path/"runs"/name;run.mkdir(parents=True)
-    spec=dict(schema=s.SCHEMA,source_commit="a"*40,model_sha256=s.MODEL,stages=list(s.STAGES),students=list(s.STUDENTS),recipe=list(s.RECIPE),education=s.EDUCATION)
+    spec=dict(schema=s.SCHEMA,source_commit="a"*40,model_sha256=s.MODEL,stages=list(s.STAGES),students=list(s.STUDENTS),recipe=list(s.RECIPE),education=s.EDUCATION,practice_heights_mm=[list(h) for h in s.PRACTICE_HEIGHTS_MM])
     (tmp_path/"study.json").write_text(json.dumps(spec))
     cfg=SimpleNamespace(run_dir=str(run),seed=9701,steps=s.STAGES[0],resume="")
     folder=s.library_folder(tmp_path,name,cfg.steps);folder.mkdir(parents=True)
@@ -53,7 +53,7 @@ def test_intermediate_checkpoint_is_not_graduation(tmp_path):
 
 def test_refresh_cannot_discard_original_faculty(tmp_path,monkeypatch):
     name=s.STUDENT;run=tmp_path/"runs"/name;run.mkdir(parents=True)
-    spec=dict(schema=s.SCHEMA,source_commit="a"*40,model_sha256=s.MODEL,stages=list(s.STAGES),students=list(s.STUDENTS),recipe=list(s.RECIPE),education=s.EDUCATION)
+    spec=dict(schema=s.SCHEMA,source_commit="a"*40,model_sha256=s.MODEL,stages=list(s.STAGES),students=list(s.STUDENTS),recipe=list(s.RECIPE),education=s.EDUCATION,practice_heights_mm=[list(h) for h in s.PRACTICE_HEIGHTS_MM])
     (tmp_path/"study.json").write_text(json.dumps(spec))
     prior=s.library_folder(tmp_path,name,s.STAGES[1]);prior.mkdir(parents=True)
     obs=np.zeros((2,360),np.float32);act=np.zeros((2,6),np.float32)
@@ -66,3 +66,29 @@ def test_refresh_cannot_discard_original_faculty(tmp_path,monkeypatch):
     (folder/"library.json").write_text(json.dumps(seal))
     cfg=SimpleNamespace(run_dir=str(run),seed=s.SEED,steps=s.TARGET,resume="")
     with pytest.raises(RuntimeError,match="retain the entire original faculty"):s.options(cfg,0,{})
+
+
+def test_progressive_classroom_physical_identity():
+    from emu.adaptive_scaffold import AdaptiveScaffold
+    assert s.practice_for(s.STAGES[1])==(.028,.030,.032,.034,.038,.048)
+    assert s.practice_at(s.STAGES[1])==(.028,.032,.040,.048,.060,.080)
+    assert s.practice_at(s.STAGES[2])==(.032,.048,.060,.072,.080,.100)
+    teacher=AdaptiveScaffold()
+    teacher.table[2]=[1,2,3]
+    teacher.history[2]=[[4,4],[2,2]]
+    teacher.pending[2]={"7":[20,14]}
+    old=list(s.PRACTICE_HEIGHTS_MM[1]);new=list(s.PRACTICE_HEIGHTS_MM[2])
+    result=s.move_teacher(teacher,old,new)
+    assert result.table[1]==[1,2,3] and result.pending[1]=={"7":[20,14]}
+    assert result.history[1]==[[4,4],[2,2]]
+    assert result.table[4]==[4,4,0] and not result.pending[4]
+    assert result.table[5]==[4,4,0]
+    result.table[1][0]=0
+    assert teacher.table[2][0]==1
+
+def test_final_classroom_preserves_real_height_assignment():
+    from emu.live_skill_uphill import assigned_height,uphill_heights
+    ids=np.arange(-1,12,dtype=np.int32)
+    heights=assigned_height(np,ids,uphill_heights("scaffold-transfer"),s.practice_for(s.TARGET))
+    np.testing.assert_allclose(heights[:7],[0,.020,.028,.029,.030,.031,.032])
+    np.testing.assert_allclose(heights[7:],[.032,.048,.060,.072,.080,.100])

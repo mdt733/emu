@@ -28,7 +28,7 @@ def run(policy,digest,out,seeds=SPEED_EXAM_SEEDS):
         np.savez_compressed(replay/f"trajectories-{seed}.npz",world=np.asarray(selected),knots=np.zeros((len(selected),KNOTS,6),np.float32),**{k:np.asarray(v)[:,selected] for k,v in tr.items()})
         for i in range(126):
             h,v=GROUPS[i//7]
-            rows.append(dict(seed=seed,world=i,height_mm=h,vx_mps=v,**outcome(d,i)))
+            rows.append(dict(seed=seed,world=i,height_mm=h,vx_mps=v,trace_safe=int(trace_safe(tr,i)),**outcome(d,i)))
     csv_out(out/"worlds.csv",rows)
     write_json(replay/"trajectories.json",clips)
     write_json(out/"receipt.json",dict(actor_sha256=digest,actor_source=actor["source"],model_sha256=MODEL,
