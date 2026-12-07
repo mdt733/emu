@@ -121,35 +121,35 @@ def train(policy,teacher_name,library,out):
     # choosing frames. Do not pretend old qpos alone is a complete state.
     regenerated=run(knots,groups,lifts,0,trace=True,birth_keys=keys)
     tr=regenerated.pop('mechanical_trace')
-    good=np.asarray([trace_safe(tr,i) and bool(regenerated['survived'][i]) and bool(regenerated['lab_near_traversal'][i]) for i in range(REVERSE_WORLDS)])
-    if not good.any():raise RuntimeError("No verified regenerated successful movement")
-    frames=np.stack([phase_frames(tr['target_contact'][:,i]) if good[i] else np.zeros(4,np.int32) for i in range(REVERSE_WORLDS)],axis=1)
-    write_json(out/'births.json',dict(teacher=teacher_name,regenerated_successes=int(good.sum()),total=REVERSE_WORLDS,
-        rows=[dict(height_mm=v['height_mm'],vx_mps=v['vx_mps'],seed=v['seed'],world=v['world'],valid=bool(good[i]),frames=frames[:,i].tolist()) for i,v in enumerate(chosen)]))
-    # Verify the captured states against the real preceding observations
-    # in the regenerated trajectory. Reject any mismatch beyond small
-    # numerical tolerance, or an auto-reset/dead capture.
-    banks=[];audits=[]
-    for stage,at in zip(REVERSE_STAGES,frames):
-        got=run(knots,groups,lifts,0,birth_keys=keys,capture_frames=at)
-        bank=got.pop('captured_state')
-        qpos=np.asarray(bank.data.qpos);qvel=np.asarray(bank.data.qvel)
-        obs=np.asarray(run.env.obs(bank));idx=np.arange(REVERSE_WORLDS)
-        qerr=np.max(np.abs(qpos-tr['pre_qpos'][at,idx]),axis=1)
-        verr=np.max(np.abs(qvel-tr['pre_qvel'][at,idx]),axis=1)
-        oerr=np.max(np.abs(obs-tr['actor_obs'][at,idx]),axis=1)
-        if (not np.all(got['captured_live']) or not np.isfinite(obs).all()
-            or np.max(qerr)>1e-3 or np.max(verr)>.02 or np.max(oerr)>.02):
-            raise RuntimeError(f"Dynamic capture audit failed {stage}: {qerr.max()} {verr.max()} {oerr.max()}")
-        if np.max(np.abs(np.asarray(bank.data.xfrc_applied)))>1e-6:
-            raise RuntimeError("Captured external assistance")
+    scout_good=np.asarray([trace_safe(tr,i) and bool(regenerated['survived'][i]) and bool(regenerated['lab_near_traversal'][i]) for i in range(REVERSE_WORLDS)])
+    scout_frames=np.stack([phase_frames(tr['target_contact'][:,i]) if scout_good[i] else np.zeros(4,np.int32) for i in range(REVERSE_WORLDS)],axis=1)
+    del tr,regenerated
+    got=run(knots,groups,lifts,0,trace=True,birth_keys=keys,capture_frames=scout_frames)
+    raw_banks=got.pop('captured_state');tr=got.pop('mechanical_trace')
+    at=np.asarray(got.pop('captured_at'));valid=np.asarray(got.pop('captured_live'))
+    good=np.asarray([trace_safe(tr,i) and bool(got['survived'][i]) and bool(got['lab_near_traversal'][i]) for i in range(REVERSE_WORLDS)])
+    expected=np.stack([phase_frames(tr['target_contact'][:,i]) if good[i] else np.zeros(4,np.int32) for i in range(REVERSE_WORLDS)],axis=1)
+    good &= valid.all(axis=0) & (at[0]==expected[0]) & (at[1]==expected[1]) & (np.abs(at[2]-expected[2])<=10) & (at[2]<at[1])
+    if not good.any():raise RuntimeError("No successful same-pass audited reverse birth")
+    write_json(out/'births.json',dict(teacher=teacher_name,scout_successes=int(scout_good.sum()),regenerated_successes=int(good.sum()),total=REVERSE_WORLDS,
+        rows=[dict(height_mm=v['height_mm'],vx_mps=v['vx_mps'],seed=v['seed'],world=v['world'],valid=bool(good[i]),frames=at[:,i].tolist()) for i,v in enumerate(chosen)]))
+    banks=[];audits=[];idx=np.arange(REVERSE_WORLDS)
+    for k,(stage,raw_bank) in enumerate(zip(REVERSE_STAGES,raw_banks)):
+        bank=choose_bank(jax,jnp,raw_bank,raw_banks[3],jnp.asarray(good))
+        frame=np.where(good,at[k],0);obs=np.asarray(run.env.obs(bank))
+        qerr=np.max(np.abs(np.asarray(bank.data.qpos)-tr['pre_qpos'][frame,idx]),axis=1)
+        verr=np.max(np.abs(np.asarray(bank.data.qvel)-tr['pre_qvel'][frame,idx]),axis=1)
+        oerr=np.max(np.abs(obs-tr['actor_obs'][frame,idx]),axis=1)
+        if (not np.isfinite(obs).all() or np.max(qerr)>1e-5 or np.max(verr)>1e-5 or np.max(oerr)>1e-5):
+            raise RuntimeError(f"Same-pass capture audit failed {stage}: {qerr.max()} {verr.max()} {oerr.max()}")
+        if np.max(np.abs(np.asarray(bank.data.xfrc_applied)))>1e-6:raise RuntimeError("Captured external assistance")
         banks.append(bank)
-        audits.append(dict(stage=stage,minimum_frame=int(at.min()),maximum_frame=int(at.max()),
-            restored_nonzero=int(np.count_nonzero(at)),qpos_error=float(qerr.max()),qvel_error=float(verr.max()),obs_error=float(oerr.max()),
+        audits.append(dict(stage=stage,minimum_frame=int(frame.min()),maximum_frame=int(frame.max()),
+            restored_nonzero=int(np.count_nonzero(frame)),qpos_error=float(qerr.max()),qvel_error=float(verr.max()),obs_error=float(oerr.max()),
             state_array_leaves=sum(hasattr(v,'shape') for v in jax.tree_util.tree_leaves(bank))))
     write_json(out/'capture-audit.json',audits)
-    del tr,regenerated
-    print("REVERSE CAPTURE PASS",teacher_name,int(good.sum()),"verified births",flush=True)
+    del tr,got,raw_banks
+    print("REVERSE SAME-PASS CAPTURE PASS",teacher_name,int(good.sum()),"verified births",flush=True)
     # The specialist retains the teacher actor, but uses a fresh value
     # function and optimizer. Its learning is deliberately separate from
     # the mature generalist's PPO lineage.

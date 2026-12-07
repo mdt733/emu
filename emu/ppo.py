@@ -1071,8 +1071,8 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             raise ValueError('Incomplete movement search inputs')
         if lab_birth_keys is not None and lab_birth_keys.shape!=(env.num_envs,2):
             raise ValueError('Invalid per-world birth keys')
-        if lab_capture_frames is not None and (mechanical_trace or env.num_envs>128 or lab_capture_frames.shape!=(env.num_envs,)):
-            raise ValueError('Full-state capture requires bounded non-traced lab evaluation')
+        if lab_capture_frames is not None and (not mechanical_trace or not lab_trace or env.num_envs>128 or lab_capture_frames.shape!=(4,env.num_envs)):
+            raise ValueError('Full-state capture requires bounded four-stage traced lab evaluation')
         if lab_trace and not mechanical_trace:
             raise ValueError('Movement trace requires bounded mechanical trace')
         if scaffold_mode is not None:
@@ -1340,7 +1340,6 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                     slip_sum,energy_sum,tail_motion,tail_yaw,tail_frames,
                     quiet_streak,quiet_max,transition_a,transition_b,
                     transition_c,near_streak,near_pass,relaxed_streak,relaxed_pass,max_goal_streak)
-            if lab_capture_frames is not None: return next_carry,current
             if not mechanical_trace: return next_carry
             # Record the actual post-integration state only on healthy
             # first-life frames. Terminal out.state is already a reset.
@@ -1370,6 +1369,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                 tr.update(aid_force_n=aid_force,
                     actual_wrench=out.state.data.xfrc_applied[:,env.torso_id,:],
                     heading_rad=m['physical_heading_rad_after_step'])
+            if lab_capture_frames is not None:return next_carry,(tr,current)
             return next_carry,tr
 
         beginning=(
@@ -1386,17 +1386,24 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
         trace=None
         captured=None
         if lab_capture_frames is not None:
-            def capture_step(i,carry):
-                old,bank,valid=carry
-                new,current=frame_step(i,old)
-                take=(i==lab_capture_frames)
-                def choose(a,b):
-                    if hasattr(a,'shape') and a.ndim and a.shape[0]==n:
-                        return jnp.where(take.reshape((n,)+(1,)*(a.ndim-1)),b,a)
-                    return a
-                bank=jax.tree_util.tree_map(choose,bank,current)
-                return new,bank,valid | (take & old[1])
-            finished,captured,captured_live=jax.lax.fori_loop(0,horizon,capture_step,(beginning,es0,false))
+            # Capture four bounded full-state banks and the actual trace
+            # inside one scan; no separate numerical trajectory.
+            def capture_step(carry,i):
+                old,banks,valid,at=carry
+                new,(tr,current)=frame_step(i,old)
+                eligible=jnp.stack((jnp.all(old[5],axis=1),jnp.any(old[5],axis=1),
+                    i==lab_capture_frames[2],jnp.broadcast_to(i==0,(n,))))
+                take=eligible & ~valid & old[1][None,:]
+                def pick(bank,mask):
+                    def choose(a,b):
+                        if hasattr(a,'shape') and a.ndim and a.shape[0]==n:
+                            return jnp.where(mask.reshape((n,)+(1,)*(a.ndim-1)),b,a)
+                        return a
+                    return jax.tree_util.tree_map(choose,bank,current)
+                banks=tuple(pick(bank,take[k]) for k,bank in enumerate(banks))
+                return (new,banks,valid|take,jnp.where(take,i,at)),tr
+            (finished,captured,captured_live,captured_at),trace=jax.lax.scan(
+                capture_step,(beginning,(es0,)*4,jnp.zeros((4,n),bool),jnp.full((4,n),-1,jnp.int32)),jnp.arange(horizon))
         elif mechanical_trace:
             finished,trace=jax.lax.scan(lambda c,i:frame_step(i,c),beginning,jnp.arange(horizon))
         elif snapshot_frame is not None:
@@ -1480,6 +1487,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
         if captured is not None:
             result['captured_state']=captured
             result['captured_live']=captured_live
+            result['captured_at']=captured_at
         if lab: result['lab_near_traversal']=near_pass
         if mechanical_trace: result['mechanical_trace']=trace
         return result
