@@ -144,7 +144,7 @@ def run(studies, out, lift):
                     for i in good[:1]+sorted(bad,key=lambda i:float(d["best_forward_progress_m"][i]),reverse=True)[:1]:
                         selected.append(i)
                         clips.append(dict(batch=batch,seed=seed,world=i,height_mm=h,
-                                          vx_mps=v,success=i in good,kind="frozen momentum diagnostic"))
+                                          vx_mps=v,success=i in good,held_out=True,slot=0,kind="autonomous momentum diagnostic"))
                     for i in ix:
                         valid=np.asarray(tr["valid"][:,i],bool)
                         wrench=np.asarray(tr["actual_wrench"][:,i])[valid]
@@ -158,7 +158,7 @@ def run(studies, out, lift):
                             trace_safe=int(trace_safe(tr,i)),**outcome(d,i),**approach_metrics(tr,i)))
                 # Mechanical diagnostics only, not a new imitation library.
                 # Omit duplicated observation history and full simulator states.
-                omit={"actor_obs","pre_qpos","pre_qvel","post_qpos","post_qvel"}
+                omit={"actor_obs","pre_qpos","pre_qvel","post_qvel"}
                 np.savez_compressed(dest/f"traces-{batch}-{seed}.npz",world=np.asarray(selected,dtype=np.int32),
                     **{k:np.asarray(a)[:,selected] for k,a in tr.items() if k not in omit})
                 del d,tr
@@ -205,6 +205,8 @@ def main():
         if parent.name!="consolidated-school-v2-3784ae75694d" or not parent.is_dir():
             raise RuntimeError("Wrong consolidated study directory")
         studies=parent.parent
-    run(studies.resolve(),a.output.resolve(),a.lift_mm/1000)
+    from scripts.studio_bridge import legacy_eta_monitor
+    with legacy_eta_monitor(a.output.resolve()):
+        run(studies.resolve(),a.output.resolve(),a.lift_mm/1000)
 
 if __name__=="__main__":main()

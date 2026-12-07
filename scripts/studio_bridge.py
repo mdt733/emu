@@ -29,7 +29,11 @@ def studio_state(checkout):
 
 def companion_command(checkout, env):
     rev=env.get("EMU_STUDIO_UI_REV")
-    if rev=="school-v1":return None
+    if rev=="momentum-v1":return None
+    if rev=="school-v1":
+        try:is_momentum=json.loads((Path(checkout)/"launch.json").read_text()).get("module")=="scripts.climbing_momentum"
+        except (OSError,ValueError):is_momentum=False
+        if not is_momentum:return None
     if rev=="eta-v7-nn-scaffold":
         try:is_school=json.loads((Path(checkout)/"launch.json").read_text()).get("module")=="scripts.consolidated_school"
         except (OSError,ValueError):is_school=False

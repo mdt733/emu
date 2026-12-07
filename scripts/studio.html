@@ -169,12 +169,13 @@ function render(d){
   put("title",m?.title||"Fetch the latest registered experiment");put("description",m?.description||"Git publishes the experiment; Studio validates and launches its pinned source.");
   put("sha",sel?.commit||"—");put("branch",d.branch);put("activeSha",job?.commit||"—");put("root",job?.root||sel?.root||"");
   put("jobStatus",d.active?"Running":job?.status||"Idle");
+  $("viewBtn").textContent=fm?.module==="scripts.climbing_momentum"?"Open recorded climbs":"Open live viewer";
   put("worlds",fm?fm.worlds.toLocaleString()+" worlds":"—");put("budget",fm?million((fm.target_step-fm.parent_step)*fm.students.length)+" steps":"—");
   show("busy",!!d.busy);put("busy",d.busy?"Working: "+d.busy+"…":"");
   show("error",!!(requestError||d.error));put("error",requestError||d.error||"");
   $("run").disabled=!sel||d.active||!!d.busy;$("resume").disabled=!job||d.active||!!d.busy||fm?.module==="scripts.climbing_momentum";
   $("updateRun").disabled=d.active||!!d.busy;$("update").disabled=!!d.busy;
-  $("stop").disabled=!d.can_stop;$("viewBtn").disabled=!!d.busy||(!sel&&!job)||fm?.module==="scripts.climbing_momentum";
+  $("stop").disabled=!d.can_stop;$("viewBtn").disabled=!!d.busy||(!sel&&!job);
   show("monitorNotice",!!d.monitor);if(d.monitor)for(const id of ["run","resume","updateRun","update","stop","viewBtn"])$(id).disabled=true;
   const students=d.students||[],done=students.filter(s=>s.endpoint).length;
   put("finished",students.length?done+" / "+students.length:"—");

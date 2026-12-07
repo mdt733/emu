@@ -40,4 +40,8 @@ def diagnostic_eta(focus,now=None):
     from scripts.physical_lab_contract import read_status,diagnostic_eta as estimate
     q=read_status(focus["root"])
     if q.get("source_commit")!=focus["commit"] or not q.get("finished"):return None
-    return estimate(focus,now,cases=CASES)
+    e=estimate(focus,now,cases=CASES)
+    # Display the actual diagnostic throughput, not a PPO learning rate.
+    times=[v["seconds"] for k,v in q["finished"].items() if k in dict(CASES) and v["seconds"]>0]
+    if times:e["note"]+=f"; {196*len(times)/sum(times):.2f} completed trials/s"
+    return e

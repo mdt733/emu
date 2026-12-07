@@ -6,21 +6,19 @@ Consolidation did complete at 260,046,848 world steps but did not qualify. Prese
 
 New isolated branch research/climbing-momentum-v1. Compare both historical B specialists (346,554,368) and consolidated 180M/260M actors. Source and model verified; consolidated actor hashes pinned from the supplied results ZIP, historical actor digests verified against their local sealed training receipts (not independently pinned here). 0/32/40/48/60/80/100 mm, .10/.16/.25/.30/.35/.40/.45/.50 m/s, seven paired birth keys per cell, two fresh seeds 70601/70602, 3,136 total worlds. Identical fixture evaluator and normal .012m clearance, no external assistance or servo residual, no PPO. Flat survival is not climbing success; consult achieved speed and progress. Record actual pre-contact velocity, contact and traversal gates, survival, live-frame torque/wrench audit and selected mechanical traces. An optional separately labelled fixed clearance intervention (--lift-mm 36/60/80) is not qualification. No new teacher library is produced by this diagnostic.
 
-## Studio launch
+## Studio launch and update channel
 
-The branch now publishes a Studio launch manifest for the momentum diagnostic. One-time restart is required because the previous Studio server fetches the older consolidated branch. Close the idle Studio with Ctrl-C, then from WSL:
+Stable Studio update channel is research/ks150-live-skill-school-v1; the momentum research branch and this channel publish the same release. The earlier consolidated run remains immutable at 3784ae7 and its local study path is unchanged. The old Studio can fetch and launch this diagnostic immediately with Get update & run. It starts a compatibility read-only monitor at localhost:8772 and prints measured ETA to the console when batches finish. To get the integrated status and recorded-climb gallery on port 8770, restart the idle Studio from the current source:
 
 ```bash
 cd ~/emu
-git fetch origin research/climbing-momentum-v1
-git worktree add --detach ~/emu-momentum-studio FETCH_HEAD
-cd ~/emu-momentum-studio
+git fetch origin research/ks150-live-skill-school-v1
+git worktree add --detach ~/emu-studio-current FETCH_HEAD
+cd ~/emu-studio-current
 ~/emu/.venv/bin/python -m scripts.studio --repo ~/emu
 ```
 
-Open http://localhost:8770 and choose Get update & run. Studio fetches the research branch, launches an isolated source-pinned worktree, holds the GPU lock, shows 16 completed batches and measured ETA after the first batch, and downloads results-climbing-momentum-v1.zip from the new study directory. Zero PPO steps; 98 concurrent worlds per batch, two seeds per batch. The final ZIP is published atomically after all 3,136 rows are written. The standard viewer cannot load these frozen diagnostic traces yet, so training preview is disabled. Resume is intentionally disabled (no checkpoint writes); preserve or rename a partial diagnostic output before rerunning. The original consolidated and specialist studies must remain in their pinned directories. CLI mode remains available through scripts.climbing_momentum.
-
-Host tests and GPU validation are separate; CUDA actor loading and simulation must run on the operator PC.
+Then Get update & run (or, if already running in the old Studio, keep it open and use the read-only monitor rather than interrupting it). 16 completed batches, ETA from measured wall-clock samples, atomic final ZIP. The recorded-climb gallery reads the new diagnostic traces with actual post-integration poses, speed and contact filters; no live simulation or fallback to champion. Diagnostic runs do not support PPO resume. All previous local studies remain prerequisites. Host-only tests added; GPU and real browser validation still required.
 
 ## Follow-up branches (not yet registered for training)
 
