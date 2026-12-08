@@ -1,8 +1,8 @@
 {
   "schema": "emu.launch.v1",
-  "id": "momentum-transfer-v1",
-  "title": "EMU · live support-transfer specialist lab",
-  "description": "Matched reverse-start versus fresh-start PPO, 96 real worlds, four stages, 192 updates per stage. Reconstruct exact 48/60/100 mm discovery states; live NN only, no residual or external assistance during training. Fresh independent exams through 100 mm; parent preserved. Compact evidence.",
+  "id": "momentum-transfer-v2",
+  "title": "EMU · live support-transfer specialist lab — extended",
+  "description": "Matched reverse vs fresh PPO: 25.17M steps per student, 96 worlds, 2048 updates per lesson. Fresh development checks every 512 updates; stage-boundary resume. No residual or external assistance in PPO. Independent exams; parent preserved; compact evidence.",
   "module": "scripts.momentum_transfer",
   "args": [
     "--root",
@@ -11,13 +11,13 @@
     "{parent_root}"
   ],
   "parent_study": "momentum-school-d-retry-v1-0eb9b160e781f",
-  "result": "results-momentum-transfer-v1.zip",
+  "result": "results-momentum-transfer-v2.zip",
   "worlds": 96,
   "students": [
     "reverse",
     "fresh"
   ],
   "parent_step": 0,
-  "target_step": 2359296,
+  "target_step": 25165824,
   "profile": "h40-spring-only"
 }

@@ -218,7 +218,7 @@ function render(d){
   put("worlds",fm?fm.worlds.toLocaleString()+" worlds":"—");put("budget",fm?million((fm.target_step-fm.parent_step)*fm.students.length)+" steps":"—");
   show("busy",!!d.busy);put("busy",d.busy?"Working: "+d.busy+"…":"");
   show("error",!!(requestError||d.error));put("error",requestError||d.error||"");
-  $("run").disabled=!sel||d.active||!!d.busy;$("resume").disabled=!job||d.active||!!d.busy||["scripts.climbing_momentum","scripts.momentum_transfer"].includes(job?.manifest?.module);
+  $("run").disabled=!sel||d.active||!!d.busy;$("resume").disabled=!job||d.active||!!d.busy||(job?.manifest?.module==="scripts.climbing_momentum"||job?.manifest?.id==="momentum-transfer-v1");
   $("updateRun").disabled=d.active||!!d.busy;$("update").disabled=!!d.busy;
   $("stop").disabled=!d.can_stop;$("viewBtn").disabled=!!d.busy||(!sel&&!job);
   show("monitorNotice",!!d.monitor);if(d.monitor)for(const id of ["run","resume","updateRun","update","stop","viewBtn"])$(id).disabled=true;

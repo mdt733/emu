@@ -261,7 +261,7 @@ class Studio:
             raise RuntimeError("A Studio-managed GPU campaign is already active")
         folder=self.worktree(selected)
         m=selected["manifest"]
-        if m["module"] in ("scripts.climbing_momentum","scripts.momentum_transfer") and Path(selected["root"]).exists():
+        if (m["module"]=="scripts.climbing_momentum" or (m["module"]=="scripts.momentum_transfer" and m["id"]=="momentum-transfer-v1")) and Path(selected["root"]).exists():
             raise RuntimeError("This bounded lab cannot resume; preserve or rename the existing output directory before rerunning")
         args=[selected["root"] if a=="{study_root}" else
               selected["parent"] if a=="{parent_root}" else a for a in m["args"]]

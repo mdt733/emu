@@ -4,6 +4,7 @@ from pathlib import Path
 from scripts.momentum_transfer_contract import *
 from scripts.ks150_abc_school import source,verify_model,root_checked,locked,sha
 from scripts.research_archive import AnalysisArchive
+from scripts.transfer_checkpoint import save_stage, restore_stage, preserve_partial
 
 def atomic(path,obj):
     tmp=path.with_suffix(".tmp");tmp.write_text(json.dumps(obj,indent=2,allow_nan=False)+"\n");os.replace(tmp,path)
@@ -48,7 +49,7 @@ def run(root,parent,commit,status):
     evaluate=evaluator(params,norm,actor,h,cmd)
     def update(**kw):
         status.update(kw);atomic(root/"transfer-status.json",status)
-    update(phase="Regenerate and audit",detail="Replay exact original residuals and birth keys")
+    update(phase="Regenerate and audit",actor=None,stage=None,detail="Replay exact original residuals and birth keys")
     d=evaluate(knots,groups,lifts,0,trace=True,birth_keys=keys);tr=d.pop("mechanical_trace")
     good=[bool(d["survived"][i] and d["lab_near_traversal"][i] and trace_safe(tr,i)) for i in range(WORLDS)]
     rows=[dict(height_mm=r["height_mm"],vx_mps=r["vx_mps"],seed=r["seed"],world=r["world"],regenerated=good[i],**outcome(d,i)) for i,r in enumerate(chosen)]
@@ -78,8 +79,20 @@ def run(root,parent,commit,status):
     mean=jnp.asarray(norm["mean"]);std=jnp.asarray(norm["std"])
     trained={}
     for name,schedule in (("reverse",banks),("fresh",[banks[-1]]*len(STAGES))):
-        state=initial;folder=root/"runs"/name;folder.mkdir(parents=True);rows=[];start=time.monotonic()
+        state=initial;folder=root/"runs"/name;folder.mkdir(parents=True,exist_ok=True)
+        identity=dict(source_commit=commit,student=name,parent_actor=PARENT_ACTOR,worlds=WORLDS,updates_per_stage=UPDATES,stages=list(STAGES))
+        state,completed=restore_stage(folder,initial,identity)
+        sealed_steps=completed*UPDATES*WORLDS*ROLLOUT
+        status["steps"][name]=sealed_steps;update()
+        rows=[];metrics_file=folder/"metrics.csv"
+        if metrics_file.exists():
+            with metrics_file.open(newline="") as f:prior=list(csv.DictReader(f))
+            rows=[r for r in prior if int(r["step"])<=sealed_steps]
+            if len(rows)!=len(prior):preserve_partial(metrics_file)
+            if rows:csv_out(metrics_file,rows)
+        start=time.monotonic()-(float(rows[-1]["elapsed_s"]) if rows else 0.)
         for stage_no,(stage,bank) in enumerate(zip(STAGES,schedule)):
+            if stage_no<completed:continue
             state=state._replace(env_state=bank,obs=evaluate.env.obs(bank))
             update(phase="Specialist PPO",actor=name,stage=stage,stage_index=stage_no,detail=("Live NN from captured phase" if name=="reverse" else "Matched fresh-only start")+"; no residual or external assistance")
             for u in range(UPDATES):
@@ -102,23 +115,27 @@ def run(root,parent,commit,status):
                     print("STUDIO TRAIN",name,steps,stage,flush=True)
                 update()
                 del metrics,aux
-            # Same new development keys for both arms, never used for the final exam or faculty.
-            update(phase="Development examination",detail="Fresh autonomous check after "+stage)
-            dev=root/"transfer-development"/name/stage;dev.mkdir(parents=True)
-            dz=np.zeros_like(knots);seed=70921+stage_no
-            q=evaluate(dz,np.arange(WORLDS,dtype=np.int32),lifts,seed,trace=True,actor_params={"pi":state.params["pi"]})
-            tr=q.pop("mechanical_trace");devrows=[];clips=[];selected=[]
-            for i,r in enumerate(chosen):
-                safe=trace_safe(tr,i);ok=bool(safe and q["survived"][i] and q["lab_near_traversal"][i])
-                devrows.append(dict(seed=seed,world=i,height_mm=r["height_mm"],vx_mps=r["vx_mps"],trace_safe=int(safe),**outcome(q,i)))
-            for cell in sorted({(r["height_mm"],r["vx_mps"]) for r in chosen}):
-                ix=[i for i,r in enumerate(chosen) if (r["height_mm"],r["vx_mps"])==cell and tr["valid"][:,i].any()]
-                if not ix:continue
-                i=max(ix,key=lambda i:(bool(devrows[i]["trace_safe"] and devrows[i]["survived"] and devrows[i]["traversed_5frame"]),bool(devrows[i]["trace_safe"] and devrows[i]["survived"] and devrows[i]["lab_near_traversal"]),float(q["best_forward_progress_m"][i])))
-                selected.append(i);r=devrows[i];clips.append(dict(seed=seed,world=i,height_mm=cell[0],vx_mps=cell[1],slot=0,held_out=False,success=bool(r["trace_safe"] and r["survived"] and r["lab_near_traversal"]),kind="development "+stage))
-            if selected:np.savez_compressed(dev/f"trajectories-{seed}.npz",world=np.asarray(selected),knots=dz[selected],**{k:np.asarray(v)[:,selected] for k,v in tr.items() if k not in ("actor_obs","pre_qpos","pre_qvel","post_qvel")})
-            csv_out(dev/"worlds.csv",devrows);atomic(dev/"trajectories.json",clips)
-            del q,tr
+                if (u+1)%CHECK_EVERY:continue
+                # Paired development checks never change the training state or curriculum.
+                update(phase="Development examination",detail=f"Fresh autonomous check: {stage} {u+1}/{UPDATES}")
+                dev=root/"transfer-development"/name/f"{stage}-{u+1:04d}"
+                preserve_partial(dev);dev.mkdir(parents=True)
+                dz=np.zeros_like(knots);seed=70921+stage_no
+                q=evaluate(dz,np.arange(WORLDS,dtype=np.int32),lifts,seed,trace=True,actor_params={"pi":state.params["pi"]})
+                tr=q.pop("mechanical_trace");devrows=[];clips=[];selected=[]
+                for i,r in enumerate(chosen):
+                    safe=trace_safe(tr,i);ok=bool(safe and q["survived"][i] and q["lab_near_traversal"][i])
+                    devrows.append(dict(seed=seed,world=i,height_mm=r["height_mm"],vx_mps=r["vx_mps"],trace_safe=int(safe),**outcome(q,i)))
+                for cell in sorted({(r["height_mm"],r["vx_mps"]) for r in chosen}):
+                    ix=[i for i,r in enumerate(chosen) if (r["height_mm"],r["vx_mps"])==cell and tr["valid"][:,i].any()]
+                    if not ix:continue
+                    i=max(ix,key=lambda i:(bool(devrows[i]["trace_safe"] and devrows[i]["survived"] and devrows[i]["traversed_5frame"]),bool(devrows[i]["trace_safe"] and devrows[i]["survived"] and devrows[i]["lab_near_traversal"]),float(q["best_forward_progress_m"][i])))
+                    selected.append(i);r=devrows[i];clips.append(dict(seed=seed,world=i,height_mm=cell[0],vx_mps=cell[1],slot=0,held_out=False,success=bool(r["trace_safe"] and r["survived"] and r["lab_near_traversal"]),kind="development "+stage))
+                if selected:np.savez_compressed(dev/f"trajectories-{seed}.npz",world=np.asarray(selected),knots=dz[selected],**{k:np.asarray(v)[:,selected] for k,v in tr.items() if k not in ("actor_obs","pre_qpos","pre_qvel","post_qvel")})
+                csv_out(dev/"worlds.csv",devrows);atomic(dev/"trajectories.json",clips)
+                del q,tr
+                update(phase="Specialist PPO",detail=f"{stage}: {u+1}/{UPDATES} updates")
+            save_stage(folder,state,identity,stage_no+1)
         trained[name]={"pi":state.params["pi"]}
         np.savez_compressed(folder/"specialist-weights.npz",**{f"{i}_{k}":np.asarray(v) for i,l in enumerate(trained[name]["pi"]) for k,v in l.items()},mean=np.asarray(mean),std=np.asarray(std))
     # Held-out fresh physical births; same cells, keys, zero residual, standard clearance.
@@ -131,8 +148,15 @@ def run(root,parent,commit,status):
     evaluate=evaluator(params,norm,actor,hh,commands)
     zero=np.zeros((WORLDS,KNOTS,6),np.float32);groups=np.tile(np.arange(6),len(cells))
     for name,weights in (("parent",params),("fresh",trained["fresh"]),("reverse",trained["reverse"])):
-        folder=root/"evidence"/name;folder.mkdir(parents=True)
-        replay=root/"transfer-replays"/name;replay.mkdir(parents=True)
+        folder=root/"evidence"/name;replay=root/"transfer-replays"/name
+        seal=folder/"endpoint.json"
+        if seal.is_file():
+            receipt=json.loads(seal.read_text())
+            if receipt.get("source_commit")!=commit or receipt.get("actor")!=name or receipt.get("worlds")!=384:raise RuntimeError("Invalid endpoint identity")
+            for rel,digest in receipt["files"].items():
+                if sha(root/rel)!=digest:raise RuntimeError("Endpoint evidence changed: "+rel)
+            continue
+        preserve_partial(folder);preserve_partial(replay);folder.mkdir(parents=True);replay.mkdir(parents=True)
         rows=[];clips=[];pairs=[]
         update(actor=name if name in STUDENTS else None,detail="Fresh exam: "+name)
         for seed in SEEDS:
@@ -167,19 +191,21 @@ def main():
     root.mkdir(parents=True,exist_ok=True)
     with locked(root):
         if (root/RESULT).exists():print("UPLOAD READY:",root/RESULT,flush=True);return
-        if (root/"transfer-status.json").exists():raise RuntimeError("Interrupted specialist lab is not resumable; retain evidence and use a fresh study root")
         spec=dict(source_commit=commit,parent=str(parent),parent_actor=PARENT_ACTOR,students=list(STUDENTS),stages=list(STAGES),worlds=WORLDS,updates_per_stage=UPDATES,world_steps_per_student=TARGET,held_out_seeds=list(SEEDS),library_files=LIBRARY_FILES)
-        atomic(root/"study.json",spec)
+        registration=root/"study.json"
+        if registration.exists():
+            if json.loads(registration.read_text())!=spec:raise RuntimeError("Study registration changed; resume only on identical pinned source")
+        else:atomic(registration,spec)
         status=dict(source_commit=commit,phase="Authenticating discovery",steps={n:0 for n in STUDENTS},rates=[])
         atomic(root/"transfer-status.json",status)
         try:run(root,parent,commit,status)
         except Exception as e:
             status.update(phase="Failed",detail=str(e));atomic(root/"transfer-status.json",status);raise
-        tmp=root/(RESULT+".partial")
+        tmp=root/(RESULT+".partial");preserve_partial(tmp)
         with zipfile.ZipFile(tmp,"x",zipfile.ZIP_DEFLATED,compresslevel=6) as z:
             archive=AnalysisArchive(root,z)
             for f in sorted(root.rglob("*")):
-                if f.is_file() and f not in (tmp,root/"campaign.lock"):archive.add(f)
+                if f.is_file() and f not in (tmp,root/"campaign.lock") and not any(".interrupted-" in p for p in f.relative_to(root).parts):archive.add(f)
             archive.finish()
         os.replace(tmp,root/RESULT);print("UPLOAD READY:",root/RESULT,flush=True)
 if __name__=="__main__":main()

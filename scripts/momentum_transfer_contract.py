@@ -14,12 +14,13 @@ STUDENTS=("reverse","fresh")
 STAGES=("finish","transfer","preparation","fresh")
 WORLDS=96
 ROLLOUT=32
-UPDATES=192
+UPDATES=2048
+CHECK_EVERY=512
 TARGET=WORLDS*ROLLOUT*UPDATES*len(STAGES)
 HEIGHTS=(48,60,80,100)
 SPEEDS=(.30,.40,.50,.65)
 SEEDS=(70911,70912,70913,70914)
-RESULT="results-momentum-transfer-v1.zip"
+RESULT="results-momentum-transfer-v2.zip"
 
 def read_status(focus):
     try:
@@ -31,14 +32,16 @@ def progress(focus,students,log,active,log_age=None):
     q=read_status(focus);steps={n:int(q.get("steps",{}).get(n,0)) for n in STUDENTS}
     phase=q.get("phase","Authenticating discovery");name=q.get("actor");stage=q.get("stage")
     root=Path(focus["root"])
-    complete=(root/RESULT).is_file()
+    manifest=focus.get("manifest",{})
+    target=int(manifest.get("target_step",TARGET));stage_budget=target//len(STAGES)
+    complete=(root/manifest.get("result",RESULT)).is_file()
     if complete:phase="Complete"
     if phase=="Specialist PPO":
-        total=WORLDS*ROLLOUT*UPDATES;idx=q.get("stage_index",STAGES.index(stage) if stage in STAGES else 0)
+        total=stage_budget;idx=q.get("stage_index",STAGES.index(stage) if stage in STAGES else 0)
         done=max(0,min(total,steps.get(name,0)-idx*total));unit="world steps"
     else:done=int(complete);total=1;unit="stage"
     return dict(phase=phase,detail=(str(stage)+" · "+str(q.get("detail",""))) if stage else q.get("detail","Verifying exact stored movement commands"),student=name,done=done,total=total,unit=unit,lower_bound=False,
-        training_done=sum(steps.values()),training_total=TARGET*len(STUDENTS),student_steps=steps,
+        training_done=sum(steps.values()),training_total=target*len(STUDENTS),student_steps=steps,
         sealed=sum((root/"evidence"/n/"endpoint.json").is_file() for n in STUDENTS),students_total=len(STUDENTS),log_age_seconds=log_age,active=active)
 
 def eta(focus,students,status,now):
@@ -49,11 +52,14 @@ def eta(focus,students,status,now):
         nonlocal total
         total+=seconds;components.append(dict(kind=kind,name=name,seconds=seconds,current=current))
     if not q.get("captured"):add("startup","Regenerate and audit",240,status["phase"]!="Specialist PPO")
+    target=int(focus.get("manifest",{}).get("target_step",TARGET))
     for n in STUDENTS:
-        remaining=max(0,TARGET-status["student_steps"][n])
+        remaining=max(0,target-status["student_steps"][n])
         if remaining:add("training",n,remaining/rate,n==status["student"] and status["phase"]=="Specialist PPO")
         timeline.append(dict(name=n,done=remaining==0,seconds=total))
-    checks=sum(not (Path(focus["root"])/"transfer-development"/n/s/"trajectories.json").is_file() for n in STUDENTS for s in STAGES)
+    old=target!=TARGET
+    check_names=STAGES if old else tuple(f"{s}-{u:04d}" for s in STAGES for u in range(CHECK_EVERY,UPDATES+1,CHECK_EVERY))
+    checks=sum(not (Path(focus["root"])/"transfer-development"/n/s/"trajectories.json").is_file() for n in STUDENTS for s in check_names)
     if checks:add("exams","Development checks",checks*20.,status["phase"]=="Development examination")
     if not q.get("exam_complete"):add("exams","Independent fresh exam",180,status["phase"]=="Fresh examination")
     add("package","Compact ZIP",8,status["phase"]=="Packaging results")
