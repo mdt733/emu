@@ -30,7 +30,7 @@ from scripts.studio_scaffold_curve import read_curve
 
 BRANCH = "research/ks150-live-skill-school-v1"
 UI_REV = "studio-dashboard-v2"
-UI_FEATURES = "parent-free cold school"
+UI_FEATURES = "cold school · staged review"
 ORIGINS = {"https://github.com/mdt733/emu", "https://github.com/mdt733/emu.git",
            "git@github.com:mdt733/emu.git", "ssh://git@github.com/mdt733/emu.git"}
 SLUG = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}\Z")

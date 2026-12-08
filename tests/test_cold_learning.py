@@ -31,4 +31,4 @@ def test_progress_and_no_parent(tmp_path):
     (tmp_path/"campaign-status.json").write_text(json.dumps({"current":STUDENTS[0]+"-at-"+str(STAGES[0]),"stages":{}}))
     students=[dict(name=n,last={"step":BATCH if n==STUDENTS[0] else 0}) for n in STUDENTS]
     p=school_progress(focus,students,"",True)
-    assert p["training_done"]==BATCH and p["training_total"]==TOTAL_STEPS
+    assert p["training_done"]==BATCH and p["training_total"]==REVIEW_STEPS

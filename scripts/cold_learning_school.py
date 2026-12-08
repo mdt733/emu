@@ -68,7 +68,7 @@ def stage_memory(root,name,target,commit):
                 if take:
                     ix=np.linspace(0,len(no)-1,take,dtype=int)
                     obs=np.concatenate((obs,no[ix]));act=np.concatenate((act,na[ix]))
-                events.append(dict(kind="movement_search",step=start,rows=take,validated_rows=len(no),sha256=r["files"]["demo.npz"]))
+                events.append(dict(kind="movement_search",step=start,heights_mm=list(discovery_heights(q["coverage"])),rows=take,validated_rows=len(no),sha256=r["files"]["demo.npz"]))
             except Exception as exc:
                 traceback.print_exc()
                 events.append(dict(kind="movement_search_failed",step=start,message=str(exc)))

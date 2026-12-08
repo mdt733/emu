@@ -238,7 +238,7 @@ function render(d){
   if(p?.eta_error)put("etaNote","Forecast unavailable: "+p.eta_error);
   if(p?.diagnostic)put("finished",p.sealed+" / "+p.students_total+(fm?.module==="scripts.climbing_momentum"?" actors":" cases"));
   $("totalProgress").style.width=overall+"%";put("totalPercent",overall.toFixed(1)+"%");
-  put("overallLabel",p?.diagnostic?"Diagnostic campaign":"Overall training");
+  put("overallLabel",p?.diagnostic?"Diagnostic campaign":fm?.id==="cold-learning-school-v2"&&p?.training_total===200015872?"Training to first review":"Overall training");
   put("totalSteps",p?(p.diagnostic?p.training_done+" / "+p.training_total+(momentum?" completed batches · "+p.trials_done.toLocaleString()+" / "+p.trials_total.toLocaleString()+" trials":" sealed cases"):million(p.training_done)+" / "+million(p.training_total)+" additional world steps"):"Waiting for training");
   if(p?.diagnostic)put("budget",p.diagnostic_budget||"18 frozen exam cases + 3 two-update audits");
   const phasePct=p&&p.total?100*p.done/p.total:0;
@@ -269,7 +269,7 @@ function render(d){
   if(!ready&&viewLoaded){$("viewerFrame").removeAttribute("src");show("viewerFrame",false);show("sceneStart",true);viewLoaded=false}
   $("previewBtn").disabled=$("sweepBtn").disabled=!!d.monitor||!!d.busy||!chosen;}
   if(recorded&&d.monitor)$("viewBtn").disabled=!chosen;
-  put("resultState",d.result_ready?"Final results archive ready":d.partial_ready?"Partial evidence available":"Awaiting experiment");put("resultPath",focus?focus.root+"/"+fm.result:"The registered results archive will appear here.");show("download",!!d.result_ready);show("partialDownload",!!d.partial_ready);
+  put("resultState",d.result_ready?"Final results archive ready":p?.phase==="Review checkpoint"?"Review ready — export evidence before Resume":d.partial_ready?"Partial evidence available":"Awaiting experiment");put("resultPath",focus?focus.root+"/"+fm.result:"The registered results archive will appear here.");show("download",!!d.result_ready);show("partialDownload",!!d.partial_ready);
 }
 async function poll(){
   if(polling)return;polling=true;
