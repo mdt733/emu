@@ -126,7 +126,9 @@ def student_data(root,name,parent,target):
     folder=root/"runs"/name
     keys=("step","reward_mean","fall_rate","vx_mean","cmd_vx_mean",
           "train_steps_per_sec","steps_per_sec","elapsed_s","core_competence",
-          "academy_height_up_m","academy_height_down_m","rollback_count")
+          "academy_height_up_m","academy_height_down_m","rollback_count",
+          "retention_loss","retention_mse","retention_worst_mse","retention_excess",
+          *("retention_mse_"+f for f in ("control","command","slope","recovery","uphill","downhill")))
     history=deque(maxlen=96)
     try:
         with (folder/"metrics.csv").open(newline="",encoding="utf-8") as f:
@@ -165,6 +167,12 @@ def student_data(root,name,parent,target):
                                        "reference_uphill/","practice_uphill/","practice_uphill_speed_",
                                        "reference_uphill_before_approach_frame/"))}
     endpoint=(root/"evidence"/name/"endpoint.json").is_file() or (root/"cases"/name/"receipt.json").is_file()
+    if (root/"study.json").is_file():
+        try:
+            spec=json.loads((root/"study.json").read_text())
+            if spec.get("schema")=="emu_skill_retention_v1":
+                endpoint=all((root/"exam"/name/str(e)/"endpoint.json").is_file() for e in spec["exam_seeds"][1:]) and (root/"speeds"/name/"receipt.json").is_file()
+        except (OSError,ValueError,KeyError):pass
     final=(folder/"checkpoints"/"final.pkl").is_file()
     if name.startswith("school-s"):
         final=final and ((root/"evidence"/f"{name}-at-{target}"/"training.json").is_file() or (last.get("step") or 0)>=target)
@@ -412,7 +420,13 @@ class Studio:
         if focus and m["module"]=="scripts.momentum_transfer":
             from scripts.momentum_transfer_contract import cells
             momentum=cells(focus)
-        return dict(selected=selected,job=job,busy=busy,error=error,active=active,momentum=momentum,
+        retention=[]
+        if focus and m["module"]=="scripts.retention_school":
+            try:
+                with (root/"retention-summary.csv").open(newline="") as f:
+                    retention=[dict(student=r["student"],kind=r["kind"],family=r["family"],attempts=int(r["attempts"]),parent_pass=int(r["parent_pass"]),student_pass=int(r["student_pass"]),delta_pp=float(r["delta_pp"])) for r in csv.DictReader(f)]
+            except (OSError,ValueError,KeyError,csv.Error):pass
+        return dict(selected=selected,job=job,busy=busy,error=error,active=active,momentum=momentum,retention=retention,
                     monitor=self.monitor,progress=status,partial_ready=bool(job),
                     can_stop=not self.monitor and self.proc is not None and self.proc.poll() is None,
                     students=rows,result_ready=result,

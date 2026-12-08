@@ -429,7 +429,7 @@ class LiveSkillObserver:
                         lc=terminal('skill_lift_command_m')
                         sc=terminal('target_cmd_vx')
                         li=np.argmin(np.abs(lc[:,None]-np.asarray(UP_LIFT_TARGETS_M)),axis=1)
-                        si=np.argmin(np.abs(sc[:,None]-np.asarray(self.practice_speeds)),axis=1)
+                        si=np.argmin(np.abs(sc[:,None]-np.asarray(self.movement_speeds)),axis=1)
                         bins=(ids%6)*(3*len(self.movement_speeds))+si*3+li
                         for gate in ('approach','first_contact','first_support','each_foot_five','traversed'):
                             self._binned(prefix+'_movement/'+gate,bins[cohort],

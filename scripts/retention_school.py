@@ -89,9 +89,9 @@ def exam(root,label,folder,cfg,rec,seeds,speed=False):
         out=root/"speeds"/label
         if not (out/"receipt.json").is_file():
             preserve_unsealed(out)
-            logged_call(root/"speeds"/(label+".log"),"-m","scripts.momentum_school_exam","--actor",folder/"actor.emupolicy","--hash",rec["artifact_sha256"],"--output",out)
+            logged_call(root/"speeds"/(label+".log"),"-m","scripts.momentum_school_exam","--actor",folder/"actor.emupolicy","--hash",rec["artifact_sha256"],"--output",out,"--exam-seeds",*SPEED_EXAM_SEEDS)
         q=read(out/"receipt.json")
-        if q["actor_sha256"]!=rec["artifact_sha256"]:raise RuntimeError("Speed exam source differs")
+        if q["actor_sha256"]!=rec["artifact_sha256"] or q.get("seeds")!=list(SPEED_EXAM_SEEDS) or q.get("worlds")!=882:raise RuntimeError("Speed exam source differs")
         require_files(out,q["files"])
 
 def compare(root):
@@ -105,10 +105,17 @@ def compare(root):
                 if not pp.is_file() or not cp.is_file():continue
                 a,rt=_exam_cells(read(pp),e);b,rt2=_exam_cells(read(cp),e)
                 if rt!=rt2 or set(a)!=set(b):raise RuntimeError("Unmatched retention exam")
+                ap=root/"exam"/("A-s"+str(seed)+("-mid" if age=="mid" else ""))/str(e)/"endpoint.json"
+                control={}
+                if ap.is_file():
+                    control,rt3=_exam_cells(read(ap),e)
+                    if rt3!=rt or set(control)!=set(a):raise RuntimeError("Unmatched A exam")
                 for k,(v,n) in sorted(a.items()):
                     w,m=b[k]
                     if n!=m:raise RuntimeError("Unmatched denominator")
-                    rows.append(dict(student=name,age=age,exam_seed=e,exam=k[0],task=k[1],gate=k[2],attempts=n,parent_pass=v,student_pass=w,change_pp=100*(w-v)/n if n else 0.))
+                    ac=control.get(k)
+                    if ac is not None and ac[1]!=n:raise RuntimeError("Unmatched A denominator")
+                    rows.append(dict(student=name,age=age,exam_seed=e,exam=k[0],task=k[1],gate=k[2],attempts=n,parent_pass=v,student_pass=w,change_pp=100*(w-v)/n if n else 0.,A_pass="" if ac is None else ac[0],minus_A_pp="" if ac is None or not n else 100*(w-ac[0])/n))
     if rows:
         with (root/"comparison.csv").open("w",newline="") as f:
             w=csv.DictWriter(f,fieldnames=list(rows[0]));w.writeheader();w.writerows(rows)
@@ -116,7 +123,7 @@ def compare(root):
     summary=[]
     for name in STUDENTS:
         rr=[r for r in rows if r["student"]==name and r["age"]=="final"]
-        if not rr:continue
+        if set(r["exam_seed"] for r in rr)!=set(EXAM_SEEDS[1:]):continue
         for family in ("command","control","resilience","slope","step","transition"):
             cells=[r for r in rr if r["exam"]=="pulse" and r["gate"]=="mission" and r["task"].startswith(family+"/")]
             n=sum(r["attempts"] for r in cells)
@@ -135,14 +142,31 @@ def compare(root):
                 if n!=m:raise RuntimeError("Unmatched athletic denominator")
                 if n:summary.append(dict(student=name,kind="acquisition",family=f"{h}mm-safe-full",attempts=n,parent_pass=a,student_pass=b,delta_pp=100*(b-a)/n))
     if summary:
-        with (root/"retention-summary.csv").open("w",newline="") as f:
+        dest=root/"retention-summary.csv";tmp=dest.with_suffix(".tmp")
+        with tmp.open("w",newline="") as f:
             w=csv.DictWriter(f,fieldnames=list(summary[0]));w.writeheader();w.writerows(summary)
+        os.replace(tmp,dest)
+    decisions={}
+    for name in STUDENTS:
+        retain=[r for r in summary if r["student"]==name and r["kind"]=="retention"]
+        acquire=[r for r in summary if r["student"]==name and r["kind"]=="acquisition" and r["family"] in ("60mm-safe-full","80mm-safe-full","100mm-safe-full")]
+        if len(retain)!=6 or len(acquire)!=3:continue
+        gain=100*sum(r["student_pass"]-r["parent_pass"] for r in acquire)/sum(r["attempts"] for r in acquire)
+        loss=sum(max(0.,-r["delta_pp"]) for r in retain)
+        worst=min(r["delta_pp"] for r in retain)
+        decisions[name]=dict(tall_gain_pp=gain,worst_family_pp=worst,total_negative_family_pp=loss,practical_gate=bool(worst>=-MAX_REGRESSION_PP and gain>=ACQUISITION_GAIN_PP))
+    arms={}
+    for arm in ARMS:
+        names=[f"{arm}-s{s}" for s in SEEDS]
+        if all(n in decisions for n in names):
+            arms[arm]=dict(both_lineages_meet_gate=all(decisions[n]["practical_gate"] for n in names),less_forgetting_than_A_both=all(f"A-s{s}" in decisions and decisions[f"{arm}-s{s}"]["total_negative_family_pp"]<decisions[f"A-s{s}"]["total_negative_family_pp"] for s in SEEDS))
+    atomic(root/"decision.json",dict(max_regression_pp=MAX_REGRESSION_PP,min_tall_gain_pp=ACQUISITION_GAIN_PP,students=decisions,arms=arms,interpretation="Practical screening thresholds, not a statistical proof or automatic promotion."))
 
 def archive(root):
     result=root/RESULT;tmp=result.with_suffix(".partial");preserve_unsealed(tmp)
     with zipfile.ZipFile(tmp,"x",zipfile.ZIP_DEFLATED,compresslevel=6) as z:
         a=AnalysisArchive(root,z)
-        for n in ("study.json","campaign-status.json","comparison.csv","retention-summary.csv","hypotheses.md"):
+        for n in ("study.json","campaign-status.json","comparison.csv","retention-summary.csv","decision.json","hypotheses.md"):
             if (root/n).is_file():a.add(root/n)
         for folder in ("acceptance","education","parents","evidence","exam","speeds"):
             for p in sorted((root/folder).rglob("*")):
@@ -163,7 +187,7 @@ def go(root,parent):
     with locked(root):
         pins={f"B-s{s}":parent_pin(parent,s) for s in SEEDS}
         spec=dict(schema=SCHEMA,source_commit=commit,parent_source=SOURCE,parent_step=PARENT_STEP,parents=pins,students=list(STUDENTS),
-          arms=ARMS,target=TARGET,midpoint=MIDPOINT,worlds=WORLDS,rollout=ROLLOUT,exam_seeds=list(EXAM_SEEDS),
+          arms=ARMS,target=TARGET,midpoint=MIDPOINT,worlds=WORLDS,rollout=ROLLOUT,exam_seeds=list(EXAM_SEEDS),speed_exam_seeds=list(SPEED_EXAM_SEEDS),max_regression_pp=MAX_REGRESSION_PP,acquisition_gain_pp=ACQUISITION_GAIN_PP,
           practice_heights_mm=list(HEIGHTS),practice_speeds_mps=list(SPEEDS),approach_m=list(APPROACHES),
           old_demo_sha256=HISTORICAL_DEMO,new_demo_sha256=NEW_DEMO,anchor_tolerance=ANCHOR_TOL,anchor_families=list(FAMILIES),
           total_additional_steps=(TARGET-PARENT_STEP)*len(STUDENTS))
@@ -205,6 +229,7 @@ def go(root,parent):
             parent=parents[seed];pin=pins[parent.name]
             record("anchors-"+str(seed),lambda:make_anchors(root,parent,commit,pin),True)
         os.environ["EMU_COLD_SCHOOL_MILESTONES"]=str(MIDPOINT)
+        from emu.training_config import TrainingConfig
         for name in STUDENTS:
             seed=int(name.rsplit("s",1)[1]);parent=parents[seed];pin=pins[parent.name]
             def train():
@@ -214,10 +239,13 @@ def go(root,parent):
                     with timed_stage("train",name):call("-m","emu.cli","train",*train_args(root,name,parent,pin))
                     freeze(root,name,TARGET,commit)
             if not record(name,train):continue
+            # Baseline examination only after a real student has trained; no exam feedback to PPO.
+            base=parents[seed];cfg=TrainingConfig.load(base/"training_config.json");q=read(base/"training.json")
+            record(f"parent-s{seed}-exam",lambda:exam(root,f"parent-s{seed}",base,cfg,q,EXAM_SEEDS,speed=True))
             def exams():
                 folder,cfg,q=freeze(root,name,MIDPOINT,commit);exam(root,name+"-mid",folder,cfg,q,EXAM_SEEDS[:1])
                 folder,cfg,q=freeze(root,name,TARGET,commit);exam(root,name,folder,cfg,q,EXAM_SEEDS[1:],speed=True)
-            record(name+"-exam",exams)
+            if record(name+"-exam",exams):compare(root)
         os.environ.pop("EMU_COLD_SCHOOL_MILESTONES",None)
         from emu.training_config import TrainingConfig
         for seed in SEEDS:

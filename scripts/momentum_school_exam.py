@@ -70,7 +70,7 @@ def discover(params,norm,actor,out):
     count=save_library(out/"demo.npz",pairs)
     seal(out,actor,rows=count,search_attempts=rounds*len(cells)*32,validation_seeds=[70811,70812,70813],zero_external_force=True,residual_bound=BOUND)
 
-def exam(params,norm,actor,out):
+def exam(params,norm,actor,out,seeds=SPEED_SEEDS):
     import jax
     speeds=(.10,.16,.25,.30,.35,.40,.45,.50,.65)
     cells=[(h,v) for v in speeds for h in (0,32,40,48,60,80,100)]
@@ -79,7 +79,7 @@ def exam(params,norm,actor,out):
         chunk=cells[b:b+14];h,cmd=packet(chunk,7);n=len(h)
         evaluate=evaluator(params,norm,actor,h,cmd);groups=np.tile(np.arange(7),len(chunk))
         folder=replay/f"batch-{b//14}";folder.mkdir();clips=[]
-        for seed in SPEED_SEEDS:
+        for seed in seeds:
             d=evaluate(np.zeros((n,KNOTS,6),np.float32),groups,np.full(n,.012,np.float32),seed,trace=True);tr=d.pop("mechanical_trace");selected=[]
             for g,(hh,v) in enumerate(chunk):
                 ix=list(range(g*7,(g+1)*7));good=[i for i in ix if d["survived"][i] and (hh==0 or d["lab_near_traversal"][i]) and trace_safe(tr,i)]
@@ -92,11 +92,15 @@ def exam(params,norm,actor,out):
         write_json(folder/"trajectories.json",clips)
         del evaluate;jax.clear_caches();gc.collect()
     if len(rows)!=882:raise RuntimeError("Incomplete speed exam")
-    csv_out(out/"worlds.csv",rows);seal(out,actor,seeds=list(SPEED_SEEDS),worlds=len(rows),zero_residual=True,zero_external_force=True)
+    csv_out(out/"worlds.csv",rows);seal(out,actor,seeds=list(seeds),worlds=len(rows),zero_residual=True,zero_external_force=True)
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--actor",type=Path,required=True);p.add_argument("--hash",required=True);p.add_argument("--output",type=Path,required=True);p.add_argument("--discover",action="store_true")
-    a=p.parse_args();params,norm,actor=load(a.actor,a.hash);a.output.mkdir(parents=True,exist_ok=False)
-    (discover if a.discover else exam)(params,norm,actor,a.output)
+    p.add_argument("--exam-seeds",type=int,nargs=2,default=None)
+    a=p.parse_args()
+    if a.exam_seeds is not None and (a.discover or len(set(a.exam_seeds))!=2 or any(not 0<=s<2**31 for s in a.exam_seeds)):p.error("Two distinct valid speed exam seeds required")
+    params,norm,actor=load(a.actor,a.hash);a.output.mkdir(parents=True,exist_ok=False)
+    if a.discover:discover(params,norm,actor,a.output)
+    else:exam(params,norm,actor,a.output,tuple(a.exam_seeds) if a.exam_seeds is not None else SPEED_SEEDS)
 if __name__=="__main__":main()
