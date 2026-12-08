@@ -125,6 +125,9 @@ def forecast(focus,students,status,log,state,now=None):
                     finish_unix=None,current_seconds=0,rate=None,components=[],timeline=[],
                     note="Results archive complete",sample_counts={},stale=False)
     if not active: return None
+    if m.get("module")=="scripts.cold_learning_school":
+        from scripts.cold_learning_progress import school_eta
+        return school_eta(focus,students,status,now)
     if m.get("module")=="scripts.retention_school":
         from scripts.retention_progress import eta as retention_eta
         return retention_eta(focus,students,status,now)

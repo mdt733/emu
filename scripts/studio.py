@@ -58,7 +58,7 @@ def manifest(raw):
             any(not isinstance(a,str) or len(a)>250 or "\x00" in a or
                 ("{" in a or "}" in a) and a not in ("{study_root}","{parent_root}")
                 for a in m["args"]) or m["args"].count("{study_root}")!=1
-                or m["args"].count("{parent_root}")!=1):
+                or m["args"].count("{parent_root}")!=(0 if m["module"]=="scripts.cold_learning_school" else 1)):
         raise ValueError("Invalid launch argument array")
     if (type(m["worlds"]) is not int or not 1<=m["worlds"]<=16384 or
             type(m["parent_step"]) is not int or type(m["target_step"]) is not int
@@ -167,14 +167,17 @@ def student_data(root,name,parent,target):
                                        "reference_uphill/","practice_uphill/","practice_uphill_speed_",
                                        "reference_uphill_before_approach_frame/"))}
     endpoint=(root/"evidence"/name/"endpoint.json").is_file() or (root/"cases"/name/"receipt.json").is_file()
+    spec={}
     if (root/"study.json").is_file():
         try:
             spec=json.loads((root/"study.json").read_text())
             if spec.get("schema")=="emu_skill_retention_v1":
                 endpoint=all((root/"exam"/name/str(e)/"endpoint.json").is_file() for e in spec["exam_seeds"][1:]) and (root/"speeds"/name/"receipt.json").is_file()
         except (OSError,ValueError,KeyError):pass
+    if spec.get("schema")=="emu_cold_learning_v1":
+        endpoint=endpoint and (root/"secondary"/name/"endpoint.json").is_file() and (root/"speeds"/name/"receipt.json").is_file()
     final=(folder/"checkpoints"/"final.pkl").is_file()
-    if name.startswith("school-s"):
+    if name.startswith("school-s") or (root/"study.json").is_file() and spec.get("schema")=="emu_cold_learning_v1":
         final=final and ((root/"evidence"/f"{name}-at-{target}"/"training.json").is_file() or (last.get("step") or 0)>=target)
     return dict(name=name,history=list(history),last=last,lesson=lesson,scaffold_curve=curve,
                 scaffold_teacher=latest("scaffold-teacher-segment-*.jsonl"),
@@ -273,7 +276,7 @@ class Studio:
             raise RuntimeError("This bounded lab cannot resume; preserve or rename the existing output directory before rerunning")
         args=[selected["root"] if a=="{study_root}" else
               selected["parent"] if a=="{parent_root}" else a for a in m["args"]]
-        if m["module"]!="scripts.consolidated_school" and not Path(selected["parent"]).is_dir():
+        if m["module"] not in ("scripts.consolidated_school","scripts.cold_learning_school") and not Path(selected["parent"]).is_dir():
             raise RuntimeError("Registered parent study is missing: "+selected["parent"])
         env=os.environ.copy()
         for k in ("JAX_PLATFORMS","EMU_UNIFIED_ACCEPTANCE","EMU_MISSION_REFRESHER_SHA256"):
@@ -421,6 +424,11 @@ class Studio:
             from scripts.momentum_transfer_contract import cells
             momentum=cells(focus)
         retention=[]
+        if focus and m["module"]=="scripts.cold_learning_school":
+            for row in rows:
+                libs=sorted((root/"education"/row["name"]).glob("step-*/library.json"),key=lambda p:int(p.parent.name.split("-")[-1]))
+                try:row["earned_memory"]=json.loads(libs[-1].read_text()) if libs else None
+                except (OSError,ValueError):row["earned_memory"]=None
         if focus and m["module"]=="scripts.retention_school":
             try:
                 with (root/"retention-summary.csv").open(newline="") as f:
