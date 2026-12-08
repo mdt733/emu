@@ -433,6 +433,11 @@ def inspect_run(config: TrainingConfig, *, provenance: dict, resume: str,
         validate_school_recipe(config)
         if spec["source_commit"]!=provenance["commit"] or resume not in ("","auto") or research_parent_source:
             raise RuntimeError("Consolidated school requires random initialization and own-source automatic resume")
+    from .cold_learning import registered as registered_cold_learning,identify as identify_cold_learning
+    if registered_cold_learning(config):
+        _,_,spec=identify_cold_learning(config)
+        if spec['source_commit']!=provenance['commit'] or resume not in ('','auto') or research_parent_source:
+            raise RuntimeError('Cold learning school requires random initialization and own-source automatic resume')
     cfg_path = root / 'training_config.json'
     meta_path = root / 'run_meta.json'
     if root.exists() and any(root.iterdir()) and not cfg_path.is_file():

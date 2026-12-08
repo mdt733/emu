@@ -482,7 +482,8 @@ def live_coverage(run,commit,plan=DEFAULT,profile=None):
                         from emu.adaptive_scaffold import GATES
                         if profile=="scaffold-transfer":
                             from emu.scaffold_transfer import CONTRACT
-                            if row.get("transfer_birth_contract")!=CONTRACT:
+                            expected_contract=CONTRACT if not getattr(plan,'variable_speeds',False) else {**CONTRACT,'approach_m':[.18,.22,.28],'speed':'registered practice speed grid'}
+                            if row.get("transfer_birth_contract")!=expected_contract:
                                 raise RuntimeError("Transfer geometry contract mismatch")
                             cells2=[cells.get(f"transfer_mission/{cohort}/{support}/{j}",{}) for cohort in ("nominal","varied") for support in ("zero","supported")]
                             mission=cells.get(f"practice_uphill/mission/{j}",{})

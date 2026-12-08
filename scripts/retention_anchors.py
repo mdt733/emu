@@ -30,7 +30,7 @@ def means(params,norm,obs):
     for l in layers[:-1]:x=jnp.tanh(x@l["w"]+l["b"])
     return np.asarray(jax.device_get(x@layers[-1]["w"]+layers[-1]["b"]),np.float32)
 
-def collect(actor_path,digest,out,commit):
+def collect(actor_path,digest,out,commit,partial=False):
     import jax,gc
     params,norm,actor=load(actor_path,digest)
     out.mkdir(parents=True,exist_ok=False)
@@ -61,10 +61,16 @@ def collect(actor_path,digest,out,commit):
             del d,tr
         del run;jax.clear_caches();gc.collect()
     csv_out(out/"anchor_worlds.csv",rows)
-    obs=[];acts=[];coverage={}
+    obs=[];acts=[];coverage={};active=[]
     for family in FAMILIES:
         groups=library[family]
-        if not groups:raise RuntimeError("No eligible parent anchor for "+family+"; inspect anchor_worlds.csv")
+        if partial:
+            # A scenario must pass at least half of its independent trials on two seeds.
+            groups={k:v for k,v in groups.items() if sum(sum(r['eligible'] for r in rows if r['scenario']==k and r['seed']==seed)>=6 for seed in SEEDS)>=2}
+        if not groups:
+            if not partial:raise RuntimeError("No eligible parent anchor for "+family+"; inspect anchor_worlds.csv")
+            obs.append(np.zeros((ANCHOR_ROWS,360),np.float32));acts.append(np.zeros((ANCHOR_ROWS,6),np.float32));coverage[family]={};active.append(0);continue
+        active.append(1)
         bank=[tuple(np.concatenate([r[i] for r in values]) for i in range(2)) for values in groups.values()]
         # Equal family size and round-robin exposure over successful scenarios.
         oo=[];aa=[]
@@ -74,10 +80,10 @@ def collect(actor_path,digest,out,commit):
             oo.append(group[0][ix]);aa.append(group[1][ix])
         obs.append(np.concatenate(oo));acts.append(np.concatenate(aa))
         coverage[family]={k:len(v) for k,v in groups.items()}
-    np.savez_compressed(out/"anchor.npz",obs=np.stack(obs),mean=np.stack(acts))
-    write_json(out/"library.json",dict(source_commit=commit,actor_sha256=digest,model_sha256=MODEL,families=list(FAMILIES),rows_per_family=ANCHOR_ROWS,coverage=coverage,sha256=sha(out/"anchor.npz"),worlds_sha256=sha(out/"anchor_worlds.csv"),seeds=list(SEEDS),zero_residual=True,zero_external_force=True))
+    np.savez_compressed(out/"anchor.npz",obs=np.stack(obs),mean=np.stack(acts),active=np.asarray(active,np.float32))
+    write_json(out/"library.json",dict(source_commit=commit,actor_sha256=digest,model_sha256=MODEL,families=list(FAMILIES),rows_per_family=ANCHOR_ROWS,coverage=coverage,active=active,sha256=sha(out/"anchor.npz"),worlds_sha256=sha(out/"anchor_worlds.csv"),seeds=list(SEEDS),zero_residual=True,zero_external_force=True))
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--actor",type=Path,required=True);p.add_argument("--hash",required=True);p.add_argument("--output",type=Path,required=True);p.add_argument("--source",required=True);a=p.parse_args()
-    collect(a.actor,a.hash,a.output,a.source)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--actor",type=Path,required=True);p.add_argument("--hash",required=True);p.add_argument("--output",type=Path,required=True);p.add_argument("--source",required=True);p.add_argument("--allow-partial",action="store_true");a=p.parse_args()
+    collect(a.actor,a.hash,a.output,a.source,a.allow_partial)
 if __name__=="__main__":main()

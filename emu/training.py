@@ -424,19 +424,21 @@ def train(args: TrainingConfig) -> int:
     if lab_options is not None:validate_school_recipe(args)
     from .momentum_school import options as momentum_options, SCHEMA as momentum_schema
     from .skill_retention import options as retention_options, SCHEMA as retention_schema
+    from .cold_learning import options as cold_learning_options,SCHEMA as cold_learning_schema
     retention_anchor=None
+    if lab_options is None:lab_options,lab_replay,retention_anchor=cold_learning_options(args,resumed_step,parent_meta)
     if lab_options is None:lab_options,lab_replay,retention_anchor=retention_options(args,resumed_step,parent_meta)
     if lab_options is None:lab_options,lab_replay=momentum_options(args,resumed_step,parent_meta)
     if lab_options is None:lab_options,lab_replay=specialist_options(args)
     if lab_options is None:lab_options,lab_replay=training_options(args)
     if lab_options is not None:
-        if lab_options.get('schema')!=school_schema and resumed_payload is not None and not continuation and parent_meta.get('movement_lab')!=lab_options:
+        if lab_options.get('schema') not in (school_schema,cold_learning_schema) and resumed_payload is not None and not continuation and parent_meta.get('movement_lab')!=lab_options:
             raise RuntimeError('Movement lab replay/treatment differs from saved checkpoint')
         obs_meta['movement_lab']=lab_options
         env.movement_lab_lift=lab_options['vary_lift']
-        if lab_options.get("schema") in (school_schema,momentum_schema,retention_schema):
+        if lab_options.get("schema") in (school_schema,momentum_schema,retention_schema,cold_learning_schema):
             env.skill_uphill_practice_heights=tuple(h/1000 for h in lab_options["practice_heights_mm"])
-        if lab_options.get("schema") in (momentum_schema,retention_schema):
+        if lab_options.get("schema") in (momentum_schema,retention_schema,cold_learning_schema):
             env.skill_uphill_practice_speeds=tuple(lab_options["practice_speeds_mps"])
             env.skill_transfer_approaches=tuple(lab_options["approach_m"])
         meta['movement_lab']=lab_options
@@ -559,7 +561,7 @@ def train(args: TrainingConfig) -> int:
         print(f'{LOG_PREFIX} V6: restored registered adaptive scaffold teacher at {resumed_step:,}',flush=True)
     elif scaffold_teacher is not None and same_run_resume and resumed_payload is not None:
         scaffold_teacher=AdaptiveScaffold.from_state_dict(parent_meta.get('adaptive_scaffold_teacher'),resumed_step)
-        if lab_options and lab_options.get('schema')==school_schema:
+        if lab_options and lab_options.get('schema') in (school_schema,cold_learning_schema):
             old=parent_meta.get('movement_lab',{}).get('practice_heights_mm')
             new=lab_options['practice_heights_mm']
             if old!=new:
@@ -806,7 +808,7 @@ def train(args: TrainingConfig) -> int:
                     if previous_rows else 0)
     # Canonical rollback candidate: never overwrite a stronger existing
     # recovery snapshot after resume/fork.
-    recovery_path = run_dir / 'checkpoints' / ('recovery-school-'+str(args.steps)+'.pkl' if lab_options and lab_options.get('schema')==school_schema else 'recovery.pkl')
+    recovery_path = run_dir / 'checkpoints' / ('recovery-school-'+str(args.steps)+'.pkl' if lab_options and lab_options.get('schema') in (school_schema,cold_learning_schema) else 'recovery.pkl')
     best_recovery_rank = (-1, -1.0)
     if recovery_path.exists():
         try:
@@ -830,7 +832,7 @@ def train(args: TrainingConfig) -> int:
                     recovery_bins=RECOVERY_BINS, edge_directions=EDGE_DIRS,
                     field_evidence_from_taught=args.field_evidence_from_taught,
                     uphill_profile=args.skill_uphill_profile,
-                    practice_override=env.skill_uphill_practice_heights if lab_options and lab_options.get('schema') in (school_schema,momentum_schema,retention_schema) else None,
+                    practice_override=env.skill_uphill_practice_heights if lab_options and lab_options.get('schema') in (school_schema,momentum_schema,retention_schema,cold_learning_schema) else None,
                     speed_override=getattr(env,'skill_uphill_practice_speeds',None),
                     approach_override=getattr(env,'skill_transfer_approaches',None))
                 if args.live_skill_observer else None)
@@ -854,7 +856,7 @@ def train(args: TrainingConfig) -> int:
             from .scaffold_school import ZERO_STEP
             from .scaffold_guard import catastrophic_lesson_failure
             failure=catastrophic_lesson_failure(observer.counts,scaffold_teacher is not None or step<ZERO_STEP)
-            if lab_options and lab_options.get('schema')==school_schema and step<MATURE_GUARD_START:
+            if lab_options and lab_options.get('schema') in (school_schema,cold_learning_schema) and step<MATURE_GUARD_START:
                 # This was a mature-actor abort, not a cold learning test.
                 # Preserve all evidence while novices discover balance.
                 failure=None
@@ -1112,7 +1114,7 @@ def train(args: TrainingConfig) -> int:
                 row={**row, **stair_audit.summary()}, report=report, aux=aux,
                 nan_grad_skips=nan_grad_skips, num_envs=args.envs,
                 jax_backend=jax.default_backend(), perf_row=perf.row(), rollout_steps=ROLLOUT_STEPS, base_lr=args.ppo_lr,
-                school_replay_metrics=bool(lab_options and lab_options.get('schema')==school_schema))
+                school_replay_metrics=bool(lab_options and lab_options.get('schema') in (school_schema,cold_learning_schema)), cold_retention_metrics=bool(lab_options and lab_options.get('schema')==cold_learning_schema))
             log_io_t0 = time.perf_counter()
             append_training_observation(
                 run_dir, step=total_steps, params=params, report=report, metrics_row=log_row)
@@ -1340,7 +1342,7 @@ def train(args: TrainingConfig) -> int:
         row={**row, **stair_audit.summary()}, report=report, aux=aux,
         nan_grad_skips=nan_grad_skips, num_envs=args.envs,
         jax_backend=jax.default_backend(), perf_row=perf.row(), rollout_steps=ROLLOUT_STEPS, base_lr=args.ppo_lr,
-                school_replay_metrics=bool(lab_options and lab_options.get('schema')==school_schema))
+                school_replay_metrics=bool(lab_options and lab_options.get('schema') in (school_schema,cold_learning_schema)), cold_retention_metrics=bool(lab_options and lab_options.get('schema')==cold_learning_schema))
     append_training_observation(
         run_dir, step=total_steps, params=params, report=report, metrics_row=final_row)
     final_ck_timing = save_checkpoint(
