@@ -13,4 +13,7 @@ mkdir -p "$(dirname "$dir")"
 if [[ ! -d "$dir" ]]; then git -C "$repo" worktree add --detach "$dir" "$sha"; fi
 [[ "$(git -C "$dir" rev-parse HEAD)" == "$sha" && -z "$(git -C "$dir" status --porcelain)" ]] || { echo "Studio checkout is not clean/pinned" >&2; exit 1; }
 cd "$dir"
+# Validate with the exact server code about to run, not the prior UI process.
+"$repo/.venv/bin/python" -c 'from pathlib import Path; from scripts.studio import manifest; m=manifest(Path("launch.json").read_text()); print("Studio launch validation PASS:", m["title"], flush=True)'
+printf 'Starting Studio UI from %s\\n' "$sha"
 exec "$repo/.venv/bin/python" -m scripts.studio --repo "$repo"

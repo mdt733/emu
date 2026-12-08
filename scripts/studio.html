@@ -211,7 +211,7 @@ function renderRetention(d,s){
   if(!rows.length){const tr=node("tr"),td=node("td","Awaiting matched examinations");td.colSpan=4;tr.append(td);table.append(tr)}
 }
 function render(d){
-  current=d;put("uiRevision",d.ui_revision||"Legacy Studio");const sel=d.selected,job=d.job,focus=job||sel,m=sel?.manifest,fm=focus?.manifest;
+  current=d;put("uiRevision",[d.ui_revision||"Legacy Studio",d.ui_source?.slice(0,12),d.ui_features].filter(Boolean).join(" · "));const sel=d.selected,job=d.job,focus=job||sel,m=sel?.manifest,fm=focus?.manifest;
   const momentum=fm?.module==="scripts.climbing_momentum",transfer=fm?.module==="scripts.momentum_transfer",recorded=momentum||transfer;
   put("title",m?.title||"Fetch the latest registered experiment");
   put("activeTitle",job&&job.commit!==sel?.commit?(d.active?"Running: ":"Last run: ")+job.manifest.title:"");put("description",m?.description||"Git publishes the experiment; Studio validates and launches its pinned source.");

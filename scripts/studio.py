@@ -30,6 +30,7 @@ from scripts.studio_scaffold_curve import read_curve
 
 BRANCH = "research/ks150-live-skill-school-v1"
 UI_REV = "studio-dashboard-v2"
+UI_FEATURES = "parent-free cold school"
 ORIGINS = {"https://github.com/mdt733/emu", "https://github.com/mdt733/emu.git",
            "git@github.com:mdt733/emu.git", "ssh://git@github.com/mdt733/emu.git"}
 SLUG = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}\Z")
@@ -192,6 +193,7 @@ class Studio:
     def __init__(self,repo,state_dir,python,monitor=False):
         self.monitor=bool(monitor)
         self.repo=repo.resolve()
+        self.ui_source=git(Path(__file__).resolve().parents[1],"rev-parse","HEAD")
         self.state=state_dir.expanduser().resolve()
         self.state.mkdir(parents=True,exist_ok=True,mode=0o700)
         self.python=Path(python).absolute()
@@ -449,7 +451,7 @@ class Studio:
                     viewer=dict(running=viewer is not None and viewer.poll() is None,
                                 commit=self.viewer_source,
                                 log=tail(self.state/"viewer.log",6000)),
-                    branch=BRANCH,ui_revision=UI_REV)
+                    branch=BRANCH,ui_revision=UI_REV,ui_source=getattr(self,"ui_source",""),ui_features=UI_FEATURES)
 
     def close(self):
         # Leave no deliberate detached GPU jobs after normal shutdown.
@@ -587,6 +589,7 @@ def main():
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         with http.server.ThreadingHTTPServer(("127.0.0.1",a.port),handler(studio,a.port)) as server:
             print(f"EMU Studio: http://127.0.0.1:{a.port}/",flush=True)
+            print(f"Studio UI {studio.ui_source[:12]} · {UI_FEATURES}",flush=True)
             print("Loopback only. Ctrl-C closes Studio and requests a stop of its child processes.",flush=True)
             try: server.serve_forever()
             except KeyboardInterrupt: pass
