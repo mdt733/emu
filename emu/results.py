@@ -565,6 +565,7 @@ def make_metrics_row(*, step: int, elapsed: float, wall_fps: float, train_fps: f
         # retain their existing schema. Zero means no replay loss applied.
         **({'lab_replay_loss':float(np.asarray(aux.get('lab_replay_loss',0.)))}
            if school_replay_metrics or 'lab_replay_loss' in aux else {}),
+        **{k:float(np.asarray(v)) for k,v in sorted(aux.items()) if k.startswith('retention_')},
         'nan_grad_skips_total': nan_grad_skips,
         **perf_row,
     }

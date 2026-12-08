@@ -202,7 +202,7 @@ def expected_param_shapes(obs_dim: int = OBS_DIM, action_dim: int = ACTION_DIM):
 
 def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, minibatches: int,
                  entropy_cost: float = 0.002, value_cost: float = 0.5,
-                 exploration_floor: float = PPO_STD_MIN, lab_replay=None):
+                 exploration_floor: float = PPO_STD_MIN, lab_replay=None, retention_anchor=None):
     import jax
     import jax.numpy as jnp
     import optax
@@ -212,6 +212,10 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
     replay = None if lab_replay is None else tuple(jnp.asarray(v,dtype=jnp.float32) for v in lab_replay)
     if replay is not None and (len(replay)!=3 or replay[0].ndim!=2 or replay[0].shape[1]!=360 or replay[1].shape!=(len(replay[0]),6) or replay[2].shape!=(len(replay[0]),) or not len(replay[0])):
         raise ValueError('Invalid lab replay arrays')
+    anchor=None if retention_anchor is None else (jnp.asarray(retention_anchor[0],dtype=jnp.float32),jnp.asarray(retention_anchor[1],dtype=jnp.float32),float(retention_anchor[2]),float(retention_anchor[3]))
+    if anchor is not None:
+        from .skill_retention import FAMILIES, ANCHOR_ROWS, protection_loss
+        if anchor[0].shape!=(len(FAMILIES),ANCHOR_ROWS,360) or anchor[1].shape!=(len(FAMILIES),ANCHOR_ROWS,6) or not (0<anchor[2]<=1 and 0<=anchor[3]<=4):raise ValueError('Invalid retention anchor contract')
     obs_norm_mask = jnp.asarray(build_obs_norm_mask(getattr(env, 'observation_schema', OBS_SCHEMA_TERRAIN)), dtype=jnp.float32)
 
     _tmp_state, _tmp_obs = env.reset({})
@@ -458,6 +462,9 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             from .movement_search import weighted_replay_loss
             replay_loss=weighted_replay_loss(jnp,pred,batch['lab_action'],batch['lab_weight'])
             loss=loss+replay_loss
+        if anchor is not None:
+            anchor_loss,anchor_mse,anchor_excess=protection_loss(jnp,mlp(params['pi'],batch['lab_anchor_obs']),batch['lab_anchor_mean'],anchor[2],anchor[3])
+            loss=loss+anchor_loss
         aux = {'policy_loss': policy_loss, 'value_loss': value_loss, 'entropy': ent, 'approx_kl': approx_kl, 'clip_frac': clip_frac,
                # Cheap per-term finite flags -- if a future run ever skips
                # gradients, these say which term to look at first instead
@@ -465,6 +472,9 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                'policy_loss_finite': jnp.isfinite(policy_loss).astype(jnp.float32),
                'value_loss_finite': jnp.isfinite(value_loss).astype(jnp.float32)}
         if replay is not None: aux['lab_replay_loss']=replay_loss
+        if anchor is not None:
+            aux.update(retention_loss=anchor_loss,retention_mse=jnp.mean(anchor_mse),retention_worst_mse=jnp.max(anchor_mse),retention_excess=anchor_excess)
+            for i,family in enumerate(FAMILIES):aux['retention_mse_'+family]=anchor_mse[i]
         return loss, aux
 
     # clip_by_global_norm bounds a step's magnitude, not its direction, so a
@@ -499,6 +509,9 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
         if replay is not None:
             demo_ids=ids[:min(256,mb_size)]%len(replay[0])
             batch.update(lab_obs=flat['lab_obs'][demo_ids],lab_action=replay[1][demo_ids],lab_weight=replay[2][demo_ids])
+        if anchor is not None:
+            anchor_ids=ids[:min(32,mb_size)]%anchor[0].shape[1]
+            batch.update(lab_anchor_obs=flat['lab_anchor_obs'][:,anchor_ids],lab_anchor_mean=anchor[1][:,anchor_ids])
         (loss, aux), grads = jax.value_and_grad(loss_fn, has_aux=True)(params, batch)
         def tree_l2(tree):
             leaves = jax.tree_util.tree_leaves(tree)
@@ -556,6 +569,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
         flat = flatten_rollout(traj, adv, ret)
         if replay is not None:
             flat['lab_obs']=normalize_obs(replay[0],obs_mean,obs_std,obs_norm_mask)
+        if anchor is not None:flat['lab_anchor_obs']=normalize_obs(anchor[0],obs_mean,obs_std,obs_norm_mask)
         # explained_variance = 1 - Var[ret-value]/Var[ret], the standard
         # PPO value-function-health diagnostic (logged by Stable-
         # Baselines3, OpenAI Baselines, CleanRL, etc). Computed from

@@ -423,6 +423,9 @@ def train(args: TrainingConfig) -> int:
     lab_options,lab_replay=school_options(args,resumed_step,parent_meta)
     if lab_options is not None:validate_school_recipe(args)
     from .momentum_school import options as momentum_options, SCHEMA as momentum_schema
+    from .skill_retention import options as retention_options, SCHEMA as retention_schema
+    retention_anchor=None
+    if lab_options is None:lab_options,lab_replay,retention_anchor=retention_options(args,resumed_step,parent_meta)
     if lab_options is None:lab_options,lab_replay=momentum_options(args,resumed_step,parent_meta)
     if lab_options is None:lab_options,lab_replay=specialist_options(args)
     if lab_options is None:lab_options,lab_replay=training_options(args)
@@ -431,9 +434,9 @@ def train(args: TrainingConfig) -> int:
             raise RuntimeError('Movement lab replay/treatment differs from saved checkpoint')
         obs_meta['movement_lab']=lab_options
         env.movement_lab_lift=lab_options['vary_lift']
-        if lab_options.get("schema") in (school_schema,momentum_schema):
+        if lab_options.get("schema") in (school_schema,momentum_schema,retention_schema):
             env.skill_uphill_practice_heights=tuple(h/1000 for h in lab_options["practice_heights_mm"])
-        if lab_options.get("schema")==momentum_schema:
+        if lab_options.get("schema") in (momentum_schema,retention_schema):
             env.skill_uphill_practice_speeds=tuple(lab_options["practice_speeds_mps"])
             env.skill_transfer_approaches=tuple(lab_options["approach_m"])
         meta['movement_lab']=lab_options
@@ -441,7 +444,7 @@ def train(args: TrainingConfig) -> int:
         print(f'{LOG_PREFIX} MOVEMENT LAB '+str(lab_options),flush=True)
     trainer = make_trainer(env, seed=args.seed, lr=args.ppo_lr, rollout=ROLLOUT_STEPS, epochs=PPO_EPOCHS, minibatches=ppo_minibatches_for_envs(args.envs),
                            entropy_cost=args.ppo_entropy_cost, value_cost=args.ppo_value_cost,
-                           **({} if lab_options is None else dict(exploration_floor=lab_options['exploration_floor'],lab_replay=lab_replay)))
+                           **({} if lab_options is None else dict(exploration_floor=lab_options['exploration_floor'],lab_replay=lab_replay,retention_anchor=retention_anchor)))
     # A two-update CUDA acceptance verifies PPO, physical telemetry,
     # complete checkpoint state, warm resume and actor export. The full
     # 10-panel/350-frame fixed exam is for measuring trained walking, and
@@ -827,7 +830,7 @@ def train(args: TrainingConfig) -> int:
                     recovery_bins=RECOVERY_BINS, edge_directions=EDGE_DIRS,
                     field_evidence_from_taught=args.field_evidence_from_taught,
                     uphill_profile=args.skill_uphill_profile,
-                    practice_override=env.skill_uphill_practice_heights if lab_options and lab_options.get('schema') in (school_schema,momentum_schema) else None,
+                    practice_override=env.skill_uphill_practice_heights if lab_options and lab_options.get('schema') in (school_schema,momentum_schema,retention_schema) else None,
                     speed_override=getattr(env,'skill_uphill_practice_speeds',None),
                     approach_override=getattr(env,'skill_transfer_approaches',None))
                 if args.live_skill_observer else None)

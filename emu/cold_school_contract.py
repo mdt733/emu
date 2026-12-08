@@ -10,6 +10,8 @@ FINAL_STEP=((160_000_000+BATCH-1)//BATCH)*BATCH
 
 def requested_milestones(value,worlds,target,live_observer):
     if not value: return ()
+    from .skill_retention import MIDPOINT as retention_mid,TARGET as retention_target
+    if value==str(retention_mid) and worlds==4096 and target==retention_target and live_observer:return (retention_mid,)
     from .scaffold_continuation import MILESTONES as bridge, TARGET as bridge_target
     if value==",".join(map(str,bridge)) and worlds==4096 and target==bridge_target and live_observer:
         return bridge

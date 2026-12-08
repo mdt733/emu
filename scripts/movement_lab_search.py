@@ -49,7 +49,7 @@ def actor_setup(policy,seed,teacher_name=None,school_receipt=None):
         raise RuntimeError("Movement search actor identity mismatch")
     return params,norm,actor
 
-def evaluator(params,norm,actor,heights,commands,grades=None):
+def evaluator(params,norm,actor,heights,commands,grades=None,kicks=None):
     import jax,jax.numpy as jnp
     from emu.environment import EmuMJXEnv
     from emu.contracts import ROBOT_XML,OBS_SCHEMA_TERRAIN,sensor_observation_contract
@@ -74,7 +74,7 @@ def evaluator(params,norm,actor,heights,commands,grades=None):
         sensor_noise_scale=float(sensor.get("sensor_noise_scale",0.)),
         exam_fixture_steps_m=heights,
         exam_fixture_grades_deg=np.zeros(worlds,np.float32) if grades is None else grades,
-        exam_fixture_kicks_mps=np.zeros(worlds,np.float32),movement_lab_fixture=True,
+        exam_fixture_kicks_mps=np.zeros(worlds,np.float32) if kicks is None else np.asarray(kicks,np.float32),movement_lab_fixture=True,
         **{k:v for k,v in sensor.items() if k!="sensor_noise_scale"})
     expected=sensor_observation_contract(sensor,schema=OBS_SCHEMA_TERRAIN,array_only=True)
     if env.sensor_contract!=expected:raise RuntimeError("Search sensor topology mismatch")
