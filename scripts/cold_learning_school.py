@@ -140,6 +140,28 @@ def speed_panel(root,name,commit):
     if rec["actor_sha256"]!=q["artifact_sha256"] or rec["seeds"]!=list(SPEED_SEEDS) or rec["worlds"]!=882:raise RuntimeError("Wrong speed panel")
     require_files(out,rec["files"])
 
+def learning_history(root):
+    # Reuse the same development seed across ages, never as faculty.
+    rows=[]
+    for name in STUDENTS:
+        best={}
+        for age,seed in zip(STAGES[:-1],DEV_SEEDS):
+            folder=stage_folder(root,name,age);p=folder/"endpoint.json"
+            if not p.is_file():continue
+            rec=read(p);require_files(folder,rec["files"]);cells,_=_exam_cells(rec,seed)
+            for family in ("command","control","transition","slope","step","resilience"):
+                z=[v for k,v in cells.items() if k[0]=="pulse" and k[2]=="mission" and k[1].startswith(family+"/")]
+                n=sum(v[1] for v in z);passed=sum(v[0] for v in z)
+                if not n:raise RuntimeError("Missing development family: "+family)
+                old=best.get(family,passed)
+                rows.append(dict(student=name,step=age,exam_seed=seed,family=family,attempts=n,previous_best_pass=old,student_pass=passed,delta_pp=100*(passed-old)/n))
+                best[family]=max(old,passed)
+    if rows:
+        p=root/"school-history.csv";tmp=p.with_suffix(".tmp")
+        with tmp.open("w",newline="") as f:
+            w=csv.DictWriter(f,fieldnames=list(rows[0]));w.writeheader();w.writerows(rows)
+        os.replace(tmp,p)
+
 def evaluate_release(root,status):
     from emu.school import qualification, EXAM_SEEDS as OLD_SEEDS
     results={};rows=[]
@@ -177,7 +199,7 @@ def archive(root):
     from scripts.research_archive import AnalysisArchive
     with zipfile.ZipFile(tmp,"x",zipfile.ZIP_DEFLATED,compresslevel=6) as z:
         compact=AnalysisArchive(root,z)
-        for n in ("study.json","campaign-status.json","qualification.json","comparison.csv"):
+        for n in ("study.json","campaign-status.json","qualification.json","comparison.csv","school-history.csv"):
             if (root/n).is_file():compact.add(root/n)
         for kind in ("acceptance","education","discovery","evidence","secondary","speeds"):
             for p in sorted((root/kind).rglob("*")):
@@ -229,13 +251,15 @@ def go(root):
                 if not record(key,train):
                     failed.add(name);status["stages"][name]="failed";atomic(path,status);continue
                 if target!=TARGET:
-                    record(key+"-development",lambda:exam(root,name,target,DEV_SEEDS[idx]))
+                    if record(key+"-development",lambda:exam(root,name,target,DEV_SEEDS[idx])):
+                        record(key+"-history",lambda:learning_history(root))
                 else:
                     ok=True
                     for seed in EXAM_SEEDS:
                         ok=record(f"{name}-{seed}",lambda:exam(root,name,target,seed)) and ok
                     ok=record(name+"-speeds",lambda:speed_panel(root,name,commit)) and ok
                     status["stages"][name]="complete" if ok else "failed";atomic(path,status)
+        record("history",lambda:learning_history(root))
         record("qualification",lambda:evaluate_release(root,status))
         status["current"]="package";status["all_successful"]=not status["failures"];atomic(path,status);archive(root)
 def protected_smoke(root,commit):

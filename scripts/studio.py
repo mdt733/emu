@@ -425,6 +425,13 @@ class Studio:
             momentum=cells(focus)
         retention=[]
         if focus and m["module"]=="scripts.cold_learning_school":
+            try:
+                with (root/"school-history.csv").open(newline="") as f:
+                    history=list(csv.DictReader(f))
+                for s in m["students"]:
+                    mine=[r for r in history if r["student"]==s];age=max((int(r["step"]) for r in mine),default=0)
+                    retention.extend(dict(student=s,kind="development",family=r["family"],attempts=int(r["attempts"]),parent_pass=int(r["previous_best_pass"]),student_pass=int(r["student_pass"]),delta_pp=float(r["delta_pp"])) for r in mine if int(r["step"])==age)
+            except (OSError,ValueError,KeyError,csv.Error):pass
             for row in rows:
                 libs=sorted((root/"education"/row["name"]).glob("step-*/library.json"),key=lambda p:int(p.parent.name.split("-")[-1]))
                 try:row["earned_memory"]=json.loads(libs[-1].read_text()) if libs else None

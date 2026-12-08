@@ -16,9 +16,9 @@ def school_progress(focus,students,log,active,log_age=None):
     total=TARGET*len(STUDENTS);done=sum(steps.values())
     if (root/RESULT).is_file():
         phase="Complete";detail="Archive ready; inspect qualification.json";unit="archive";pd,pt=1,1
-    elif not (root/"acceptance"/"combined.json").is_file():
+    elif not (root/"acceptance"/"retention.json").is_file():
         phase="GPU acceptance" if "PRECHECK:" in log else "Preflight setup";detail="Real physics and replay acceptance";unit="acceptance";pd,pt=0,1
-    elif current.endswith("-development") or current.endswith("-speeds") or current.endswith(tuple(map(str,EXAM_SEEDS))):
+    elif current.endswith("-history") or current.endswith("-development") or current.endswith("-speeds") or current.endswith(tuple(map(str,EXAM_SEEDS))):
         phase="Independent examination";detail=current;unit="exam";pd,pt=0,1
     elif "-at-" in current and not current.endswith("-development"):
         name,age=current.rsplit("-at-",1);target=int(age);idx=STAGES.index(target);start=STAGES[idx-1] if idx else 0
@@ -41,7 +41,7 @@ def school_eta(focus,students,status,now):
     starts=sum(not (stage_folder(root,n,s)/"training.json").is_file() for n in pending for s in STAGES)
     searches=sum(not (library_folder(root,n,s)/"library.json").is_file() for n in pending for s in STAGES[2:])
     exams=sum(stages.get(k)!="complete" for n in STUDENTS if stages.get(n) not in ("failed","skipped") for k in [*(f"{n}-at-{s}-development" for s in STAGES[:-1]),*(f"{n}-{s}" for s in EXAM_SEEDS),n+"-speeds"])
-    parts=[("training",work/rate),("startup",starts*55.),("discovery",searches*360.),("exams",exams*100.),("acceptance",0. if (root/"acceptance"/"combined.json").is_file() else 240.)]
+    parts=[("training",work/rate),("startup",starts*55.),("discovery",searches*360.),("exams",exams*100.),("acceptance",0. if (root/"acceptance"/"retention.json").is_file() else 360.)]
     total=sum(v for _,v in parts)
     return dict(remaining_seconds=total,low_seconds=total*.8,high_seconds=total*1.6,finish_unix=now+total,current_seconds=None,rate=rate,
         components=[dict(kind=k,seconds=v) for k,v in parts],timeline=[],note="Stage-aware estimate; compilation/search overhead provisional",sample_counts={"rate":len(rates)},stale=False)
