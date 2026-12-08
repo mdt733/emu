@@ -33,7 +33,9 @@ def progress(focus,students,log,active,log_age=None):
     root=Path(focus["root"])
     complete=(root/RESULT).is_file()
     if complete:phase="Complete"
-    if phase=="Specialist PPO":done=steps.get(name,0)%(WORLDS*ROLLOUT*UPDATES);total=WORLDS*ROLLOUT*UPDATES;unit="world steps"
+    if phase=="Specialist PPO":
+        total=WORLDS*ROLLOUT*UPDATES;idx=q.get("stage_index",STAGES.index(stage) if stage in STAGES else 0)
+        done=max(0,min(total,steps.get(name,0)-idx*total));unit="world steps"
     else:done=int(complete);total=1;unit="stage"
     return dict(phase=phase,detail=(str(stage)+" · "+str(q.get("detail",""))) if stage else q.get("detail","Verifying exact stored movement commands"),student=name,done=done,total=total,unit=unit,lower_bound=False,
         training_done=sum(steps.values()),training_total=TARGET*len(STUDENTS),student_steps=steps,
@@ -51,6 +53,8 @@ def eta(focus,students,status,now):
         remaining=max(0,TARGET-status["student_steps"][n])
         if remaining:add("training",n,remaining/rate,n==status["student"] and status["phase"]=="Specialist PPO")
         timeline.append(dict(name=n,done=remaining==0,seconds=total))
+    checks=sum(not (Path(focus["root"])/"transfer-development"/n/s/"trajectories.json").is_file() for n in STUDENTS for s in STAGES)
+    if checks:add("exams","Development checks",checks*20.,status["phase"]=="Development examination")
     if not q.get("exam_complete"):add("exams","Independent fresh exam",180,status["phase"]=="Fresh examination")
     add("package","Compact ZIP",8,status["phase"]=="Packaging results")
     return dict(remaining_seconds=total,low_seconds=total*.65,high_seconds=total*1.8,finish_unix=now+total,

@@ -49,7 +49,7 @@ class ReverseEnv:
         healthy=(m['episode_fell']<.5)&(m['gravity_z']>=.8)&(m['bad_contact']<.5)
         reward=out.reward+40.*jnp.clip(dx,-.03,.03)*healthy.astype(jnp.float32)
         metrics={**m,'reverse_done':done.astype(jnp.float32),'reverse_forward_m':dx,
-            'reverse_force_max':jnp.max(jnp.abs(out.state.data.xfrc_applied),axis=(1,2))}
+            'reverse_force_max':jnp.maximum(jnp.max(jnp.abs(state.data.xfrc_applied),axis=(1,2)),jnp.max(jnp.abs(out.state.data.xfrc_applied),axis=(1,2)))}
         return out._replace(state=next_state,obs=self.env.obs(next_state),done=done.astype(out.done.dtype),reward=reward,metrics=metrics)
 
 def save_library(out,pairs):

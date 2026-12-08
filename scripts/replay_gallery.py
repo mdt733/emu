@@ -9,12 +9,13 @@ def load_clips(base,*,study_name=None,actor=None,height=None,speed=None):
     # Restrict scanning to known study layout and retained recordings.
     for study in sorted(base.glob('*'),key=lambda p:(p.name.startswith('climbing-momentum-v1-'),p.stat().st_mtime_ns),reverse=True):
         if not study.is_dir() or study.is_symlink() or (study_name is not None and study.name!=study_name):continue
-        paths=list((study/'transfer-replays').glob('*/trajectories.json'))+list((study/'discovery').glob('*/trajectories.json'))+list((study/'discovery').glob('historical/*/trajectories.json'))+list((study/'speeds').glob('*/replays/trajectories.json'))+list((study/'speeds').glob('*/replays/batch-*/trajectories.json'))
+        paths=list((study/'transfer-replays').glob('*/trajectories.json'))+list((study/'transfer-development').glob('*/*/trajectories.json'))+list((study/'discovery').glob('*/trajectories.json'))+list((study/'discovery').glob('historical/*/trajectories.json'))+list((study/'speeds').glob('*/replays/trajectories.json'))+list((study/'speeds').glob('*/replays/batch-*/trajectories.json'))
         if study.name.startswith('climbing-momentum-v1-'):
             paths=[p for n in ('school-180M','school-260M','B-s9501','B-s9502')
                    if (p:=study/n/'trajectories.json').is_file()]+paths
         for mf in paths:
-            if actor is not None and mf.parent.name!=actor:continue
+            source_actor=mf.parent.parent.name if mf.parent.parent.parent.name=='transfer-development' else mf.parent.name
+            if actor is not None and source_actor!=actor:continue
             if not mf.resolve().is_relative_to(base) or mf.stat().st_size>200000:continue
             try:manifest=json.loads(mf.read_text())
             except (OSError,ValueError):continue

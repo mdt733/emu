@@ -81,7 +81,7 @@ def run(root,parent,commit,status):
         state=initial;folder=root/"runs"/name;folder.mkdir(parents=True);rows=[];start=time.monotonic()
         for stage_no,(stage,bank) in enumerate(zip(STAGES,schedule)):
             state=state._replace(env_state=bank,obs=evaluate.env.obs(bank))
-            update(phase="Specialist PPO",actor=name,stage=stage,detail="Live NN only; no residual or external assistance")
+            update(phase="Specialist PPO",actor=name,stage=stage,stage_index=stage_no,detail=("Live NN from captured phase" if name=="reverse" else "Matched fresh-only start")+"; no residual or external assistance")
             for u in range(UPDATES):
                 import faulthandler
                 t=time.monotonic();faulthandler.dump_traceback_later(900,exit=True)
@@ -97,11 +97,28 @@ def run(root,parent,commit,status):
                 status["rates"]=(status.get("rates",[])+[WORLDS*ROLLOUT/elapsed])[-32:]
                 if u%8==0 or u==UPDATES-1:
                     if not all(np.isfinite(np.asarray(v)).all() for v in jax.tree_util.tree_leaves(state.params)):raise RuntimeError("Nonfinite specialist")
-                    row=dict(step=steps,stage=stage,update=u+1,reward_mean=float(a["rollout_reward_mean"]),fall_rate=float(np.asarray(metrics["episode_fell"]).mean()),vx_mean=float(np.asarray(metrics["reverse_forward_m"]).mean()/.02),cmd_vx_mean=float(cmd[:,0].mean()),train_steps_per_sec=WORLDS*ROLLOUT/elapsed,steps_per_sec=steps/max(.001,time.monotonic()-start),elapsed_s=time.monotonic()-start,kl=float(a["approx_kl_final"]),max_external_force_n=force)
+                    row=dict(step=steps,stage=stage,update=u+1,reward_mean=float(a["rollout_reward_mean"]),fall_rate=float(np.asarray(metrics["episode_fell"]).mean()),vx_mean=float(np.asarray(metrics["vx"]).mean()),cmd_vx_mean=float(cmd[:,0].mean()),train_steps_per_sec=WORLDS*ROLLOUT/elapsed,steps_per_sec=steps/max(.001,time.monotonic()-start),elapsed_s=time.monotonic()-start,kl=float(a["approx_kl_final"]),max_external_force_n=force)
                     rows.append(row);csv_out(folder/"metrics.csv.tmp",rows);os.replace(folder/"metrics.csv.tmp",folder/"metrics.csv")
                     print("STUDIO TRAIN",name,steps,stage,flush=True)
                 update()
                 del metrics,aux
+            # Same new development keys for both arms, never used for the final exam or faculty.
+            update(phase="Development examination",detail="Fresh autonomous check after "+stage)
+            dev=root/"transfer-development"/name/stage;dev.mkdir(parents=True)
+            dz=np.zeros_like(knots);seed=70921+stage_no
+            q=evaluate(dz,np.arange(WORLDS,dtype=np.int32),lifts,seed,trace=True,actor_params={"pi":state.params["pi"]})
+            tr=q.pop("mechanical_trace");devrows=[];clips=[];selected=[]
+            for i,r in enumerate(chosen):
+                safe=trace_safe(tr,i);ok=bool(safe and q["survived"][i] and q["lab_near_traversal"][i])
+                devrows.append(dict(seed=seed,world=i,height_mm=r["height_mm"],vx_mps=r["vx_mps"],trace_safe=int(safe),**outcome(q,i)))
+            for cell in sorted({(r["height_mm"],r["vx_mps"]) for r in chosen}):
+                ix=[i for i,r in enumerate(chosen) if (r["height_mm"],r["vx_mps"])==cell and tr["valid"][:,i].any()]
+                if not ix:continue
+                i=max(ix,key=lambda i:(bool(devrows[i]["trace_safe"] and devrows[i]["survived"] and devrows[i]["traversed_5frame"]),bool(devrows[i]["trace_safe"] and devrows[i]["survived"] and devrows[i]["lab_near_traversal"]),float(q["best_forward_progress_m"][i])))
+                selected.append(i);r=devrows[i];clips.append(dict(seed=seed,world=i,height_mm=cell[0],vx_mps=cell[1],slot=0,held_out=False,success=bool(r["trace_safe"] and r["survived"] and r["lab_near_traversal"]),kind="development "+stage))
+            if selected:np.savez_compressed(dev/f"trajectories-{seed}.npz",world=np.asarray(selected),knots=dz[selected],**{k:np.asarray(v)[:,selected] for k,v in tr.items() if k not in ("actor_obs","pre_qpos","pre_qvel","post_qvel")})
+            csv_out(dev/"worlds.csv",devrows);atomic(dev/"trajectories.json",clips)
+            del q,tr
         trained[name]={"pi":state.params["pi"]}
         np.savez_compressed(folder/"specialist-weights.npz",**{f"{i}_{k}":np.asarray(v) for i,l in enumerate(trained[name]["pi"]) for k,v in l.items()},mean=np.asarray(mean),std=np.asarray(std))
     # Held-out fresh physical births; same cells, keys, zero residual, standard clearance.
@@ -139,7 +156,7 @@ def run(root,parent,commit,status):
         from scripts.reverse_specialist import save_library
         count=save_library(folder/"demo.npz",pairs)
         atomic(folder/"endpoint.json",dict(actor=name,source_commit=commit,parent_actor=PARENT_ACTOR,worlds=len(rows),seeds=list(SEEDS),zero_external_force=True,zero_residual=True,retained_rows=count,
-            files={str(p.relative_to(root)):sha(p) for p in [folder/"worlds.csv",folder/"demo.npz",*replay.iterdir()]}))
+            files={str(p.relative_to(root)):sha(p) for p in [folder/"worlds.csv",folder/"demo.npz",*replay.iterdir(),*([root/"runs"/name/"specialist-weights.npz"] if name in STUDENTS else [])]}))
     update(exam_complete=True,actor=None,phase="Packaging results",detail="Numerical evidence; replay and faculty remain local")
 
 def main():

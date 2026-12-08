@@ -261,8 +261,8 @@ class Studio:
             raise RuntimeError("A Studio-managed GPU campaign is already active")
         folder=self.worktree(selected)
         m=selected["manifest"]
-        if m["module"]=="scripts.climbing_momentum" and Path(selected["root"]).exists():
-            raise RuntimeError("Frozen diagnostic cannot resume; preserve or rename the existing output directory before rerunning")
+        if m["module"] in ("scripts.climbing_momentum","scripts.momentum_transfer") and Path(selected["root"]).exists():
+            raise RuntimeError("This bounded lab cannot resume; preserve or rename the existing output directory before rerunning")
         args=[selected["root"] if a=="{study_root}" else
               selected["parent"] if a=="{parent_root}" else a for a in m["args"]]
         if m["module"]!="scripts.consolidated_school" and not Path(selected["parent"]).is_dir():
