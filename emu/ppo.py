@@ -463,10 +463,8 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             replay_loss=weighted_replay_loss(jnp,pred,batch['lab_action'],batch['lab_weight'])
             loss=loss+replay_loss
         if anchor is not None:
-            anchor_mse=jnp.mean(jnp.square(mlp(params['pi'],batch['lab_anchor_obs'])-batch['lab_anchor_mean']),axis=(1,2))*anchor[4]
+            anchor_loss,anchor_mse,anchor_excess=protection_loss(jnp,mlp(params['pi'],batch['lab_anchor_obs']),batch['lab_anchor_mean'],anchor[2],anchor[3],anchor[4])
             anchor_count=jnp.maximum(jnp.sum(anchor[4]),1.)
-            anchor_excess=jnp.sum(jnp.maximum(anchor_mse-.01,0.)*anchor[4])/anchor_count
-            anchor_loss=anchor[2]*jnp.sum(anchor_mse)/anchor_count+anchor[3]*anchor_excess
             loss=loss+anchor_loss
         aux = {'policy_loss': policy_loss, 'value_loss': value_loss, 'entropy': ent, 'approx_kl': approx_kl, 'clip_frac': clip_frac,
                # Cheap per-term finite flags -- if a future run ever skips

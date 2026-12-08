@@ -1,9 +1,4 @@
-"""Default consolidated cold school: one fresh learner, reusable movement memory.
-
-The same production trainer is used throughout. No inherited actor or optimizer.
-Search is outside the training process, after a sealed completed stage; the
-final held-out exam never supplies learning data. Earlier research stays intact.
-"""
+"""Cold-start school experiment: identical fixed faculty, matched seed, with or without earned-family protection."""
 import argparse,csv,json,os,zipfile,traceback
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,7 +9,6 @@ from scripts.research_archive import AnalysisArchive
 from scripts.ks150_abc_school import source,verify_model,root_checked,locked,call,write_new
 from scripts.live_skill_pilot import publish_copy,require_files,preserve_unsealed,endpoint,live_coverage,_exam_cells,timed_stage
 from scripts.school_runtime import logged_call,acceptance
-from scripts.studio_bridge import legacy_eta_monitor
 
 def atomic(path,value):
     tmp=path.with_suffix(".tmp");tmp.write_text(json.dumps(value,indent=2,allow_nan=False)+"\n");os.replace(tmp,path)
@@ -245,14 +239,17 @@ def go(root,parent):
                     record(key+"-development",lambda:exam(root,name,target,9930))
                     record(key+"-summary",lambda:evaluate_release(root,status))
             else:
-                status["stages"][name]="complete";atomic(path,status)
+                status["stages"][name]="complete";status["failures"].pop(name,None);atomic(path,status)
                 for seed in EXAM_SEEDS:record(f"{name}-{seed}",lambda:exam(root,name,TARGET,seed))
                 record(name+"-speeds",lambda:speed_panel(root,name,commit))
                 record(name+"-summary",lambda:evaluate_release(root,status))
                 continue
             status["stages"][name]="failed";status["failures"][name]=dict(message="A registered cold stage failed");atomic(path,status)
         record("qualification",lambda:evaluate_release(root,status))
-        status["current"]="package";status["all_successful"]=not status["failures"];atomic(path,status);archive(root)
+        status["current"]="package";status["all_successful"]=not status["failures"];atomic(path,status)
+        if not status["all_successful"]:
+            raise RuntimeError("School incomplete; use Studio partial results and Resume on the same pinned source. See campaign-status.json.")
+        archive(root)
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -274,6 +271,6 @@ def main():
                 acceptance(root,commit,tall_school=True)
                 from scripts.cold_retention_acceptance import protected_acceptance
                 protected_acceptance(root,commit)
-        print("CONSOLIDATED SCHOOL PREFLIGHT PASS");return
+        print("COLD RETENTION SCHOOL PREFLIGHT PASS");return
     go(a.root,a.parent_root)
 if __name__=="__main__":main()

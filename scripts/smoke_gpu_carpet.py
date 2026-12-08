@@ -77,6 +77,7 @@ def main():
     p.add_argument("--uphill-profile",choices=UPHILL_PROFILES,default="ladder")
     p.add_argument("--novice-fall-relief",action="store_true")
     p.add_argument("--school-tall-smoke",action="store_true")
+    p.add_argument("--cold-retention-smoke",action="store_true",help="Use ordinary school speed grid and partially earned families")
     p.add_argument("--retention-smoke",action="store_true",help="Exercise real protected PPO gradient and faster registered practice")
     p.add_argument("--movement-lab-smoke",action="store_true",help="Bounded varied clearance, raised std and replay gradient acceptance")
     p.add_argument("--recovery-reference-share",type=float,default=.15)
@@ -107,6 +108,7 @@ def main():
                         "allocations, XLA buffer analysis and full rollout "
                         "array shapes in DIR; requires --profile-rollout")
     a=p.parse_args()
+    if a.cold_retention_smoke and not a.retention_smoke:p.error("Cold retention mask smoke needs retention smoke")
     if a.retention_smoke and not a.movement_lab_smoke:p.error("Retention needs movement lab smoke")
     if a.movement_lab_smoke and (a.uphill_profile!="scaffold-transfer" or not a.live_uphill_smoke or not a.full_update):
         p.error("Movement lab smoke requires full transfer classroom acceptance")
@@ -238,7 +240,7 @@ def main():
         if not a.movement_lab_smoke:raise ValueError("Tall school smoke needs combined acceptance")
         from emu.school import practice_for,TARGET
         env.skill_uphill_practice_heights=practice_for(TARGET)
-    if a.retention_smoke:
+    if a.retention_smoke and not a.cold_retention_smoke:
         from emu.skill_retention import HEIGHTS,SPEEDS
         env.skill_uphill_practice_heights=tuple(h/1000 for h in HEIGHTS)
         env.skill_uphill_practice_speeds=SPEEDS
@@ -503,6 +505,7 @@ def main():
                 from emu.skill_retention import FAMILIES,ANCHOR_ROWS
                 ao=np.asarray(obs[:len(FAMILIES)*ANCHOR_ROWS]).reshape(len(FAMILIES),ANCHOR_ROWS,360)
                 lab_kwargs["retention_anchor"]=(ao,np.full((len(FAMILIES),ANCHOR_ROWS,6),.3,np.float32),.30,2.)
+                if a.cold_retention_smoke:lab_kwargs["retention_anchor"]+= (np.array([1,0,1,0,1,0],np.float32),)
         del state,obs,out,safe_data,relocated,blocked,blocked_data,edge_data,edge_shifted
         import gc
         gc.collect()
@@ -731,6 +734,8 @@ def main():
             if a.retention_smoke:
                 assert np.isfinite(float(np.asarray(diag["retention_loss"]))) and float(np.asarray(diag["retention_loss"]))>0.
                 assert np.isfinite(float(np.asarray(diag["retention_worst_mse"])))
+                if a.cold_retention_smoke:
+                    for family in ("command","recovery","downhill"):assert float(np.asarray(diag["retention_mse_"+family]))==0.
                 print("RETENTION protected PPO acceptance PASS",float(np.asarray(diag["retention_loss"])),flush=True)
             print("MOVEMENT LAB replay gradient and raised exploration PASS",replay_loss,flush=True)
         last=updated

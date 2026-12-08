@@ -100,10 +100,13 @@ def options(cfg,step,meta):
     protection=(ao,aa,ARMS[arm]["anchor_weight"],ARMS[arm]["excess_weight"]) if ARMS[arm]["anchor_weight"] else None
     return settings,replay,protection
 
-def protection_loss(xp,pred,target,base_weight,excess_weight):
+def protection_loss(xp,pred,target,base_weight,excess_weight,mask=None):
     """Equal family weight, excess penalty relative to frozen parent mean.
     This is a soft action-space constraint, not a hard guarantee of retention.
     """
     mse=xp.mean(xp.square(pred-target),axis=(1,2))
-    excess=xp.mean(xp.maximum(mse-ANCHOR_TOL,0.))
-    return base_weight*xp.mean(mse)+excess_weight*excess, mse, excess
+    active=xp.ones_like(mse) if mask is None else mask
+    count=xp.maximum(xp.sum(active),1.)
+    mse=mse*active
+    excess=xp.sum(xp.maximum(mse-ANCHOR_TOL,0.)*active)/count
+    return base_weight*xp.sum(mse)/count+excess_weight*excess, mse, excess

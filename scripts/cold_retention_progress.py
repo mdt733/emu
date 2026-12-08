@@ -7,7 +7,7 @@ def school_progress(focus,students,log,active,log_age=None):
     try:q=read(root/"campaign-status.json")
     except (OSError,ValueError):q={}
     stages=q.get("stages",{});current=q.get("current") or ""
-    steps={}
+    steps={n:0 for n in STUDENTS}
     for row in students:
         name=row["name"]
         sealed=max((s for s in STAGES if (stage_folder(root,name,s)/"training.json").is_file()),default=0)
@@ -23,7 +23,7 @@ def school_progress(focus,students,log,active,log_age=None):
     elif "-at-" in current and not current.endswith("-development"):
         name,age=current.rsplit("-at-",1);target=int(age);idx=STAGES.index(target);start=STAGES[idx-1] if idx else 0
         phase="Knowledge assessment" if start in STAGES[1:-1] and not (library_folder(root,name,target)/"library.json").is_file() else "Student training"
-        detail=current;unit="world steps";pd=max(0,steps.get(name,0)-start);pt=target-start
+        detail=current;unit="world steps";pd=max(0,min(target,steps.get(name,0))-start);pt=target-start
     else:
         phase="Qualification";detail=current or "Starting";unit="stages";pd,pt=0,1
     return dict(phase=phase,detail=detail,student=next((n for n in STUDENTS if current.startswith(n)),None),
