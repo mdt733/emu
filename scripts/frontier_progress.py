@@ -16,7 +16,7 @@ def progress(focus,students,log,active,log_age=None):
     name=next((n for n in STUDENTS if cur.startswith(n)),None)
     if (root/RESULT).is_file():phase,detail,done,total,unit="Complete","Compact results ready",1,1,"archive"
     elif stages.get("acceptance")!="complete":phase,detail,done,total,unit="GPU acceptance","Authenticating parents and testing protected PPO",0,1,"acceptance"
-    elif cur.startswith("anchors-"):phase,detail,done,total,unit="Retention memory",cur,int(stages.get("anchors-shared")=="complete"),1,"library"
+    elif cur.startswith("anchors-"):phase,detail,done,total,unit="Frontier faculty","Capture earned skills and search near the foothold frontier",int(stages.get("anchors-shared")=="complete"),1,"library"
     elif cur.endswith("-exam"):phase,detail,done,total,unit="Independent examinations",cur,0,1,"exam suite"
     elif cur in STUDENTS:phase,detail,done,total,unit="Student training",cur,steps[cur]-PARENT_STEP,TARGET-PARENT_STEP,"world steps"
     else:phase,detail,done,total,unit="Packaging results",cur,0,1,"archive"

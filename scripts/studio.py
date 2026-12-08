@@ -425,7 +425,12 @@ class Studio:
         if focus and m["module"]=="scripts.momentum_transfer":
             from scripts.momentum_transfer_contract import cells
             momentum=cells(focus)
-        retention=[]
+        retention=[];frontier=None
+        if focus and m["module"]=="scripts.frontier_school":
+            try:
+                decision=json.loads((root/"lesson-decision.json").read_text());mem=json.loads((root/"education"/"shared"/"library.json").read_text())
+                frontier=dict(decision=decision,active=mem["active"],changes=mem["changes"],rows=mem["rows"],new_rows=mem["new_rows"])
+            except (OSError,ValueError,KeyError):pass
         if focus and m["module"]=="scripts.cold_learning_school":
             try:
                 with (root/"school-history.csv").open(newline="") as f:
@@ -443,7 +448,7 @@ class Studio:
                 with (root/"retention-summary.csv").open(newline="") as f:
                     retention=[dict(student=r["student"],kind=r["kind"],family=r["family"],attempts=int(r["attempts"]),parent_pass=int(r["parent_pass"]),student_pass=int(r["student_pass"]),delta_pp=float(r["delta_pp"])) for r in csv.DictReader(f)]
             except (OSError,ValueError,KeyError,csv.Error):pass
-        return dict(selected=selected,job=job,busy=busy,error=error,active=active,momentum=momentum,retention=retention,
+        return dict(selected=selected,job=job,busy=busy,error=error,active=active,momentum=momentum,retention=retention,frontier=frontier,
                     monitor=self.monitor,progress=status,partial_ready=bool(job),
                     can_stop=not self.monitor and self.proc is not None and self.proc.poll() is None,
                     students=rows,result_ready=result,

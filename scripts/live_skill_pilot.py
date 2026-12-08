@@ -477,7 +477,7 @@ def live_coverage(run,commit,plan=DEFAULT,profile=None):
                     if (profile=="scaffold-control" or (profile=="scaffold-train" and row["start_step"]>=ZERO_STEP)) and (a or zero!=n):
                         raise RuntimeError("Scaffold assistance outside registered age")
                     assisted_frames+=a
-                    if row["start_step"]>=ZERO_STEP:late_unaided_frames+=zero
+                    if row["start_step"]>=getattr(plan,"unaided_evidence_start",ZERO_STEP):late_unaided_frames+=zero
                     if profile in ("scaffold-adaptive","scaffold-transfer"):
                         from emu.adaptive_scaffold import GATES
                         if profile=="scaffold-transfer":

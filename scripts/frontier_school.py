@@ -102,7 +102,7 @@ def freeze(root,name,commit):
     for f in [*(run/"live_skills").glob("*.jsonl"),*(run/n for n in ("training_config.json","run_meta.json","metrics.csv","performance.json","results_data.json"))]:
         if f.is_file():
             rel=str(f.relative_to(run));publish_copy(f,folder/rel,sha(f));files[rel]=sha(folder/rel)
-    plan=SimpleNamespace(name="scaffold",parent_step=PARENT_STEP,target=TARGET,profile="scaffold-transfer",practice_at=lambda step:tuple(h/1000 for h in t["practice_heights_mm"]),variable_speeds=True)
+    plan=SimpleNamespace(name="scaffold",parent_step=PARENT_STEP,target=TARGET,profile="scaffold-transfer",practice_at=lambda step:tuple(h/1000 for h in t["practice_heights_mm"]),variable_speeds=True,unaided_evidence_start=PARENT_STEP)
     coverage=live_coverage(run,commit,plan,"scaffold-transfer")
     q=dict(source_commit=commit,student=name,step=TARGET,checkpoint_sha256=sha(ck),actor_source=actor["source"],artifact_sha256=actor["artifact_sha256"],treatment=t,live_coverage=coverage,files=files)
     if (folder/"training.json").exists():
@@ -191,6 +191,7 @@ def go(root,preferred):
         else:write_new(root/"study.json",spec)
         if (root/RESULT).exists():print("UPLOAD READY:",root/RESULT,flush=True);return
         dest,q=parent_assets(root,parent)
+        print("AUTHENTICATED REVIEW PARENT:",parent,flush=True)
         path=root/"campaign-status.json";status=read(path) if path.is_file() else dict(current=None,stages={},failures={})
         def record(key,fn,fatal=False):
             status["current"]=key;atomic(path,status)
@@ -203,6 +204,10 @@ def go(root,preferred):
             status["stages"][key]="complete";status["failures"].pop(key,None);atomic(path,status);return True
         record("acceptance",lambda:protected_smoke(root,commit),True)
         record("anchors-shared",lambda:memory(root,commit,dest/"actor.emupolicy"),True)
+        # Authenticate both learning contracts before spending the first update.
+        from emu.training_config import TrainingConfig
+        for name in STUDENTS:
+            if not (root/"evidence"/name/"training.json").is_file():call("-m","emu.cli","train","--check-resume-only",*train_args(root,name))
         from emu.training_config import TrainingConfig
         cfg=TrainingConfig.load(dest/"training_config.json")
         for name in STUDENTS:
