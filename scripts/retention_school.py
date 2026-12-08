@@ -245,13 +245,17 @@ def go(root,parent):
             def exams():
                 folder,cfg,q=freeze(root,name,MIDPOINT,commit);exam(root,name+"-mid",folder,cfg,q,EXAM_SEEDS[:1])
                 folder,cfg,q=freeze(root,name,TARGET,commit);exam(root,name,folder,cfg,q,EXAM_SEEDS[1:],speed=True)
-            if record(name+"-exam",exams):compare(root)
+            if record(name+"-exam",exams):
+                try:compare(root)
+                except Exception as e:
+                    traceback.print_exc();status["failures"]["comparison-preview"]=str(e);atomic(path,status)
         os.environ.pop("EMU_COLD_SCHOOL_MILESTONES",None)
         from emu.training_config import TrainingConfig
         for seed in SEEDS:
             folder=parents[seed];cfg=TrainingConfig.load(folder/"training_config.json");q=read(folder/"training.json")
             record(f"parent-s{seed}-exam",lambda:exam(root,f"parent-s{seed}",folder,cfg,q,EXAM_SEEDS,speed=True))
-        record("comparison",lambda:compare(root))
+        if record("comparison",lambda:compare(root)):
+            status["failures"].pop("comparison-preview",None)
         status["current"]="package";status["all_successful"]=not status["failures"];atomic(path,status);archive(root)
 
 def main():

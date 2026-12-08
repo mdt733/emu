@@ -9,7 +9,7 @@ def progress(focus,students,log,active,log_age=None):
     except (OSError,ValueError):q={}
     cur=q.get("current") or "";stages=q.get("stages",{})
     notices={n:int(s) for n,s in re.findall(r"^STUDIO TRAIN ([\w-]+) (\d+)$",log,re.M)}
-    steps={n:PARENT_STEP for n in STUDENTS}
+    steps={n:max(PARENT_STEP,min(TARGET,notices.get(n,PARENT_STEP))) for n in STUDENTS}
     for r in students:
         n=r["name"]
         if n in steps:steps[n]=max(PARENT_STEP,min(TARGET,TARGET if r.get("final_checkpoint") else max(r.get("last",{}).get("step") or PARENT_STEP,notices.get(n,PARENT_STEP))))
