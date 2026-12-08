@@ -2,7 +2,7 @@
   "schema": "emu.launch.v1",
   "id": "outcome-school-v1",
   "title": "EMU · outcome school — repair forgetting during learning",
-  "description": "Three matched 20.97M continuations of the cold-school B review. Reuse the exact 6,008-row faculty. Ordinary focus, fixed extra recovery, or outcome-directed recovery allocation. Same other lessons and PPO. Independent matched exams.",
+  "description": "Three matched 20.97M continuations in four 5.24M lessons. Exact 6,008-row faculty. Ordinary focus, fixed extra recovery, or outcome feedback from a 512-world stationary-recovery developmental probe, separate from final holdouts.",
   "module": "scripts.outcome_school",
   "args": [
     "--root",

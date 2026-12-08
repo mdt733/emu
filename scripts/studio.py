@@ -429,11 +429,9 @@ class Studio:
         if focus and m["module"]=="scripts.outcome_school":
             outcome={}
             for row in rows:
-                name=row["name"];logs=sorted((root/"runs"/name/"live_skills").glob("teacher-segment-*.jsonl"),key=lambda p:p.stat().st_mtime)
+                name=row["name"];logs=sorted((root/"lessons"/name).glob("*.json"),key=lambda p:int(p.stem))
                 for p in logs[-1:]:
-                    try:
-                        lines=p.read_text().splitlines();v=json.loads(lines[-1]) if lines else None
-                        if v and "boost" in v:outcome[name]=v
+                    try:outcome[name]=json.loads(p.read_text())
                     except (OSError,ValueError,KeyError):pass
         if focus and m["module"]=="scripts.frontier_school":
             try:

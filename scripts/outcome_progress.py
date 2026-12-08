@@ -1,7 +1,7 @@
 """Host Studio counters and ETA for retention-first study."""
 import re,statistics
 from pathlib import Path
-from emu.outcome_school import STUDENTS,PARENT_STEP,TARGET,RESULT,read
+from emu.outcome_school import STUDENTS,PARENT_STEP,TARGET,RESULT,STAGES,stage_folder,read
 
 def progress(focus,students,log,active,log_age=None):
     root=Path(focus["root"])
@@ -12,11 +12,17 @@ def progress(focus,students,log,active,log_age=None):
     steps={n:max(PARENT_STEP,min(TARGET,notices.get(n,PARENT_STEP))) for n in STUDENTS}
     for r in students:
         n=r["name"]
-        if n in steps:steps[n]=max(PARENT_STEP,min(TARGET,TARGET if r.get("final_checkpoint") else max(r.get("last",{}).get("step") or PARENT_STEP,notices.get(n,PARENT_STEP))))
+        if n in steps:
+            sealed=max((s for s in STAGES if (stage_folder(root,n,s)/"training.json").is_file()),default=PARENT_STEP)
+            steps[n]=max(PARENT_STEP,min(TARGET,max(sealed,r.get("last",{}).get("step") or PARENT_STEP,notices.get(n,PARENT_STEP))))
     name=next((n for n in STUDENTS if cur.startswith(n)),None)
     if (root/RESULT).is_file():phase,detail,done,total,unit="Complete","Compact results ready",1,1,"archive"
     elif stages.get("acceptance")!="complete":phase,detail,done,total,unit="GPU acceptance","Authenticating parents and testing protected PPO",0,1,"acceptance"
     elif cur.startswith("anchors-"):phase,detail,done,total,unit="Shared faculty","Verify previously discovered teaching material",int(stages.get("anchors-shared")=="complete"),1,"library"
+    elif cur.endswith("-development"):phase,detail,done,total,unit="Development recovery probe",cur,0,1,"probe"
+    elif "-at-" in cur:
+        n,age=cur.rsplit("-at-",1);end=int(age);idx=STAGES.index(end);start=PARENT_STEP if not idx else STAGES[idx-1]
+        phase,detail,done,total,unit="Student training",cur,max(0,min(end-start,steps[n]-start)),end-start,"world steps"
     elif cur.endswith("-exam"):phase,detail,done,total,unit="Independent examinations",cur,0,1,"exam suite"
     elif cur in STUDENTS:phase,detail,done,total,unit="Student training",cur,steps[cur]-PARENT_STEP,TARGET-PARENT_STEP,"world steps"
     else:phase,detail,done,total,unit="Packaging results",cur,0,1,"archive"
@@ -37,8 +43,13 @@ def eta(focus,students,status,now):
         if stages.get(n) not in ("complete","failed"):
             remain=max(0,TARGET-status["student_steps"].get(n,PARENT_STEP))
             if remain:add("training",n,remain/rate+60,cur==n)
+        if stages.get(n)!="failed":
+            for s in STAGES:
+                k=f"{n}-at-{s}-development"
+                if stages.get(k)!="complete":add("development",k,100,cur==k)
         if stages.get(n)!="failed" and stages.get(n+"-exam") not in ("complete","failed"):add("exams",n,360,cur==n+"-exam")
         timeline.append(dict(name=n,done=stages.get(n+"-exam")=="complete",seconds=sum(c["seconds"] for c in components)))
+    if stages.get("parent-development")!="complete":add("development","Parent recovery reference",100,cur=="parent-development")
     for s in (9801,):
         n=f"parent-s{s}-exam"
         if stages.get(n) not in ("complete","failed"):add("exams",n,360,cur==n)
