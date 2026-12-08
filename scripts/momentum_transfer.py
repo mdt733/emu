@@ -137,7 +137,14 @@ def run(root,parent,commit,status):
                 update(phase="Specialist PPO",detail=f"{stage}: {u+1}/{UPDATES} updates")
             save_stage(folder,state,identity,stage_no+1)
         trained[name]={"pi":state.params["pi"]}
-        np.savez_compressed(folder/"specialist-weights.npz",**{f"{i}_{k}":np.asarray(v) for i,l in enumerate(trained[name]["pi"]) for k,v in l.items()},mean=np.asarray(mean),std=np.asarray(std))
+        weight_file=folder/"specialist-weights.npz"
+        # A sealed independent endpoint owns the original weight hash.
+        # Never reserialize its weights on restart.
+        if not (root/"evidence"/name/"endpoint.json").exists():
+            tmp=weight_file.with_suffix(".partial")
+            with tmp.open("wb") as f:
+                np.savez_compressed(f,**{f"{i}_{k}":np.asarray(v) for i,l in enumerate(trained[name]["pi"]) for k,v in l.items()},mean=np.asarray(mean),std=np.asarray(std))
+            os.replace(tmp,weight_file)
     # Held-out fresh physical births; same cells, keys, zero residual, standard clearance.
     update(phase="Fresh examination",actor=None,stage=None,detail="Compare parent, fresh-only and reverse specialists")
     del initial,state,trainer,proxy,banks,evaluate; jax.clear_caches();gc.collect()

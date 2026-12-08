@@ -190,7 +190,8 @@ def partial_archive(focus,log_path,status):
                         copy(p,str(p.relative_to(root)))
             if m.get("module")=="scripts.momentum_transfer":
                 for n in ("transfer-status.json","regeneration.csv","capture-audit.json"):copy(root/n,n)
-                for p in sorted((root/"transfer-development").rglob("*.csv")):copy(p,str(p.relative_to(root)))
+                for p in sorted((root/"transfer-development").rglob("*.csv")):
+                    if not any(".interrupted-" in part for part in p.relative_to(root).parts):copy(p,str(p.relative_to(root)))
             if m.get("module")=="scripts.momentum_school":
                 copy(root/"campaign-status.json","campaign-status.json")
                 for p in sorted((root/"education").glob("*/library.json")):copy(p,str(p.relative_to(root)))

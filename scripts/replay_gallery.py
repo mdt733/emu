@@ -14,6 +14,7 @@ def load_clips(base,*,study_name=None,actor=None,height=None,speed=None):
             paths=[p for n in ('school-180M','school-260M','B-s9501','B-s9502')
                    if (p:=study/n/'trajectories.json').is_file()]+paths
         for mf in paths:
+            if any('.interrupted-' in part for part in mf.relative_to(study).parts):continue
             source_actor=mf.parent.parent.name if mf.parent.parent.parent.name=='transfer-development' else mf.parent.name
             if actor is not None and source_actor!=actor:continue
             if not mf.resolve().is_relative_to(base) or mf.stat().st_size>200000:continue

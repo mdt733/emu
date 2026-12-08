@@ -20,3 +20,9 @@ def test_stage_checkpoint_roundtrip(tmp_path):
     restored,count=restore_stage(tmp_path,initial,identity)
     assert count==1 and bool(jnp.all(restored.params["pi"]==1))
     assert bool(jnp.all(restored.opt_state[0]==1)) and bool(jnp.all(restored.key==state.key))
+
+def test_old_study_uses_its_own_budget(tmp_path):
+    focus=dict(root=str(tmp_path),commit="a"*40,manifest=dict(target_step=2359296,result="results-momentum-transfer-v1.zip"))
+    (tmp_path/"transfer-status.json").write_text(json.dumps(dict(source_commit=focus["commit"],phase="Specialist PPO",actor="reverse",stage="transfer",steps={"reverse":589824+3072})))
+    p=progress(focus,[],"",True)
+    assert p["training_total"]==4718592 and p["total"]==589824 and p["done"]==3072
