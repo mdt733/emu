@@ -339,10 +339,14 @@ def write_zip(output: Path, manifest: dict, rows: list[dict],
 
 def run(*, policy: Path, output: Path, worlds: int = DEFAULT_WORLDS,
         horizon: int = DEFAULT_HORIZON, seed: int = 1701,
-        device: str = "cuda") -> dict:
+        device: str = "cuda", recovery_only: bool = False) -> dict:
     if device not in ("cpu", "cuda") or not 300 <= horizon <= 1500 or seed < 0:
         raise ValueError("invalid pulse device/horizon/seed")
-    trials = allocate(worlds)
+    if recovery_only:
+        if worlds!=512 or horizon!=600:raise ValueError("Recovery development probe requires 512 worlds and 600 frames")
+        cases=[c for c in registered_cases() if c.specialty=="resilience"]
+        trials=[Trial(i,c,rep) for i,(c,rep) in enumerate((c,rep) for c in cases for rep in range(64))]
+    else:trials = allocate(worlds)
     policy = Path(policy).expanduser().resolve()
     output = Path(output).expanduser().resolve()
     if output.suffix != ".zip" or output.exists():
@@ -450,6 +454,7 @@ def run(*, policy: Path, output: Path, worlds: int = DEFAULT_WORLDS,
              "emu/physical_variants.py", "emu/policy_export.py",
              "emu/domain_randomization.py", "emu/tof_geometry.py")
     manifest = dict(
+        recovery_only=recovery_only,
         schema=SCHEMA, verdict="PROVISIONAL_COMPACT_SCREEN_NOT_CERTIFICATION",
         source_sha256={x: sha256((root/x).read_bytes()).hexdigest() for x in owned},
         actor_sha256=actor["source"]["actor_sha256"],
@@ -493,6 +498,7 @@ def main(argv=None):
     p.add_argument("--horizon", type=int, default=DEFAULT_HORIZON)
     p.add_argument("--seed", type=int, default=1701)
     p.add_argument("--device", choices=("cpu", "cuda"), default="cuda")
+    p.add_argument("--recovery-only",action="store_true",help="512-world fixed development recovery panel, not a full qualification exam")
     args = p.parse_args(argv)
     run(**vars(args))
 

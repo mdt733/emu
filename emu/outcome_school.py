@@ -27,7 +27,8 @@ SEED=9801
 STUDENTS=("N-s9801","S-s9801","R-s9801")
 TREATMENTS={"N":"ordinary","S":"fixed","R":"feedback"}
 UPDATES=160
-TARGET=PARENT_STEP+UPDATES*BATCH
+STAGES=tuple(PARENT_STEP+i*40*BATCH for i in (1,2,3,4))
+TARGET=STAGES[-1]
 RESULT="results-outcome-school-v1.zip"
 EXAM_SEEDS=(9951,9952)
 SPEED_EXAM_SEEDS=(71311,71312)
@@ -41,17 +42,58 @@ def registered(cfg):
     return p.is_file() and read(p).get("schema")==SCHEMA
 def identify(cfg):
     run=Path(cfg.run_dir).resolve();root=run.parent.parent;spec=read(root/"study.json")
-    if (run.parent.name!="runs" or run.name not in STUDENTS or cfg.steps!=TARGET or cfg.envs!=WORLDS or cfg.seed!=SEED
-        or spec.get("schema")!=SCHEMA or spec.get("students")!=list(STUDENTS) or spec.get("parent_checkpoint")!=PARENT_CHECKPOINT or spec.get("target")!=TARGET or spec.get("parent_step")!=PARENT_STEP or spec.get("treatments")!=TREATMENTS or spec.get("faculty_demo")!=FACULTY_DEMO):
+    if (run.parent.name!="runs" or run.name not in STUDENTS or cfg.steps not in STAGES or cfg.envs!=WORLDS or cfg.seed!=SEED
+        or spec.get("schema")!=SCHEMA or spec.get("students")!=list(STUDENTS) or spec.get("parent_checkpoint")!=PARENT_CHECKPOINT or spec.get("target")!=TARGET or spec.get("parent_step")!=PARENT_STEP or spec.get("treatments")!=TREATMENTS or spec.get("faculty_demo")!=FACULTY_DEMO or spec.get("stages")!=list(STAGES)):
         raise RuntimeError("Unregistered frontier student")
     validate_recipe(cfg);return root,run,spec
 def is_parent(cfg,meta):
-    return registered(cfg) and meta.get("step")==PARENT_STEP and (meta.get("source_provenance") or {}).get("git_commit")==SOURCE
-def settings_for(root,run,spec):
+    return registered(cfg) and cfg.steps==STAGES[0] and meta.get("step")==PARENT_STEP and (meta.get("source_provenance") or {}).get("git_commit")==SOURCE
+def stage_folder(root,name,step):
+    return root/"evidence"/(name if step==TARGET else f"{name}-at-{step}")
+
+def probe_folder(root,name,step):
+    return root/"development"/name/str(step)
+
+def probe_counts(folder,artifact,step):
+    import csv,io,zipfile,json
+    from emu.outcome_teacher import PROBE_SEED,PROBE_WORLDS,PROBE_HORIZON
+    q=read(folder/"receipt.json");p=folder/"recovery.zip"
+    if q.get("artifact_sha256")!=artifact or q.get("step")!=step or q.get("sha256")!=sha(p):raise RuntimeError("Unsealed development probe")
+    with zipfile.ZipFile(p) as z:
+        m=json.loads(z.read("manifest.json"))
+        expected=dict(recovery_only=True,artifact_sha256=artifact,actor_step=step,seed=PROBE_SEED,worlds=PROBE_WORLDS,assigned_worlds=PROBE_WORLDS,horizon_frames=PROBE_HORIZON,training_updates=0,first_life_only=True,robot_model_sha256=MODEL,backend="gpu")
+        if any(m.get(k)!=v for k,v in expected.items()):raise RuntimeError("Wrong development probe contract")
+        rows=list(csv.DictReader(io.StringIO(z.read("worlds.csv").decode())))
+    expected={(kind,level,rep) for kind in ("kick_forward","kick_backward") for level in range(1,5) for rep in range(64)}
+    seen=set();counts=[0,0]
+    for r in rows:
+        k=(r["kind"],int(r["level"]),int(r["replicate"]))
+        if r["specialty"]!="resilience" or k not in expected or k in seen or r["physical_mission_pass"] not in ("True","False"):raise RuntimeError("Invalid recovery probe world")
+        seen.add(k);counts[k[2]//32]+=int(r["physical_mission_pass"]=="True")
+    if seen!=expected or q.get("passes")!=counts:raise RuntimeError("Incomplete recovery probe")
+    return counts
+
+def lesson_for(root,name,target,commit):
+    from emu.outcome_teacher import decision
+    idx=STAGES.index(target);start=PARENT_STEP if not idx else STAGES[idx-1]
+    mode=TREATMENTS[name[0]]
+    parent=probe_counts(probe_folder(root,"parent",PARENT_STEP),PARENT_ACTOR,PARENT_STEP)
+    prior=None;current=None
+    if idx:
+        old=read(root/"lessons"/name/f"{start}.json")
+        if old.get("source_commit")!=commit or old.get("student")!=name or old.get("target")!=start:raise RuntimeError("Prior teaching decision differs")
+        rec=read(stage_folder(root,name,start)/"training.json")
+        if rec.get("source_commit")!=commit or rec.get("student")!=name or rec.get("step")!=start:raise RuntimeError("Prior teaching actor differs")
+        prior=old["decision"]["boost"];current=probe_counts(probe_folder(root,name,start),rec["artifact_sha256"],start)
+    return dict(source_commit=commit,student=name,start=start,target=target,mode=mode,baseline_passes=parent,prior_passes=current,decision=decision(mode,prior,parent,current))
+
+def settings_for(root,run,spec,target):
     folder=root/"education"/"shared";q=read(folder/"library.json")
     if q.get("source_commit")!=spec["source_commit"] or q.get("actor_sha256")!=PARENT_ACTOR or q.get("source_library_sha256")!=FACULTY_RECEIPT or q.get("sha256")!=FACULTY_DEMO or q.get("anchor_sha256")!=FACULTY_ANCHOR or sha(folder/"demo.npz")!=FACULTY_DEMO or sha(folder/"anchor.npz")!=FACULTY_ANCHOR:
         raise RuntimeError("Unsealed outcome education")
-    return dict(schema=SCHEMA,arm=run.name[0],seed=SEED,practice_heights_mm=list(FIXED),practice_speeds_mps=list(SPEEDS),approach_m=list(APPROACHES),vary_lift=True,exploration_floor=.10,demo_weight=.30,anchor_weight=.30,excess_weight=0.,outcome_mode=TREATMENTS[run.name[0]],
+    lesson=read(root/"lessons"/run.name/f"{target}.json")
+    if lesson!=lesson_for(root,run.name,target,spec["source_commit"]):raise RuntimeError("Outcome lesson decision changed")
+    return dict(schema=SCHEMA,arm=run.name[0],seed=SEED,stage_start=lesson["start"],stage_target=target,outcome_boost=lesson["decision"]["boost"],practice_heights_mm=list(FIXED),practice_speeds_mps=list(SPEEDS),approach_m=list(APPROACHES),vary_lift=True,exploration_floor=.10,demo_weight=.30,anchor_weight=.30,excess_weight=0.,outcome_mode=TREATMENTS[run.name[0]],
         library_sha256={"demo":FACULTY_DEMO,"anchor":FACULTY_ANCHOR},replay_rows={"demo":6008,"anchor":int(sum(q["active"])*ANCHOR_ROWS)},anchor_active=q["active"])
 def validate_parent(cfg,path,meta):
     from emu.adaptive_scaffold import AdaptiveScaffold
@@ -63,11 +105,11 @@ def validate_parent(cfg,path,meta):
         or meta.get("movement_lab")!=read(p.parent.parent/"training.json")["treatment"]):
         raise RuntimeError("Wrong exact cold-school B parent")
     teacher=AdaptiveScaffold.from_state_dict(meta.get("adaptive_scaffold_teacher"),PARENT_STEP)
-    return migrate_teacher(move_teacher(teacher,OLD_HEIGHTS,settings_for(root,run,spec)["practice_heights_mm"]))
+    return migrate_teacher(move_teacher(teacher,OLD_HEIGHTS,settings_for(root,run,spec,cfg.steps)["practice_heights_mm"]))
 def options(cfg,step,meta):
     if not registered(cfg):return None,None,None
     import numpy as np
-    root,run,spec=identify(cfg);t=settings_for(root,run,spec)
+    root,run,spec=identify(cfg);t=settings_for(root,run,spec,cfg.steps)
     folder=root/"education"/"shared";q=read(folder/"library.json")
     obs,act=load_memory(folder/"demo.npz");ao,aa,mask=anchors(folder/"anchor.npz")
     old=root/"parents"/"demo.npz"
@@ -76,6 +118,11 @@ def options(cfg,step,meta):
     if len(obs)!=6008 or q["rows"]!=6008 or len(bo)!=3430 or not np.array_equal(obs[:len(bo)],bo) or not np.array_equal(act[:len(ba)],ba) or mask.tolist()!=q["active"]:
         raise RuntimeError("Faculty continuity mismatch")
     if step==PARENT_STEP:validate_parent(cfg,cfg.resume,meta)
-    elif not PARENT_STEP<step<TARGET or meta.get("run_name")!=run.name or meta.get("movement_lab")!=t or (meta.get("source_provenance") or {}).get("git_commit")!=spec["source_commit"]:
-        raise RuntimeError("Frontier resume identity differs")
+    else:
+        p=Path(cfg.resume).resolve()
+        if p.parent!=(run/"checkpoints").resolve() or not t["stage_start"]<=step<cfg.steps or meta.get("run_name")!=run.name or (meta.get("source_provenance") or {}).get("git_commit")!=spec["source_commit"]:raise RuntimeError("Outcome resume identity differs")
+        if step==t["stage_start"]:
+            r=read(stage_folder(root,run.name,step)/"training.json")
+            if r.get("checkpoint_sha256")!=sha(p) or r.get("treatment")!=meta.get("movement_lab") or r.get("student")!=run.name or r.get("source_commit")!=spec["source_commit"]:raise RuntimeError("Unsealed prior outcome stage")
+        elif meta.get("movement_lab")!=t:raise RuntimeError("Same-stage outcome treatment changed")
     return t,(obs,act,np.full(len(obs),.30,np.float32)),(ao,aa,.30,0.,mask)

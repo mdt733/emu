@@ -426,8 +426,8 @@ def train(args: TrainingConfig) -> int:
     from .skill_retention import options as retention_options, SCHEMA as retention_schema
     from .cold_learning import options as cold_learning_options,SCHEMA as cold_learning_schema
     from .frontier_school import options as frontier_options,SCHEMA as frontier_schema,is_parent as frontier_parent
-    from .outcome_school import options as outcome_options,SCHEMA as outcome_schema,is_parent as outcome_parent
-    from .outcome_teacher import OutcomeTeacher,allocation as outcome_allocation
+    from .outcome_school import options as outcome_options,SCHEMA as outcome_schema
+    from .outcome_teacher import allocation as outcome_allocation
     retention_anchor=None
     if lab_options is None:lab_options,lab_replay,retention_anchor=outcome_options(args,resumed_step,parent_meta)
     if lab_options is None:lab_options,lab_replay,retention_anchor=frontier_options(args,resumed_step,parent_meta)
@@ -437,7 +437,7 @@ def train(args: TrainingConfig) -> int:
     if lab_options is None:lab_options,lab_replay=specialist_options(args)
     if lab_options is None:lab_options,lab_replay=training_options(args)
     if lab_options is not None:
-        if lab_options.get('schema') not in (school_schema,cold_learning_schema) and resumed_payload is not None and not continuation and parent_meta.get('movement_lab')!=lab_options:
+        if lab_options.get('schema') not in (school_schema,cold_learning_schema,outcome_schema) and resumed_payload is not None and not continuation and parent_meta.get('movement_lab')!=lab_options:
             raise RuntimeError('Movement lab replay/treatment differs from saved checkpoint')
         obs_meta['movement_lab']=lab_options
         env.movement_lab_lift=lab_options['vary_lift']
@@ -549,11 +549,7 @@ def train(args: TrainingConfig) -> int:
         except Exception as exc:
             raise RuntimeError(f"--resume capability-field restore failed: {exc}") from exc
 
-    outcome_mode=lab_options.get('outcome_mode') if lab_options and lab_options.get('schema')==outcome_schema else None
-    teacher=OutcomeTeacher(outcome_mode) if outcome_mode else RecoveryTeacher() if args.skill_adaptive_recovery else None
-    def restore_recovery_teacher(m,step):
-        if outcome_mode:return OutcomeTeacher.from_state_dict(m.get('live_recovery_teacher'),step,outcome_mode)
-        return RecoveryTeacher.from_state_dict(m.get('live_recovery_teacher'),step)
+    teacher=RecoveryTeacher() if args.skill_adaptive_recovery else None
     uphill_teacher=UphillTeacher(args.skill_uphill_profile) if args.skill_adaptive_uphill else None
     from .adaptive_scaffold import AdaptiveScaffold, ADAPTIVE_PROFILES, KEY as scaffold_key
     scaffold_teacher=AdaptiveScaffold() if args.skill_uphill_profile in ADAPTIVE_PROFILES else None
@@ -562,9 +558,9 @@ def train(args: TrainingConfig) -> int:
     same_run_resume=bool(args.resume and (args.resume=='auto' or
         Path(args.resume).resolve().parent==(run_dir/'checkpoints').resolve()))
     from .cold_learning import is_shared_parent
-    shared_foundation=bool(resumed_payload is not None and (is_shared_parent(args,parent_meta) or frontier_parent(args,parent_meta) or outcome_parent(args,parent_meta)))
-    if teacher is not None and (same_run_resume or (shared_foundation and not outcome_mode)) and resumed_payload is not None:
-        teacher=restore_recovery_teacher(parent_meta,resumed_step)
+    shared_foundation=bool(resumed_payload is not None and (is_shared_parent(args,parent_meta) or frontier_parent(args,parent_meta)))
+    if teacher is not None and (same_run_resume or shared_foundation) and resumed_payload is not None:
+        teacher=RecoveryTeacher.from_state_dict(parent_meta.get('live_recovery_teacher'),resumed_step)
     if uphill_teacher is not None and (same_run_resume or shared_foundation) and resumed_payload is not None:
         uphill_teacher=UphillTeacher.from_state_dict(parent_meta.get('live_uphill_teacher'),resumed_step,args.skill_uphill_profile)
     if continuation and scaffold_teacher is not None:
@@ -591,7 +587,7 @@ def train(args: TrainingConfig) -> int:
         if scaffold_teacher is not None: out['adaptive_scaffold_teacher']=scaffold_teacher.state_dict(step)
         return out
     def restore_teachers(m):
-        return (restore_recovery_teacher(m,m['step']) if teacher is not None else None,
+        return (RecoveryTeacher.from_state_dict(m.get('live_recovery_teacher'),m['step']) if teacher is not None else None,
                 UphillTeacher.from_state_dict(m.get('live_uphill_teacher'),m['step'],args.skill_uphill_profile) if uphill_teacher is not None else None,
                  AdaptiveScaffold.from_state_dict(m.get('adaptive_scaffold_teacher'),m['step']) if scaffold_teacher is not None else None)
 
@@ -650,9 +646,8 @@ def train(args: TrainingConfig) -> int:
                              and profile.adaptive_specialists),
                 start_steps=args.cross_specialty_stairs_start_steps,
                 ramp_steps=args.cross_specialty_stairs_ramp_steps)
-            if outcome_mode:
-                active_recovery=teacher if teaching_teacher is None else teaching_teacher[0]
-                weights=outcome_allocation(weights,active_recovery.boost)
+            if lab_options and lab_options.get('schema')==outcome_schema:
+                weights=outcome_allocation(weights,lab_options['outcome_boost'])
             for name,weight in zip(FOCUS_NAMES,weights):
                 d['focus_weight_'+name]=weight
             # Keep the 70-update steady-only bootstrap exactly where the
@@ -891,7 +886,6 @@ def train(args: TrainingConfig) -> int:
                 import json
                 with (run_dir/'live_skills'/('teacher-'+observer.path.name)).open('a',encoding='utf-8') as f:
                     f.write(json.dumps(dict(step=step,policy_epoch=observer.epoch,**plan),allow_nan=False)+'\n')
-                if outcome_mode:print('OUTCOME TEACHER '+json.dumps(plan,sort_keys=True),flush=True)
         if scaffold_teacher is not None:
             decisions=scaffold_teacher.observe(observer.last_scaffold_counts)
             if decisions:
