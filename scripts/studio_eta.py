@@ -137,6 +137,9 @@ def forecast(focus,students,status,log,state,now=None):
     if m.get("module")=="scripts.climbing_momentum":
         from scripts.momentum_progress import diagnostic_eta
         return diagnostic_eta(focus,now)
+    if m.get("module")=="scripts.cold_retention_school":
+        from scripts.cold_retention_progress import school_eta
+        return school_eta(focus,students,status,now)
     if m.get("module")=="scripts.consolidated_school":
         from scripts.school_progress import school_eta
         return school_eta(focus,students,status,now)

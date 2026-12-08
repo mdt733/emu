@@ -1,9 +1,9 @@
 {
   "schema": "emu.launch.v1",
-  "id": "skill-retention-v1",
-  "title": "EMU · retention-first school — learn without forgetting",
-  "description": "Six matched 41.94M PPO continuations of two historical B generalists. Same athletic climbing education for all; A existing PPO and faculty, B task-balanced parent-mean rehearsal, C rehearsal plus per-family drift penalty. 4096 worlds, midpoint and independent final exams, compact results. No reliance on unfinished support-transfer study.",
-  "module": "scripts.retention_school",
+  "id": "cold-retention-school-v1",
+  "title": "EMU · lifelong learning school — cold start",
+  "description": "Two random-initialized 260M students, matched seed, 4096 worlds. Same fixed faculty; A baseline, B cumulative protection of its own earned skills. No inherited actor or optimizer. Six developmental stages, independent exams, compact exports.",
+  "module": "scripts.cold_retention_school",
   "args": [
     "--root",
     "{study_root}",
@@ -11,17 +11,13 @@
     "{parent_root}"
   ],
   "parent_study": "specialist-lab-v2-2fe05ec77832",
-  "result": "results-skill-retention-v1.zip",
+  "result": "results-cold-retention-school-v1.zip",
   "worlds": 4096,
   "students": [
-    "A-s9501",
-    "B-s9501",
-    "C-s9501",
-    "C-s9502",
-    "B-s9502",
-    "A-s9502"
+    "school-A-s9701",
+    "school-B-s9701"
   ],
-  "parent_step": 346554368,
-  "target_step": 388497408,
+  "parent_step": 0,
+  "target_step": 260046848,
   "profile": "h40-spring-only"
 }

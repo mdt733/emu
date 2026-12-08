@@ -170,11 +170,13 @@ def student_data(root,name,parent,target):
     if (root/"study.json").is_file():
         try:
             spec=json.loads((root/"study.json").read_text())
-            if spec.get("schema")=="emu_skill_retention_v1":
+            if spec.get("schema")=="emu_cold_retention_v1":
+                endpoint=(root/"evidence"/name/"endpoint.json").is_file() and (root/"secondary"/name/"endpoint.json").is_file() and (root/"speeds"/name/"receipt.json").is_file()
+            elif spec.get("schema")=="emu_skill_retention_v1":
                 endpoint=all((root/"exam"/name/str(e)/"endpoint.json").is_file() for e in spec["exam_seeds"][1:]) and (root/"speeds"/name/"receipt.json").is_file()
         except (OSError,ValueError,KeyError):pass
     final=(folder/"checkpoints"/"final.pkl").is_file()
-    if name.startswith("school-s"):
+    if name.startswith("school-"):
         final=final and ((root/"evidence"/f"{name}-at-{target}"/"training.json").is_file() or (last.get("step") or 0)>=target)
     return dict(name=name,history=list(history),last=last,lesson=lesson,scaffold_curve=curve,
                 scaffold_teacher=latest("scaffold-teacher-segment-*.jsonl"),
@@ -273,7 +275,7 @@ class Studio:
             raise RuntimeError("This bounded lab cannot resume; preserve or rename the existing output directory before rerunning")
         args=[selected["root"] if a=="{study_root}" else
               selected["parent"] if a=="{parent_root}" else a for a in m["args"]]
-        if m["module"]!="scripts.consolidated_school" and not Path(selected["parent"]).is_dir():
+        if m["module"] not in ("scripts.consolidated_school","scripts.cold_retention_school") and not Path(selected["parent"]).is_dir():
             raise RuntimeError("Registered parent study is missing: "+selected["parent"])
         env=os.environ.copy()
         for k in ("JAX_PLATFORMS","EMU_UNIFIED_ACCEPTANCE","EMU_MISSION_REFRESHER_SHA256"):
@@ -420,13 +422,20 @@ class Studio:
         if focus and m["module"]=="scripts.momentum_transfer":
             from scripts.momentum_transfer_contract import cells
             momentum=cells(focus)
+        knowledge={}
+        if focus and m["module"]=="scripts.cold_retention_school":
+            for name in m["students"]:
+                try:
+                    libs=sorted((root/"education"/name).glob("step-*/library.json"),key=lambda p:int(p.parent.name.split("-")[1]))
+                    if libs:knowledge[name]=json.loads(libs[-1].read_text())
+                except (OSError,ValueError,KeyError):pass
         retention=[]
         if focus and m["module"]=="scripts.retention_school":
             try:
                 with (root/"retention-summary.csv").open(newline="") as f:
                     retention=[dict(student=r["student"],kind=r["kind"],family=r["family"],attempts=int(r["attempts"]),parent_pass=int(r["parent_pass"]),student_pass=int(r["student_pass"]),delta_pp=float(r["delta_pp"])) for r in csv.DictReader(f)]
             except (OSError,ValueError,KeyError,csv.Error):pass
-        return dict(selected=selected,job=job,busy=busy,error=error,active=active,momentum=momentum,retention=retention,
+        return dict(selected=selected,job=job,busy=busy,error=error,active=active,momentum=momentum,retention=retention,knowledge=knowledge,
                     monitor=self.monitor,progress=status,partial_ready=bool(job),
                     can_stop=not self.monitor and self.proc is not None and self.proc.poll() is None,
                     students=rows,result_ready=result,

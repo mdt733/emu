@@ -33,6 +33,9 @@ def progress(focus,students,log,active,log_age=None):
     if m.get("module")=="scripts.climbing_momentum":
         from scripts.momentum_progress import diagnostic_progress
         return diagnostic_progress(focus,active,log_age)
+    if m.get("module")=="scripts.cold_retention_school":
+        from scripts.cold_retention_progress import school_progress
+        return school_progress(focus,students,log,active,log_age)
     if m.get("module")=="scripts.consolidated_school":
         from scripts.school_progress import school_progress
         return school_progress(focus,students,log,active,log_age)
@@ -195,6 +198,11 @@ def partial_archive(focus,log_path,status):
                 for n in ("transfer-status.json","regeneration.csv","capture-audit.json"):copy(root/n,n)
                 for p in sorted((root/"transfer-development").rglob("*.csv")):
                     if not any(".interrupted-" in part for part in p.relative_to(root).parts):copy(p,str(p.relative_to(root)))
+            if m.get("module")=="scripts.cold_retention_school":
+                for n in ("campaign-status.json","qualification.json","comparison.csv","school-progress.csv"):copy(root/n,n)
+                for folder in ("education","knowledge","secondary","speeds"):
+                    for p in sorted((root/folder).rglob("*")):
+                        if p.is_file() and p.suffix in (".json",".csv",".zip") and not any(".unsealed-" in x for x in p.relative_to(root).parts):copy(p,str(p.relative_to(root)))
             if m.get("module")=="scripts.retention_school":
                 for n in ("campaign-status.json","comparison.csv","retention-summary.csv","decision.json","hypotheses.md"):copy(root/n,n)
                 for folder in ("education","exam","speeds"):
