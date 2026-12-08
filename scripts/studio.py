@@ -303,7 +303,7 @@ class Studio:
                 self.viewer=None
         if not selected:
             raise RuntimeError("Fetch a revision before opening the viewer")
-        if selected["manifest"]["module"]=="scripts.climbing_momentum":
+        if selected["manifest"]["module"] in ("scripts.climbing_momentum","scripts.momentum_transfer"):
             raise RuntimeError("Frozen momentum recordings are not yet connected to the live training viewer")
         folder=self.worktree(selected)
         root=Path(selected["root"])/"runs"
@@ -409,6 +409,9 @@ class Studio:
         if focus and m["module"]=="scripts.climbing_momentum":
             from scripts.momentum_progress import diagnostic_cells
             momentum=diagnostic_cells(focus)
+        if focus and m["module"]=="scripts.momentum_transfer":
+            from scripts.momentum_transfer_contract import cells
+            momentum=cells(focus)
         return dict(selected=selected,job=job,busy=busy,error=error,active=active,momentum=momentum,
                     monitor=self.monitor,progress=status,partial_ready=bool(job),
                     can_stop=not self.monitor and self.proc is not None and self.proc.poll() is None,
@@ -463,12 +466,15 @@ def handler(studio,port):
                     if query.get("embed")==["1"]:
                         if studio.monitor:studio.snapshot()
                         with studio.lock: focus=studio.job or studio.selected
-                        if not focus or focus["manifest"]["module"]!="scripts.climbing_momentum":
+                        if not focus or focus["manifest"]["module"] not in ("scripts.climbing_momentum","scripts.momentum_transfer"):
                             return self.json(404,{"error":"No momentum recordings selected"})
                         actor=query.get("actor",[""])[0]
                         if actor not in focus["manifest"]["students"]:return self.json(400,{"error":"Unknown actor"})
                         height=query.get("height",[None])[0];speed=query.get("speed",[None])[0]
-                        from scripts.momentum_progress import HEIGHTS,SPEEDS
+                        if focus["manifest"]["module"]=="scripts.momentum_transfer":
+                            from scripts.momentum_transfer_contract import HEIGHTS,SPEEDS
+                        else:
+                            from scripts.momentum_progress import HEIGHTS,SPEEDS
                         height=int(height) if height is not None else None
                         speed=float(speed) if speed is not None else None
                         if (height is not None and height not in HEIGHTS) or (speed is not None and speed not in SPEEDS):

@@ -1,23 +1,23 @@
 {
   "schema": "emu.launch.v1",
-  "id": "momentum-school-d-retry-v1",
-  "title": "EMU · momentum school — finish student D",
-  "description": "Complete the missing 60M-step D arm only. Same original 260M parent, athletic .25–.65 m/s practice, longer run-ups, repaired 16-cell discovery and matched independent exams. A/B/C preserved; compact results ZIP, recordings stay local.",
-  "module": "scripts.momentum_school",
+  "id": "momentum-transfer-v1",
+  "title": "EMU · live support-transfer specialist lab",
+  "description": "Matched reverse-start versus fresh-start PPO, 96 real worlds, four stages, 192 updates per stage. Reconstruct exact 48/60/100 mm discovery states; live NN only, no residual or external assistance during training. Fresh independent exams through 100 mm; parent preserved. Compact evidence.",
+  "module": "scripts.momentum_transfer",
   "args": [
     "--root",
     "{study_root}",
     "--parent-root",
-    "{parent_root}",
-    "--only-d"
+    "{parent_root}"
   ],
-  "parent_study": "consolidated-school-v2-3784ae75694d",
-  "result": "results-momentum-school-d-retry-v1.zip",
-  "worlds": 4096,
+  "parent_study": "momentum-school-d-retry-v1-0eb9b160e781f",
+  "result": "results-momentum-transfer-v1.zip",
+  "worlds": 96,
   "students": [
-    "D-s9701"
+    "reverse",
+    "fresh"
   ],
-  "parent_step": 260046848,
-  "target_step": 320077824,
+  "parent_step": 0,
+  "target_step": 2359296,
   "profile": "h40-spring-only"
 }

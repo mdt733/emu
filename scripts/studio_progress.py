@@ -21,6 +21,9 @@ MAX_LOG=8*1024*1024
 def progress(focus,students,log,active,log_age=None):
     m=focus["manifest"]
     root=Path(focus["root"])
+    if m.get("module")=="scripts.momentum_transfer":
+        from scripts.momentum_transfer_contract import progress as transfer_progress
+        return transfer_progress(focus,students,log,active,log_age)
     if m.get("module")=="scripts.momentum_school":
         from scripts.momentum_school_progress import campaign_progress
         return campaign_progress(focus,students,log,active,log_age)
@@ -185,6 +188,8 @@ def partial_archive(focus,log_path,status):
                 for p in sorted((root/"cases").rglob("*")):
                     if p.is_file() and p.suffix in (".json",".csv",".npz"):
                         copy(p,str(p.relative_to(root)))
+            if m.get("module")=="scripts.momentum_transfer":
+                for n in ("transfer-status.json","regeneration.csv","capture-audit.json"):copy(root/n,n)
             if m.get("module")=="scripts.momentum_school":
                 copy(root/"campaign-status.json","campaign-status.json")
                 for p in sorted((root/"education").glob("*/library.json")):copy(p,str(p.relative_to(root)))

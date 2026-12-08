@@ -9,7 +9,7 @@ from scripts.studio import manifest
 from scripts.momentum_school_progress import campaign_progress,campaign_eta
 
 def test_registered_training_manifest():
-    m=manifest((Path(__file__).resolve().parents[1]/"launch.json").read_text())
+    m=manifest(json.dumps(dict(schema="emu.launch.v1",id="momentum-school-d-retry-v1",title="D retry",description="Training",module="scripts.momentum_school",args=["--root","{study_root}","--parent-root","{parent_root}","--only-d"],parent_study="parent",result="results-momentum-school-d-retry-v1.zip",worlds=WORLDS,students=[STUDENTS[-1]],parent_step=PARENT_STEP,target_step=TARGET,profile="h40-spring-only")))
     assert m["module"]=="scripts.momentum_school"
     assert m["students"]==[STUDENTS[-1]] and "--only-d" in m["args"]
     assert m["parent_step"]==PARENT_STEP and m["target_step"]==TARGET
@@ -33,7 +33,7 @@ def test_practice_speed_is_sampled_and_reference_unchanged():
     assert np.allclose(np.unique(y),[-.08,0,.08])
 
 def test_studio_progress_is_real_ppo_steps(tmp_path):
-    m=json.loads((Path(__file__).resolve().parents[1]/"launch.json").read_text())
+    m=dict(students=[STUDENTS[-1]],result="results-momentum-school-d-retry-v1.zip")
     focus={"root":str(tmp_path),"manifest":m}
     (tmp_path/"acceptance").mkdir();(tmp_path/"acceptance"/"combined.json").touch()
     (tmp_path/"campaign-status.json").write_text(json.dumps({"current":STUDENTS[-1],"stages":{}}))
