@@ -212,10 +212,10 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
     replay = None if lab_replay is None else tuple(jnp.asarray(v,dtype=jnp.float32) for v in lab_replay)
     if replay is not None and (len(replay)!=3 or replay[0].ndim!=2 or replay[0].shape[1]!=360 or replay[1].shape!=(len(replay[0]),6) or replay[2].shape!=(len(replay[0]),) or not len(replay[0])):
         raise ValueError('Invalid lab replay arrays')
-    anchor=None if retention_anchor is None else (jnp.asarray(retention_anchor[0],dtype=jnp.float32),jnp.asarray(retention_anchor[1],dtype=jnp.float32),float(retention_anchor[2]),float(retention_anchor[3]))
+    anchor=None if retention_anchor is None else (jnp.asarray(retention_anchor[0],dtype=jnp.float32),jnp.asarray(retention_anchor[1],dtype=jnp.float32),float(retention_anchor[2]),float(retention_anchor[3]),jnp.asarray(retention_anchor[4],dtype=jnp.float32) if len(retention_anchor)==5 else jnp.ones((6,),jnp.float32))
     if anchor is not None:
         from .skill_retention import FAMILIES, ANCHOR_ROWS, protection_loss
-        if anchor[0].shape!=(len(FAMILIES),ANCHOR_ROWS,360) or anchor[1].shape!=(len(FAMILIES),ANCHOR_ROWS,6) or not (0<anchor[2]<=1 and 0<=anchor[3]<=4):raise ValueError('Invalid retention anchor contract')
+        if anchor[0].shape!=(len(FAMILIES),ANCHOR_ROWS,360) or anchor[1].shape!=(len(FAMILIES),ANCHOR_ROWS,6) or anchor[4].shape!=(len(FAMILIES),) or not (0<anchor[2]<=1 and 0<=anchor[3]<=4):raise ValueError('Invalid retention anchor contract')
     obs_norm_mask = jnp.asarray(build_obs_norm_mask(getattr(env, 'observation_schema', OBS_SCHEMA_TERRAIN)), dtype=jnp.float32)
 
     _tmp_state, _tmp_obs = env.reset({})
@@ -463,7 +463,10 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             replay_loss=weighted_replay_loss(jnp,pred,batch['lab_action'],batch['lab_weight'])
             loss=loss+replay_loss
         if anchor is not None:
-            anchor_loss,anchor_mse,anchor_excess=protection_loss(jnp,mlp(params['pi'],batch['lab_anchor_obs']),batch['lab_anchor_mean'],anchor[2],anchor[3])
+            anchor_mse=jnp.mean(jnp.square(mlp(params['pi'],batch['lab_anchor_obs'])-batch['lab_anchor_mean']),axis=(1,2))*anchor[4]
+            anchor_count=jnp.maximum(jnp.sum(anchor[4]),1.)
+            anchor_excess=jnp.sum(jnp.maximum(anchor_mse-.01,0.)*anchor[4])/anchor_count
+            anchor_loss=anchor[2]*jnp.sum(anchor_mse)/anchor_count+anchor[3]*anchor_excess
             loss=loss+anchor_loss
         aux = {'policy_loss': policy_loss, 'value_loss': value_loss, 'entropy': ent, 'approx_kl': approx_kl, 'clip_frac': clip_frac,
                # Cheap per-term finite flags -- if a future run ever skips
@@ -473,7 +476,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                'value_loss_finite': jnp.isfinite(value_loss).astype(jnp.float32)}
         if replay is not None: aux['lab_replay_loss']=replay_loss
         if anchor is not None:
-            aux.update(retention_loss=anchor_loss,retention_mse=jnp.mean(anchor_mse),retention_worst_mse=jnp.max(anchor_mse),retention_excess=anchor_excess)
+            aux.update(retention_loss=anchor_loss,retention_mse=jnp.sum(anchor_mse)/anchor_count,retention_worst_mse=jnp.max(anchor_mse),retention_excess=anchor_excess)
             for i,family in enumerate(FAMILIES):aux['retention_mse_'+family]=anchor_mse[i]
         return loss, aux
 

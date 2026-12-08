@@ -428,8 +428,9 @@ def inspect_run(config: TrainingConfig, *, provenance: dict, resume: str,
         raise RuntimeError('A clean Git source commit is required for reproducible training')
 
     from .school import registered as registered_school, identify as identify_school, validate_recipe as validate_school_recipe
-    if registered_school(config):
-        _,_,spec=identify_school(config)
+    from .cold_retention_school import registered as registered_cold_retention,identify as identify_cold_retention
+    if registered_school(config) or registered_cold_retention(config):
+        _,_,spec=(identify_cold_retention(config) if registered_cold_retention(config) else identify_school(config))
         validate_school_recipe(config)
         if spec["source_commit"]!=provenance["commit"] or resume not in ("","auto") or research_parent_source:
             raise RuntimeError("Consolidated school requires random initialization and own-source automatic resume")
