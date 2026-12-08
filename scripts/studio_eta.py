@@ -128,6 +128,9 @@ def forecast(focus,students,status,log,state,now=None):
     if m.get("module")=="scripts.cold_learning_school":
         from scripts.cold_learning_progress import school_eta
         return school_eta(focus,students,status,now)
+    if m.get("module")=="scripts.outcome_school":
+        from scripts.outcome_progress import eta as outcome_eta
+        return outcome_eta(focus,students,status,now)
     if m.get("module")=="scripts.frontier_school":
         from scripts.frontier_progress import eta as frontier_eta
         return frontier_eta(focus,students,status,now)

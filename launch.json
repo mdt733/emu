@@ -1,21 +1,22 @@
 {
   "schema": "emu.launch.v1",
-  "id": "frontier-school-v1",
-  "title": "EMU · frontier school — teach the missing movement",
-  "description": "Two matched continuations of reviewed cold B. Same refreshed earned anchors, targeted climbing faculty, PPO and speed budget; fixed height progression versus evidence-directed support-transfer classroom. 20.97M each, matched independent exams.",
-  "module": "scripts.frontier_school",
+  "id": "outcome-school-v1",
+  "title": "EMU · outcome school — repair forgetting during learning",
+  "description": "Three matched 20.97M continuations of the cold-school B review. Reuse the exact 6,008-row faculty. Ordinary focus, fixed extra recovery, or outcome-directed recovery allocation. Same other lessons and PPO. Independent matched exams.",
+  "module": "scripts.outcome_school",
   "args": [
     "--root",
     "{study_root}",
     "--parent-root",
     "{parent_root}"
   ],
-  "parent_study": "cold-learning-school-v2-073cb02de6c8",
-  "result": "results-frontier-school-v1.zip",
+  "parent_study": "frontier-school-v1-d8286f82d38b",
+  "result": "results-outcome-school-v1.zip",
   "worlds": 4096,
   "students": [
-    "F-s9801",
-    "T-s9801"
+    "N-s9801",
+    "S-s9801",
+    "R-s9801"
   ],
   "parent_step": 120061952,
   "target_step": 141033472,

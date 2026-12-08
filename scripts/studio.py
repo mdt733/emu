@@ -30,7 +30,7 @@ from scripts.studio_scaffold_curve import read_curve
 
 BRANCH = "research/ks150-live-skill-school-v1"
 UI_REV = "studio-dashboard-v2"
-UI_FEATURES = "cold school · staged review"
+UI_FEATURES = "outcome-driven recovery school"
 ORIGINS = {"https://github.com/mdt733/emu", "https://github.com/mdt733/emu.git",
            "git@github.com:mdt733/emu.git", "ssh://git@github.com/mdt733/emu.git"}
 SLUG = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}\Z")
@@ -128,7 +128,7 @@ def student_data(root,name,parent,target):
     keys=("step","reward_mean","fall_rate","vx_mean","cmd_vx_mean",
           "train_steps_per_sec","steps_per_sec","elapsed_s","core_competence",
           "academy_height_up_m","academy_height_down_m","rollback_count",
-          "retention_loss","retention_mse","retention_worst_mse","retention_excess",
+          "focus_alloc_resilience","focus_alloc_slope","focus_alloc_command","retention_loss","retention_mse","retention_worst_mse","retention_excess",
           *("retention_mse_"+f for f in ("control","command","slope","recovery","uphill","downhill")))
     history=deque(maxlen=96)
     try:
@@ -172,8 +172,8 @@ def student_data(root,name,parent,target):
     if (root/"study.json").is_file():
         try:
             spec=json.loads((root/"study.json").read_text())
-            if spec.get("schema") in ("emu_skill_retention_v1","emu_frontier_school_v1"):
-                endpoint=all((root/"exam"/name/str(e)/"endpoint.json").is_file() for e in (spec["exam_seeds"] if spec.get("schema")=="emu_frontier_school_v1" else spec["exam_seeds"][1:])) and (root/"speeds"/name/"receipt.json").is_file()
+            if spec.get("schema") in ("emu_skill_retention_v1","emu_frontier_school_v1","emu_outcome_school_v1"):
+                endpoint=all((root/"exam"/name/str(e)/"endpoint.json").is_file() for e in (spec["exam_seeds"] if spec.get("schema") in ("emu_frontier_school_v1","emu_outcome_school_v1") else spec["exam_seeds"][1:])) and (root/"speeds"/name/"receipt.json").is_file()
         except (OSError,ValueError,KeyError):pass
     if spec.get("schema")=="emu_cold_learning_v1":
         endpoint=endpoint and (root/"secondary"/name/"endpoint.json").is_file() and (root/"speeds"/name/"receipt.json").is_file()
@@ -278,7 +278,7 @@ class Studio:
             raise RuntimeError("This bounded lab cannot resume; preserve or rename the existing output directory before rerunning")
         args=[selected["root"] if a=="{study_root}" else
               selected["parent"] if a=="{parent_root}" else a for a in m["args"]]
-        if m["module"] not in ("scripts.consolidated_school","scripts.cold_learning_school","scripts.frontier_school") and not Path(selected["parent"]).is_dir():
+        if m["module"] not in ("scripts.consolidated_school","scripts.cold_learning_school","scripts.frontier_school","scripts.outcome_school") and not Path(selected["parent"]).is_dir():
             raise RuntimeError("Registered parent study is missing: "+selected["parent"])
         env=os.environ.copy()
         for k in ("JAX_PLATFORMS","EMU_UNIFIED_ACCEPTANCE","EMU_MISSION_REFRESHER_SHA256"):
@@ -425,7 +425,16 @@ class Studio:
         if focus and m["module"]=="scripts.momentum_transfer":
             from scripts.momentum_transfer_contract import cells
             momentum=cells(focus)
-        retention=[];frontier=None
+        retention=[];frontier=None;outcome=None
+        if focus and m["module"]=="scripts.outcome_school":
+            outcome={}
+            for row in rows:
+                name=row["name"];logs=sorted((root/"runs"/name/"live_skills").glob("teacher-segment-*.jsonl"),key=lambda p:p.stat().st_mtime)
+                for p in logs[-1:]:
+                    try:
+                        lines=p.read_text().splitlines();v=json.loads(lines[-1]) if lines else None
+                        if v and "boost" in v:outcome[name]=v
+                    except (OSError,ValueError,KeyError):pass
         if focus and m["module"]=="scripts.frontier_school":
             try:
                 decision=json.loads((root/"lesson-decision.json").read_text());mem=json.loads((root/"education"/"shared"/"library.json").read_text())
@@ -443,12 +452,12 @@ class Studio:
                 libs=sorted((root/"education"/row["name"]).glob("step-*/library.json"),key=lambda p:int(p.parent.name.split("-")[-1]))
                 try:row["earned_memory"]=json.loads(libs[-1].read_text()) if libs else None
                 except (OSError,ValueError):row["earned_memory"]=None
-        if focus and m["module"] in ("scripts.retention_school","scripts.frontier_school"):
+        if focus and m["module"] in ("scripts.retention_school","scripts.frontier_school","scripts.outcome_school"):
             try:
                 with (root/"retention-summary.csv").open(newline="") as f:
                     retention=[dict(student=r["student"],kind=r["kind"],family=r["family"],attempts=int(r["attempts"]),parent_pass=int(r["parent_pass"]),student_pass=int(r["student_pass"]),delta_pp=float(r["delta_pp"])) for r in csv.DictReader(f)]
             except (OSError,ValueError,KeyError,csv.Error):pass
-        return dict(selected=selected,job=job,busy=busy,error=error,active=active,momentum=momentum,retention=retention,frontier=frontier,
+        return dict(selected=selected,job=job,busy=busy,error=error,active=active,momentum=momentum,retention=retention,frontier=frontier,outcome=outcome,
                     monitor=self.monitor,progress=status,partial_ready=bool(job),
                     can_stop=not self.monitor and self.proc is not None and self.proc.poll() is None,
                     students=rows,result_ready=result,
