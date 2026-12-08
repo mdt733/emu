@@ -77,6 +77,7 @@ def main():
     p.add_argument("--uphill-profile",choices=UPHILL_PROFILES,default="ladder")
     p.add_argument("--novice-fall-relief",action="store_true")
     p.add_argument("--school-tall-smoke",action="store_true")
+    p.add_argument("--retention-smoke",action="store_true",help="Exercise real protected PPO gradient and faster registered practice")
     p.add_argument("--movement-lab-smoke",action="store_true",help="Bounded varied clearance, raised std and replay gradient acceptance")
     p.add_argument("--recovery-reference-share",type=float,default=.15)
     p.add_argument("--recovery-practice-share",type=float,default=.15)
@@ -106,6 +107,7 @@ def main():
                         "allocations, XLA buffer analysis and full rollout "
                         "array shapes in DIR; requires --profile-rollout")
     a=p.parse_args()
+    if a.retention_smoke and not a.movement_lab_smoke:p.error("Retention needs movement lab smoke")
     if a.movement_lab_smoke and (a.uphill_profile!="scaffold-transfer" or not a.live_uphill_smoke or not a.full_update):
         p.error("Movement lab smoke requires full transfer classroom acceptance")
     if not a.prisms:
@@ -236,6 +238,10 @@ def main():
         if not a.movement_lab_smoke:raise ValueError("Tall school smoke needs combined acceptance")
         from emu.school import practice_for,TARGET
         env.skill_uphill_practice_heights=practice_for(TARGET)
+    if a.retention_smoke:
+        from emu.skill_retention import HEIGHTS,SPEEDS
+        env.skill_uphill_practice_heights=tuple(h/1000 for h in HEIGHTS)
+        env.skill_uphill_practice_speeds=SPEEDS
     packet=env.params_array(params)
     state,obs=env.reset(params)
     if a.abc_refresher_smoke:
@@ -318,7 +324,7 @@ def main():
         if a.uphill_profile in DISCOVERY_PROFILES:
             np.testing.assert_allclose(speeds[(ids>=0)&(ids<6)],UP_VX,atol=1e-6)
             for case in range(6,12):
-                for vx in UP_DISCOVERY_SPEEDS:
+                for vx in getattr(env,"skill_uphill_practice_speeds",UP_DISCOVERY_SPEEDS):
                     assert np.any((ids==case)&np.isclose(speeds,vx,atol=1e-6)),(case,vx)
             assert not np.asarray(state.skill_uphill_birth_bonus).any()
             lifts=np.asarray(state.task)[:,T.step_height]
@@ -492,7 +498,11 @@ def main():
         if a.movement_lab_smoke:
             # Smoke-only real reset observations and synthetic bounded targets.
             # No checkpoint, no research demonstrations are manufactured.
-            lab_kwargs=dict(exploration_floor=.22,lab_replay=(np.asarray(obs[:256]),np.full((256,6),.15,np.float32),np.full(256,.30,np.float32)))
+            lab_kwargs=dict(exploration_floor=.10 if a.retention_smoke else .22,lab_replay=(np.asarray(obs[:256]),np.full((256,6),.15,np.float32),np.full(256,.30,np.float32)))
+            if a.retention_smoke:
+                from emu.skill_retention import FAMILIES,ANCHOR_ROWS
+                ao=np.asarray(obs[:len(FAMILIES)*ANCHOR_ROWS]).reshape(len(FAMILIES),ANCHOR_ROWS,360)
+                lab_kwargs["retention_anchor"]=(ao,np.full((len(FAMILIES),ANCHOR_ROWS,6),.3,np.float32),.30,2.)
         del state,obs,out,safe_data,relocated,blocked,blocked_data,edge_data,edge_shifted
         import gc
         gc.collect()
@@ -536,7 +546,8 @@ def main():
                 field_shape=live_field.shape,field_bounds=live_field.bounds,
                 recovery_bins=RECOVERY_BINS,edge_directions=EDGE_DIRS,
                 source_commit="bounded_gpu_acceptance",uphill_profile=a.uphill_profile,
-                practice_override=env.skill_uphill_practice_heights if a.school_tall_smoke else None)
+                practice_override=env.skill_uphill_practice_heights if a.school_tall_smoke or a.retention_smoke else None,
+                speed_override=getattr(env,"skill_uphill_practice_speeds",None))
             if a.uphill_profile in ("scaffold-control","scaffold-train","scaffold-adaptive","scaffold-transfer"):
                 live_observer.header["scaffold_weight_audit"]=env.scaffold_weight_audit
             if a.movement_lab_smoke:
@@ -716,7 +727,11 @@ def main():
         if a.movement_lab_smoke:
             replay_loss=float(np.asarray(diag["lab_replay_loss"]))
             assert np.isfinite(replay_loss) and replay_loss>0.
-            assert float(np.asarray(diag["exploration_std_mean"]))>=.21999
+            assert float(np.asarray(diag["exploration_std_mean"]))>=(.09999 if a.retention_smoke else .21999)
+            if a.retention_smoke:
+                assert np.isfinite(float(np.asarray(diag["retention_loss"]))) and float(np.asarray(diag["retention_loss"]))>0.
+                assert np.isfinite(float(np.asarray(diag["retention_worst_mse"])))
+                print("RETENTION protected PPO acceptance PASS",float(np.asarray(diag["retention_loss"])),flush=True)
             print("MOVEMENT LAB replay gradient and raised exploration PASS",replay_loss,flush=True)
         last=updated
         del initial,updated,raw_obs,previous_policy,diag

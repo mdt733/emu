@@ -1,23 +1,27 @@
 {
   "schema": "emu.launch.v1",
-  "id": "momentum-transfer-v2",
-  "title": "EMU · live support-transfer specialist lab — extended",
-  "description": "Matched reverse vs fresh PPO: 25.17M steps per student, 96 worlds, 2048 updates per lesson. Fresh development checks every 512 updates; stage-boundary resume. No residual or external assistance in PPO. Independent exams; parent preserved; compact evidence.",
-  "module": "scripts.momentum_transfer",
+  "id": "skill-retention-v1",
+  "title": "EMU · retention-first school — learn without forgetting",
+  "description": "Six matched 41.94M PPO continuations of two historical B generalists. Same athletic climbing education for all; A existing PPO and faculty, B task-balanced parent-mean rehearsal, C rehearsal plus per-family drift penalty. 4096 worlds, midpoint and independent final exams, compact results. No reliance on unfinished support-transfer study.",
+  "module": "scripts.retention_school",
   "args": [
     "--root",
     "{study_root}",
     "--parent-root",
     "{parent_root}"
   ],
-  "parent_study": "momentum-school-d-retry-v1-0eb9b160e781f",
-  "result": "results-momentum-transfer-v2.zip",
-  "worlds": 96,
+  "parent_study": "specialist-lab-v2-2fe05ec77832",
+  "result": "results-skill-retention-v1.zip",
+  "worlds": 4096,
   "students": [
-    "reverse",
-    "fresh"
+    "A-s9501",
+    "B-s9501",
+    "C-s9501",
+    "C-s9502",
+    "B-s9502",
+    "A-s9502"
   ],
-  "parent_step": 0,
-  "target_step": 25165824,
+  "parent_step": 346554368,
+  "target_step": 388497408,
   "profile": "h40-spring-only"
 }

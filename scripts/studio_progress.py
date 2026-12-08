@@ -21,6 +21,9 @@ MAX_LOG=8*1024*1024
 def progress(focus,students,log,active,log_age=None):
     m=focus["manifest"]
     root=Path(focus["root"])
+    if m.get("module")=="scripts.retention_school":
+        from scripts.retention_progress import progress as retention_progress
+        return retention_progress(focus,students,log,active,log_age)
     if m.get("module")=="scripts.momentum_transfer":
         from scripts.momentum_transfer_contract import progress as transfer_progress
         return transfer_progress(focus,students,log,active,log_age)
@@ -192,6 +195,11 @@ def partial_archive(focus,log_path,status):
                 for n in ("transfer-status.json","regeneration.csv","capture-audit.json"):copy(root/n,n)
                 for p in sorted((root/"transfer-development").rglob("*.csv")):
                     if not any(".interrupted-" in part for part in p.relative_to(root).parts):copy(p,str(p.relative_to(root)))
+            if m.get("module")=="scripts.retention_school":
+                for n in ("campaign-status.json","comparison.csv","retention-summary.csv","hypotheses.md"):copy(root/n,n)
+                for folder in ("education","exam","speeds"):
+                    for p in sorted((root/folder).rglob("*")):
+                        if p.is_file() and p.suffix in (".json",".csv",".zip") and not any(".unsealed-" in x for x in p.relative_to(root).parts):copy(p,str(p.relative_to(root)))
             if m.get("module")=="scripts.momentum_school":
                 copy(root/"campaign-status.json","campaign-status.json")
                 for p in sorted((root/"education").glob("*/library.json")):copy(p,str(p.relative_to(root)))
