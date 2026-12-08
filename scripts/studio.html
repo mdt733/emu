@@ -217,7 +217,7 @@ function render(d){
   put("activeTitle",job&&job.commit!==sel?.commit?(d.active?"Running: ":"Last run: ")+job.manifest.title:"");put("description",m?.description||"Git publishes the experiment; Studio validates and launches its pinned source.");
   put("sha",sel?.commit||"—");put("branch",d.branch);put("activeSha",job?.commit||"—");put("root",job?.root||sel?.root||"");
   put("jobStatus",d.active?"Running":job?.status||"Idle");
-  show("retentionPanel",["scripts.retention_school","scripts.cold_learning_school"].includes(fm?.module));
+  show("retentionPanel",["scripts.retention_school","scripts.cold_learning_school","scripts.frontier_school"].includes(fm?.module));
   show("momentumPanel",recorded);show("trainingCapability",!recorded);show("trainingEducation",!recorded);show("trainingHistory",!momentum);
   put("actorsLabel",momentum?"Frozen actors":transfer?"Live specialists":"Learners");put("actorsNote",momentum?"Each actor has four paired batches. No weight updates.":transfer?"Matched PPO budgets. Reverse starts progressively earlier; fresh always starts from initial states. Sealed means independent endpoint complete.":"Intermediate checkpoints are school stages, not graduation. Sealed means the independent endpoint receipt exists.");
   put("momentumExplanation",transfer?"Final independent fresh trials: 24 per cell. Development recordings are available in the playground as each stage finishes; they are not final results. Blank means unmeasured.":"Rows are commanded speeds; columns are real heights. Each completed cell has 14 paired trials. Blank means not yet measured. Click a cell for actual recorded attempts.");
@@ -255,7 +255,7 @@ function render(d){
   for(const s of students){const row=node("div",null,"student"),btn=node("button",s.name,s.name===chosen?"selected":""),bar=node("div",null,"bar"),fill=node("span");fill.style.width=(100*s.progress)+"%";bar.append(fill);btn.onclick=()=>{$("autoStudent").checked=false;chosen=s.name;render(current)};row.append(btn,bar,node("span",s.endpoint?"Sealed":s.final_checkpoint?"Exam pending":(s.history.length||p?.diagnostic)?Math.round(s.progress*100)+"%":"Waiting","label"));list.append(row)}
   if(recorded){if(transfer)inspect(students.find(s=>s.name===chosen));renderMomentum(d,students.find(s=>s.name===chosen),transfer);if(recordingFilter&&recordingFilter.actor!==chosen)openMomentumRecording();}
   else{put("fpsLabel","Training throughput");put("fpsUnit","steps/s");put("fallsLabel","Fall rate");put("speedLabel","Actual / target vx");put("rewardLabel","Reward");inspect(students.find(s=>s.name===chosen));}
-  if(["scripts.retention_school","scripts.cold_learning_school"].includes(fm?.module))renderRetention(d,students.find(s=>s.name===chosen));
+  if(["scripts.retention_school","scripts.cold_learning_school","scripts.frontier_school"].includes(fm?.module))renderRetention(d,students.find(s=>s.name===chosen));
   const log=$("log");if(log.textContent!==d.log&&d.log){log.textContent=d.log;if($("follow").checked)log.scrollTop=log.scrollHeight}
   put("command",job?.command?job.command.map(x=>JSON.stringify(x)).join(" "):"No launch yet.");
   put("viewerLog",d.viewer?.log||"No viewer output.");

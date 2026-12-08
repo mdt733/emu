@@ -1,22 +1,23 @@
 {
   "schema": "emu.launch.v1",
-  "id": "cold-learning-school-v2",
-  "title": "EMU · cold-start school — efficient staged comparison",
-  "description": "One new random-init shared foundation to 80M, then matched A/B/C to 120M review; Resume for up to 240M per lineage. No historical assets. Frontier-targeted discovery and earned retention, independent exams.",
-  "module": "scripts.cold_learning_school",
+  "id": "frontier-school-v1",
+  "title": "EMU · frontier school — teach the missing movement",
+  "description": "Two matched continuations of reviewed cold B. Same refreshed earned anchors, targeted climbing faculty, PPO and speed budget; fixed height progression versus evidence-directed support-transfer classroom. 20.97M each, matched independent exams.",
+  "module": "scripts.frontier_school",
   "args": [
     "--root",
-    "{study_root}"
+    "{study_root}",
+    "--parent-root",
+    "{parent_root}"
   ],
-  "parent_study": "none",
-  "result": "results-cold-learning-school-v2.zip",
+  "parent_study": "cold-learning-school-v2-073cb02de6c8",
+  "result": "results-frontier-school-v1.zip",
   "worlds": 4096,
   "students": [
-    "A-s9801",
-    "B-s9801",
-    "C-s9801"
+    "F-s9801",
+    "T-s9801"
   ],
-  "parent_step": 0,
-  "target_step": 240123904,
+  "parent_step": 120061952,
+  "target_step": 141033472,
   "profile": "h40-spring-only"
 }

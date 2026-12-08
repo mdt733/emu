@@ -48,6 +48,8 @@ def matching_recipe(parent,child):
 
 
 def validate_parent(config,path,meta):
+    from .frontier_school import is_parent as is_frontier,validate_parent as validate_frontier
+    if is_frontier(config,meta):return validate_frontier(config,path,meta)
     from .cold_learning import is_shared_parent,validate_shared_parent
     if is_shared_parent(config,meta):return validate_shared_parent(config,path,meta)
     from .skill_retention import is_parent as is_retention,validate_parent as validate_retention
@@ -80,6 +82,8 @@ def validate_parent(config,path,meta):
 
 
 def is_registered_extension(config,meta):
+    from .frontier_school import is_parent as is_frontier
+    if is_frontier(config,meta):return True
     from .cold_learning import is_shared_parent
     if is_shared_parent(config,meta):return True
     from .skill_retention import is_parent as is_retention

@@ -425,7 +425,9 @@ def train(args: TrainingConfig) -> int:
     from .momentum_school import options as momentum_options, SCHEMA as momentum_schema
     from .skill_retention import options as retention_options, SCHEMA as retention_schema
     from .cold_learning import options as cold_learning_options,SCHEMA as cold_learning_schema
+    from .frontier_school import options as frontier_options,SCHEMA as frontier_schema,is_parent as frontier_parent
     retention_anchor=None
+    if lab_options is None:lab_options,lab_replay,retention_anchor=frontier_options(args,resumed_step,parent_meta)
     if lab_options is None:lab_options,lab_replay,retention_anchor=cold_learning_options(args,resumed_step,parent_meta)
     if lab_options is None:lab_options,lab_replay,retention_anchor=retention_options(args,resumed_step,parent_meta)
     if lab_options is None:lab_options,lab_replay=momentum_options(args,resumed_step,parent_meta)
@@ -436,9 +438,9 @@ def train(args: TrainingConfig) -> int:
             raise RuntimeError('Movement lab replay/treatment differs from saved checkpoint')
         obs_meta['movement_lab']=lab_options
         env.movement_lab_lift=lab_options['vary_lift']
-        if lab_options.get("schema") in (school_schema,momentum_schema,retention_schema,cold_learning_schema):
+        if lab_options.get("schema") in (school_schema,momentum_schema,retention_schema,cold_learning_schema,frontier_schema):
             env.skill_uphill_practice_heights=tuple(h/1000 for h in lab_options["practice_heights_mm"])
-        if lab_options.get("schema") in (momentum_schema,retention_schema,cold_learning_schema):
+        if lab_options.get("schema") in (momentum_schema,retention_schema,cold_learning_schema,frontier_schema):
             env.skill_uphill_practice_speeds=tuple(lab_options["practice_speeds_mps"])
             env.skill_transfer_approaches=tuple(lab_options["approach_m"])
         meta['movement_lab']=lab_options
@@ -553,7 +555,7 @@ def train(args: TrainingConfig) -> int:
     same_run_resume=bool(args.resume and (args.resume=='auto' or
         Path(args.resume).resolve().parent==(run_dir/'checkpoints').resolve()))
     from .cold_learning import is_shared_parent
-    shared_foundation=bool(resumed_payload is not None and is_shared_parent(args,parent_meta))
+    shared_foundation=bool(resumed_payload is not None and (is_shared_parent(args,parent_meta) or frontier_parent(args,parent_meta)))
     if teacher is not None and (same_run_resume or shared_foundation) and resumed_payload is not None:
         teacher=RecoveryTeacher.from_state_dict(parent_meta.get('live_recovery_teacher'),resumed_step)
     if uphill_teacher is not None and (same_run_resume or shared_foundation) and resumed_payload is not None:
@@ -837,7 +839,7 @@ def train(args: TrainingConfig) -> int:
                     recovery_bins=RECOVERY_BINS, edge_directions=EDGE_DIRS,
                     field_evidence_from_taught=args.field_evidence_from_taught,
                     uphill_profile=args.skill_uphill_profile,
-                    practice_override=env.skill_uphill_practice_heights if lab_options and lab_options.get('schema') in (school_schema,momentum_schema,retention_schema,cold_learning_schema) else None,
+                    practice_override=env.skill_uphill_practice_heights if lab_options and lab_options.get('schema') in (school_schema,momentum_schema,retention_schema,cold_learning_schema,frontier_schema) else None,
                     speed_override=getattr(env,'skill_uphill_practice_speeds',None),
                     approach_override=getattr(env,'skill_transfer_approaches',None))
                 if args.live_skill_observer else None)

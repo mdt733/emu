@@ -172,8 +172,8 @@ def student_data(root,name,parent,target):
     if (root/"study.json").is_file():
         try:
             spec=json.loads((root/"study.json").read_text())
-            if spec.get("schema")=="emu_skill_retention_v1":
-                endpoint=all((root/"exam"/name/str(e)/"endpoint.json").is_file() for e in spec["exam_seeds"][1:]) and (root/"speeds"/name/"receipt.json").is_file()
+            if spec.get("schema") in ("emu_skill_retention_v1","emu_frontier_school_v1"):
+                endpoint=all((root/"exam"/name/str(e)/"endpoint.json").is_file() for e in (spec["exam_seeds"] if spec.get("schema")=="emu_frontier_school_v1" else spec["exam_seeds"][1:])) and (root/"speeds"/name/"receipt.json").is_file()
         except (OSError,ValueError,KeyError):pass
     if spec.get("schema")=="emu_cold_learning_v1":
         endpoint=endpoint and (root/"secondary"/name/"endpoint.json").is_file() and (root/"speeds"/name/"receipt.json").is_file()
@@ -278,7 +278,7 @@ class Studio:
             raise RuntimeError("This bounded lab cannot resume; preserve or rename the existing output directory before rerunning")
         args=[selected["root"] if a=="{study_root}" else
               selected["parent"] if a=="{parent_root}" else a for a in m["args"]]
-        if m["module"] not in ("scripts.consolidated_school","scripts.cold_learning_school") and not Path(selected["parent"]).is_dir():
+        if m["module"] not in ("scripts.consolidated_school","scripts.cold_learning_school","scripts.frontier_school") and not Path(selected["parent"]).is_dir():
             raise RuntimeError("Registered parent study is missing: "+selected["parent"])
         env=os.environ.copy()
         for k in ("JAX_PLATFORMS","EMU_UNIFIED_ACCEPTANCE","EMU_MISSION_REFRESHER_SHA256"):
@@ -438,7 +438,7 @@ class Studio:
                 libs=sorted((root/"education"/row["name"]).glob("step-*/library.json"),key=lambda p:int(p.parent.name.split("-")[-1]))
                 try:row["earned_memory"]=json.loads(libs[-1].read_text()) if libs else None
                 except (OSError,ValueError):row["earned_memory"]=None
-        if focus and m["module"]=="scripts.retention_school":
+        if focus and m["module"] in ("scripts.retention_school","scripts.frontier_school"):
             try:
                 with (root/"retention-summary.csv").open(newline="") as f:
                     retention=[dict(student=r["student"],kind=r["kind"],family=r["family"],attempts=int(r["attempts"]),parent_pass=int(r["parent_pass"]),student_pass=int(r["student_pass"]),delta_pp=float(r["delta_pp"])) for r in csv.DictReader(f)]
