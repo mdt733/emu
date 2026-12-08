@@ -200,7 +200,7 @@ def partial_archive(focus,log_path,status):
                     if not any(".interrupted-" in part for part in p.relative_to(root).parts):copy(p,str(p.relative_to(root)))
             if m.get("module")=="scripts.cold_learning_school":
                 for n in ("campaign-status.json","qualification.json","comparison.csv","school-history.csv"):copy(root/n,n)
-                for folder in ("education","discovery","secondary","speeds"):
+                for folder in ("education","discovery","evidence","secondary","speeds"):
                     for p in sorted((root/folder).rglob("*")):
                         if p.is_file() and p.suffix in (".json",".csv",".zip") and not any(".unsealed-" in x for x in p.relative_to(root).parts):copy(p,str(p.relative_to(root)))
             if m.get("module")=="scripts.retention_school":

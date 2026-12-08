@@ -552,9 +552,11 @@ def train(args: TrainingConfig) -> int:
         raise ValueError('Adaptive scaffold requires live skill observer')
     same_run_resume=bool(args.resume and (args.resume=='auto' or
         Path(args.resume).resolve().parent==(run_dir/'checkpoints').resolve()))
-    if teacher is not None and same_run_resume and resumed_payload is not None:
+    from .cold_learning import is_shared_parent
+    shared_foundation=bool(resumed_payload is not None and is_shared_parent(args,parent_meta))
+    if teacher is not None and (same_run_resume or shared_foundation) and resumed_payload is not None:
         teacher=RecoveryTeacher.from_state_dict(parent_meta.get('live_recovery_teacher'),resumed_step)
-    if uphill_teacher is not None and same_run_resume and resumed_payload is not None:
+    if uphill_teacher is not None and (same_run_resume or shared_foundation) and resumed_payload is not None:
         uphill_teacher=UphillTeacher.from_state_dict(parent_meta.get('live_uphill_teacher'),resumed_step,args.skill_uphill_profile)
     if continuation and scaffold_teacher is not None:
         scaffold_teacher=continued_teacher
@@ -569,6 +571,9 @@ def train(args: TrainingConfig) -> int:
                 if resumed_step!=lab_options['stage_start'] or old is None:
                     raise RuntimeError("Unexpected change of physical lesson identity")
                 scaffold_teacher=move_teacher(scaffold_teacher,old,new)
+                if lab_options.get('schema')==cold_learning_schema:
+                    from .scaffold_transfer import migrate_teacher
+                    scaffold_teacher=migrate_teacher(scaffold_teacher)
                 print(f'{LOG_PREFIX} SCHOOL teacher remapped by height: {old} -> {new}',flush=True)
     def teacher_meta(step):
         out={}

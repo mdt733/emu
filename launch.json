@@ -1,15 +1,15 @@
 {
   "schema": "emu.launch.v1",
-  "id": "cold-learning-school-v1",
-  "title": "EMU · cold-start school — earn and retain knowledge",
-  "description": "Three random-init students, matched 240M education, no historic artifacts. A common curriculum and self-discovery, B own earned balanced rehearsal, C B plus drift protection. 4096 worlds, staged independent exams, compact evidence.",
+  "id": "cold-learning-school-v2",
+  "title": "EMU · cold-start school — efficient staged comparison",
+  "description": "One new random-init shared foundation to 80M, then matched A/B/C to 120M review; Resume for up to 240M per lineage. No historical assets. Frontier-targeted discovery and earned retention, independent exams.",
   "module": "scripts.cold_learning_school",
   "args": [
     "--root",
     "{study_root}"
   ],
   "parent_study": "none",
-  "result": "results-cold-learning-school-v1.zip",
+  "result": "results-cold-learning-school-v2.zip",
   "worlds": 4096,
   "students": [
     "A-s9801",

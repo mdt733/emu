@@ -24,9 +24,9 @@ def seal(out,actor,**extra):
     write_json(out/"receipt.json",dict(actor_sha256=actor["artifact_sha256"],actor_source=actor["source"],model_sha256=MODEL,
         files={str(p.relative_to(out)):sha(p) for p in out.rglob("*") if p.is_file()},**extra))
 
-def discover(params,norm,actor,out):
+def discover(params,norm,actor,out,heights=(48,60,80,100),targeted=False):
     import jax
-    cells=[(h,v) for h in (48,60,80,100) for v in (.30,.40,.50,.65)]
+    cells=[(h,v) for h in heights for v in (.30,.40,.50,.65)]
     reps=32;rounds=8;n=len(cells)*reps
     h,cmd=packet(cells,reps);groups=np.repeat(np.arange(len(cells)),reps)
     evaluate=evaluator(params,norm,actor,h,cmd)
@@ -58,7 +58,12 @@ def discover(params,norm,actor,out):
                 if ok and i%reps:choices.append(i)
             if choices:
                 i=max(choices,key=lambda j:(bool(d["traversed_5frame"][j]),float(d["best_forward_progress_m"][j])))
-                selected.append(i);pairs.append((tr["actor_obs"][:,i].astype(np.float32),tr["actor_action"][:,i].astype(np.float32)))
+                if targeted:
+                    from emu.movement_memory import targeted_indices
+                    try:idx=targeted_indices(tr["target_contact"][:,i])
+                    except ValueError:continue
+                else:idx=np.arange(tr["actor_obs"].shape[0])
+                selected.append(i);pairs.append((tr["actor_obs"][idx,i].astype(np.float32),tr["actor_action"][idx,i].astype(np.float32)))
                 clips.append(dict(seed=seed,world=i,height_mm=hh,vx_mps=v,slot=i%reps,held_out=True,success=True,kind="bounded residual discovery"))
         if selected:np.savez_compressed(out/f"trajectories-{seed}.npz",world=np.asarray(selected),knots=knots[selected],**{k:np.asarray(v)[:,selected] for k,v in tr.items() if k not in ("actor_obs","pre_qpos","pre_qvel","post_qvel")})
         del d,tr
@@ -98,9 +103,13 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--actor",type=Path,required=True);p.add_argument("--hash",required=True);p.add_argument("--output",type=Path,required=True);p.add_argument("--discover",action="store_true")
     p.add_argument("--exam-seeds",type=int,nargs=2,default=None)
+    p.add_argument("--discovery-heights",type=int,nargs=4,default=(48,60,80,100))
+    p.add_argument("--targeted",action="store_true")
     a=p.parse_args()
     if a.exam_seeds is not None and (a.discover or len(set(a.exam_seeds))!=2 or any(not 0<=s<2**31 for s in a.exam_seeds)):p.error("Two distinct valid speed exam seeds required")
     params,norm,actor=load(a.actor,a.hash);a.output.mkdir(parents=True,exist_ok=False)
-    if a.discover:discover(params,norm,actor,a.output)
+    if a.discover:
+        if len(set(a.discovery_heights))!=4 or any(not 4<=h<=100 for h in a.discovery_heights):p.error("Four distinct discovery heights 4..100mm required")
+        discover(params,norm,actor,a.output,tuple(a.discovery_heights),a.targeted)
     else:exam(params,norm,actor,a.output,tuple(a.exam_seeds) if a.exam_seeds is not None else SPEED_SEEDS)
 if __name__=="__main__":main()

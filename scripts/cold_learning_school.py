@@ -17,6 +17,8 @@ def args_for(root,name,target):
     run=root/"runs"/name
     args=[*RECIPE,"--seed",name.split("-s")[1],"--steps",str(target),"--run-dir",str(run)]
     if find_resume(run) is not None:args+=["--resume","auto"]
+    elif name!=BASE and target==STAGES[2]:args+=["--resume",str(shared_checkpoint(root))]
+    elif name!=BASE:raise RuntimeError("Treatment requires the common cold foundation")
     return args
 
 
@@ -32,13 +34,14 @@ def stage_memory(root,name,target,commit):
     ao=np.zeros((len(FAMILIES),ANCHOR_ROWS,360),np.float32);aa=np.zeros((len(FAMILIES),ANCHOR_ROWS,6),np.float32);mask=np.zeros(len(FAMILIES),np.float32)
     earned={};events=[]
     if i:
-        prev=library_folder(root,name,start);p=read(prev/"library.json")
+        prev=library_folder(root,shared_stage_name(name,start),start);p=read(prev/"library.json")
         if sha(prev/"demo.npz")!=p["sha256"] or sha(prev/"anchor.npz")!=p["anchor_sha256"]:raise RuntimeError("Previous memory changed")
         obs,act=load_memory(prev/"demo.npz");ao,aa,mask=anchors(prev/"anchor.npz");earned=dict(p["earned"])
     if start>=ANCHOR_START:
-        prev=stage_folder(root,name,start);rec=read(prev/"training.json");actor=prev/"actor.emupolicy"
-        if rec["student"]!=name or rec["step"]!=start or rec["source_commit"]!=commit or sha(actor)!=rec["artifact_sha256"]:raise RuntimeError("Foreign teaching actor")
-        capture=root/"discovery"/f"{name}-at-{start}"/"anchors"
+        teacher_name=shared_stage_name(name,start)
+        prev=stage_folder(root,teacher_name,start);rec=read(prev/"training.json");actor=prev/"actor.emupolicy"
+        if rec["student"]!=teacher_name or rec["step"]!=start or rec["source_commit"]!=commit or sha(actor)!=rec["artifact_sha256"]:raise RuntimeError("Foreign teaching actor")
+        capture=root/"discovery"/f"{teacher_name}-at-{start}"/"anchors"
         if not (capture/"library.json").is_file():
             preserve_unsealed(capture)
             logged_call(capture.parent/"anchors.log","-m","scripts.retention_anchors","--actor",actor,"--hash",rec["artifact_sha256"],"--output",capture,"--source",commit,"--allow-partial")
@@ -55,7 +58,8 @@ def stage_memory(root,name,target,commit):
             try:
                 if not (search/"receipt.json").is_file():
                     preserve_unsealed(search)
-                    logged_call(search.parent/"movement.log","-m","scripts.momentum_school_exam","--actor",actor,"--hash",rec["artifact_sha256"],"--output",search,"--discover")
+                    heights=discovery_heights(q["coverage"])
+                    logged_call(search.parent/"movement.log","-m","scripts.momentum_school_exam","--actor",actor,"--hash",rec["artifact_sha256"],"--output",search,"--discover","--discovery-heights",*heights,"--targeted")
                 r=read(search/"receipt.json")
                 if r["actor_sha256"]!=rec["artifact_sha256"] or not r["zero_external_force"]:raise RuntimeError("Foreign movement search")
                 require_files(search,r["files"])
@@ -92,7 +96,7 @@ def seal_stage(root,name,target,commit):
     rm=read(run/"run_meta.json")
     if rm.get("effective_ppo_minibatches")!=16 or rm.get("movement_lab")!=t:raise RuntimeError("Training recipe mismatch")
     ancestor=rm.get("ancestor_checkpoint_path")
-    if ancestor and Path(ancestor).resolve().parent!=(run/"checkpoints").resolve():raise RuntimeError("Foreign learner ancestry")
+    if ancestor and Path(ancestor).resolve().parent!=(run/"checkpoints").resolve() and not (name!=BASE and target==STAGES[2] and Path(ancestor).resolve()==shared_checkpoint(root).resolve()):raise RuntimeError("Foreign learner ancestry")
     if rm.get("ancestor_checkpoint_source") not in (None,commit):raise RuntimeError("Foreign learner source")
     teacher=AdaptiveScaffold.from_state_dict(meta["adaptive_scaffold_teacher"],target).state_dict(target)
     actor_path=out/"actor.emupolicy";bundle=build_bundle(ck)
@@ -105,8 +109,10 @@ def seal_stage(root,name,target,commit):
         if (run/n).is_file():publish_copy(run/n,out/n,sha(run/n));files[n]=sha(out/n)
     # Final coverage checks all stages, including assistance/dose counts.
     if target==TARGET:
-        coverage=live_coverage(run,commit,plan(target),"scaffold-transfer")
-        if not any(g["start_step"]==0 for g in coverage["segments"]):raise RuntimeError("No cold observation lineage")
+        p=plan(target);p.parent_step=0 if name==BASE else FOUNDATION
+        coverage=live_coverage(run,commit,p,"scaffold-transfer")
+        if not any(g["start_step"]==p.parent_step for g in coverage["segments"]):raise RuntimeError("Missing initial observation lineage")
+        if name!=BASE:coverage["shared_foundation"]=read(stage_folder(root,BASE,FOUNDATION)/"training.json")["checkpoint_sha256"]
         for p in sorted((run/"live_skills").glob("*.jsonl")):
             rel="live_skills/"+p.name;publish_copy(p,out/rel,sha(p));files[rel]=sha(out/rel)
     else:coverage=None
@@ -146,7 +152,7 @@ def learning_history(root):
     for name in STUDENTS:
         best={}
         for age,seed in zip(STAGES[:-1],DEV_SEEDS):
-            folder=stage_folder(root,name,age);p=folder/"endpoint.json"
+            folder=stage_folder(root,shared_stage_name(name,age),age);p=folder/"endpoint.json"
             if not p.is_file():continue
             rec=read(p);require_files(folder,rec["files"]);cells,_=_exam_cells(rec,seed)
             for family in ("command","control","transition","slope","step","resilience"):
@@ -193,7 +199,7 @@ def evaluate_release(root,status):
     if rows:
         with (root/"comparison.csv").open("w",newline="") as f:
             w=csv.DictWriter(f,fieldnames=list(rows[0]));w.writeheader();w.writerows(rows)
-    atomic(root/"qualification.json",dict(students=results,automatic_promotion=False,initialization="random",note="One matched training seed; final independent exams compare whole-school outcomes, not proof across training seeds."))
+    atomic(root/"qualification.json",dict(students=results,automatic_promotion=False,initialization="random_shared_foundation",note="One matched training seed; final independent exams compare whole-school outcomes, not proof across training seeds."))
 def archive(root):
     dest=root/RESULT;tmp=dest.with_suffix(".partial");preserve_unsealed(tmp)
     from scripts.research_archive import AnalysisArchive
@@ -201,7 +207,7 @@ def archive(root):
         compact=AnalysisArchive(root,z)
         for n in ("study.json","campaign-status.json","qualification.json","comparison.csv","school-history.csv"):
             if (root/n).is_file():compact.add(root/n)
-        for kind in ("acceptance","education","discovery","evidence","secondary","speeds"):
+        for kind in ("acceptance","education","discovery","evidence","secondary","speeds","foundation"):
             for p in sorted((root/kind).rglob("*")):
                 if p.is_file() and p.suffix not in (".pkl",".emupolicy") and not any(".unsealed-" in x or x.endswith(".partial") for x in p.relative_to(root).parts):
                     compact.add(p)
@@ -230,14 +236,13 @@ def go(root):
             except Exception as e:
                 traceback.print_exc();status["stages"][key]="failed";status["failures"][key]=str(e);atomic(path,status);return False
             status["stages"][key]="complete";status["failures"].pop(key,None);atomic(path,status);return True
-        for name in STUDENTS:
-            if not (root/"runs"/name/"training_config.json").is_file():call("-m","emu.cli","train","--check-resume-only",*args_for(root,name,STAGES[0]))
+        if not (root/"runs"/BASE/"training_config.json").is_file():call("-m","emu.cli","train","--check-resume-only",*args_for(root,BASE,STAGES[0]))
         status["current"]="acceptance";atomic(path,status);acceptance(root,commit,tall_school=True)
         if not record("retention-acceptance",lambda:protected_smoke(root,commit)):raise RuntimeError("Protected PPO acceptance failed")
         # Interleave stages so the same age of each school is observed before moving on.
         failed=set()
         for idx,target in enumerate(STAGES):
-            for name in STUDENTS:
+            for name in ((BASE,) if target<=FOUNDATION else STUDENTS):
                 if name in failed:continue
                 key=f"{name}-at-{target}"
                 def train():
@@ -250,6 +255,12 @@ def go(root):
                     seal_stage(root,name,target,commit)
                 if not record(key,train):
                     failed.add(name);status["stages"][name]="failed";atomic(path,status);continue
+                if target==FOUNDATION:
+                    q=read(stage_folder(root,BASE,FOUNDATION)/"training.json")
+                    if not shared_checkpoint(root).is_file():
+                        publish_copy(root/"runs"/BASE/"checkpoints"/"final.pkl",shared_checkpoint(root),q["checkpoint_sha256"])
+                    if sha(shared_checkpoint(root))!=q["checkpoint_sha256"]:raise RuntimeError("Foundation checkpoint changed")
+                    publish_copy(stage_folder(root,BASE,FOUNDATION)/"training_config.json",shared_checkpoint(root).parent.parent/"training_config.json",q["files"]["training_config.json"])
                 if target!=TARGET:
                     if record(key+"-development",lambda:exam(root,name,target,DEV_SEEDS[idx])):
                         record(key+"-history",lambda:learning_history(root))
@@ -259,6 +270,12 @@ def go(root):
                         ok=record(f"{name}-{seed}",lambda:exam(root,name,target,seed)) and ok
                     ok=record(name+"-speeds",lambda:speed_panel(root,name,commit)) and ok
                     status["stages"][name]="complete" if ok else "failed";atomic(path,status)
+            if target<=FOUNDATION and BASE in failed:
+                break
+            if target==REVIEW and not status.get("review_reached"):
+                status["review_reached"]=True;status["current"]="review";atomic(path,status)
+                print("REVIEW READY: first matched comparison or recorded failures. Download partial results; Resume to continue.",flush=True)
+                return
         record("history",lambda:learning_history(root))
         record("qualification",lambda:evaluate_release(root,status))
         status["current"]="package";status["all_successful"]=not status["failures"];atomic(path,status);archive(root)

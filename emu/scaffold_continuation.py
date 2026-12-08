@@ -48,6 +48,8 @@ def matching_recipe(parent,child):
 
 
 def validate_parent(config,path,meta):
+    from .cold_learning import is_shared_parent,validate_shared_parent
+    if is_shared_parent(config,meta):return validate_shared_parent(config,path,meta)
     from .skill_retention import is_parent as is_retention,validate_parent as validate_retention
     if is_retention(config,meta):return validate_retention(config,path,meta)
     from .momentum_school import is_parent as is_momentum,validate_parent as validate_momentum
@@ -78,6 +80,8 @@ def validate_parent(config,path,meta):
 
 
 def is_registered_extension(config,meta):
+    from .cold_learning import is_shared_parent
+    if is_shared_parent(config,meta):return True
     from .skill_retention import is_parent as is_retention
     if is_retention(config,meta):return True
     from .momentum_school import is_parent as is_momentum

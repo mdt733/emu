@@ -436,7 +436,9 @@ def inspect_run(config: TrainingConfig, *, provenance: dict, resume: str,
     from .cold_learning import registered as registered_cold_learning,identify as identify_cold_learning
     if registered_cold_learning(config):
         _,_,spec=identify_cold_learning(config)
-        if spec['source_commit']!=provenance['commit'] or resume not in ('','auto') or research_parent_source:
+        from .cold_learning import BASE,STAGES,shared_checkpoint
+        shared=Path(config.run_dir).name!=BASE and config.steps==STAGES[2] and resume==str(shared_checkpoint(Path(config.run_dir).resolve().parent.parent))
+        if spec['source_commit']!=provenance['commit'] or (resume not in ('','auto') and not shared) or research_parent_source:
             raise RuntimeError('Cold learning school requires random initialization and own-source automatic resume')
     cfg_path = root / 'training_config.json'
     meta_path = root / 'run_meta.json'

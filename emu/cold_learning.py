@@ -15,10 +15,15 @@ APPROACHES=(.18,.22,.28)
 EXAM_SEEDS=(9931,9932)
 DEV_SEEDS=(9933,9933,9933,9933)
 SPEED_SEEDS=(71111,71112)
-RESULT="results-cold-learning-school-v1.zip"
+RESULT="results-cold-learning-school-v2.zip"
 CAP=16384
 ANCHOR_START=STAGES[1]
-SEARCH_START=STAGES[2]
+SEARCH_START=STAGES[1]
+FOUNDATION=STAGES[1]
+REVIEW=STAGES[2]
+TOTAL_STEPS=FOUNDATION+len(STUDENTS)*(TARGET-FOUNDATION)
+REVIEW_STEPS=FOUNDATION+len(STUDENTS)*(REVIEW-FOUNDATION)
+BASE=STUDENTS[0]
 MATURE_GUARD_START=STAGES[2]
 
 def practice_at(start):
@@ -30,9 +35,9 @@ def stage_folder(root,name,step):
 def registration(commit):
     return dict(schema=SCHEMA,source_commit=commit,model_sha256=MODEL,recipe=list(RECIPE),recipe_sha256=RECIPE_SHA256,
         students=list(STUDENTS),arms=ARMS,stages=list(STAGES),worlds=WORLDS,rollout=ROLLOUT,target=TARGET,parent_step=0,
-        initialization="random",external_assets=False,practice_heights_mm=[list(x) for x in PRACTICE_HEIGHTS_MM],
+        initialization="random_shared_foundation",external_assets=False,foundation=FOUNDATION,review=REVIEW,review_steps=REVIEW_STEPS,practice_heights_mm=[list(x) for x in PRACTICE_HEIGHTS_MM],
         practice_speeds_mps=[list(x) for x in PRACTICE_SPEEDS],approach_m=list(APPROACHES),exam_seeds=list(EXAM_SEEDS),
-        development_seeds=list(DEV_SEEDS),speed_seeds=list(SPEED_SEEDS),goals=GOALS,total_steps=TARGET*len(STUDENTS))
+        development_seeds=list(DEV_SEEDS),speed_seeds=list(SPEED_SEEDS),goals=GOALS,total_steps=TOTAL_STEPS)
 def registered(cfg):
     p=Path(cfg.run_dir).resolve().parent.parent/"study.json"
     return p.is_file() and read(p).get("schema")==SCHEMA
@@ -43,6 +48,43 @@ def identify(cfg):
         raise RuntimeError("Invalid cold learning registration")
     validate_recipe(cfg)
     return root,run,spec
+def shared_checkpoint(root):
+    return root/"foundation"/"checkpoints"/"final.pkl"
+
+def shared_stage_name(name,step):
+    return BASE if step<=FOUNDATION else name
+
+def is_shared_parent(cfg,meta):
+    if not registered(cfg):return False
+    root,run,spec=identify(cfg)
+    return run.name!=BASE and cfg.steps==STAGES[2] and meta.get("run_name")==BASE and meta.get("step")==FOUNDATION
+
+def validate_shared_parent(cfg,path,meta):
+    from .adaptive_scaffold import AdaptiveScaffold
+    from .training_config import TrainingConfig
+    root,run,spec=identify(cfg);p=Path(path).resolve()
+    receipt=read(stage_folder(root,BASE,FOUNDATION)/"training.json")
+    if (not is_shared_parent(cfg,meta) or p!=shared_checkpoint(root).resolve() or
+        receipt.get("student")!=BASE or receipt.get("step")!=FOUNDATION or receipt.get("source_commit")!=spec["source_commit"] or
+        receipt.get("checkpoint_sha256")!=sha(p) or receipt.get("treatment")!=meta.get("movement_lab") or
+        meta.get("robot_model_sha256")!=MODEL or (meta.get("source_provenance") or {}).get("git_commit")!=spec["source_commit"] or
+        sha(p.parent.parent/"training_config.json")!=receipt["files"]["training_config.json"]):
+        raise RuntimeError("Invalid same-study newborn foundation")
+    validate_recipe(TrainingConfig.load(p.parent.parent/"training_config.json"))
+    from .school import move_teacher
+    from .scaffold_transfer import migrate_teacher
+    teacher=AdaptiveScaffold.from_state_dict(meta.get("adaptive_scaffold_teacher"),FOUNDATION)
+    return migrate_teacher(move_teacher(teacher,PRACTICE_HEIGHTS_MM[1],PRACTICE_HEIGHTS_MM[2]))
+
+def discovery_heights(coverage):
+    """Training capture determines a local frontier, with one stretch region."""
+    best=max((int(k[2:]) for k in coverage.get("uphill",{}) if k.startswith("up") and k[2:].isdigit()),default=0)
+    if best>=60:return (48,60,80,100)
+    if best>=48:return (40,48,60,80)
+    if best>=28:return (28,32,40,48)
+    if best>=20:return (20,28,32,40)
+    return (12,20,28,32)
+
 def anchors(path):
     import numpy as np
     with np.load(path,allow_pickle=False) as z:
@@ -63,7 +105,7 @@ def options(cfg,step,meta):
     if len(o)!=seal["rows"] or mask.tolist()!=seal["active"]:raise RuntimeError("Earned memory counts differ")
     if start<ANCHOR_START and (len(o) or mask.any()):raise RuntimeError("Novice cannot inherit knowledge")
     if i:
-        prior=library_folder(root,run.name,start);old=read(prior/"library.json")
+        prior=library_folder(root,shared_stage_name(run.name,start),start);old=read(prior/"library.json")
         if sha(prior/"demo.npz")!=old["sha256"] or sha(prior/"anchor.npz")!=old["anchor_sha256"]:raise RuntimeError("Previous memory changed")
         po,pa=load_memory(prior/"demo.npz");xo,xa,xm=anchors(prior/"anchor.npz")
         if len(o)<len(po) or not np.array_equal(o[:len(po)],po) or not np.array_equal(a[:len(pa)],pa):raise RuntimeError("Lost earned demonstrations")
@@ -74,9 +116,11 @@ def options(cfg,step,meta):
         library_sha256={"demo":seal["sha256"],"anchor":seal["anchor_sha256"]},replay_rows={"demo":len(o),"anchor":int(mask.sum()*ANCHOR_ROWS)},anchor_active=mask.tolist())
     if cfg.resume:
         p=Path(cfg.resume).resolve()
-        if p.parent!=(run/"checkpoints").resolve() or not start<=step<target or meta.get("run_name")!=run.name or (meta.get("source_provenance") or {}).get("git_commit")!=spec["source_commit"]:
+        if is_shared_parent(cfg,meta):
+            validate_shared_parent(cfg,p,meta)
+        elif p.parent!=(run/"checkpoints").resolve() or not start<=step<target or meta.get("run_name")!=run.name or (meta.get("source_provenance") or {}).get("git_commit")!=spec["source_commit"]:
             raise RuntimeError("Cannot inherit a foreign learner")
-        if start and step==start:
+        elif start and step==start:
             q=read(stage_folder(root,run.name,start)/"training.json")
             if q.get("checkpoint_sha256")!=sha(p) or q.get("treatment")!=meta.get("movement_lab") or q.get("source_commit")!=spec["source_commit"] or q.get("student")!=run.name:raise RuntimeError("Unsealed prior stage")
         elif meta.get("movement_lab")!=settings:raise RuntimeError("Same-stage treatment changed")

@@ -1,3 +1,9 @@
+# Cold school V2 — useful compute first
+
+One newly random initialized A foundation to 80M; B and C fork only the immutable SHA-validated checkpoint generated inside this same study. No historical parents/assets. Same physical recipe and saved optimizer/normalizer/governor/teacher; fresh episodes at stage boundaries. This avoids two redundant identical 80M foundations, but is a paired same-birth comparison, not three independent cold starts. At 120M each, exit normally once for review (partial results in Studio); Resume continues the same source and checkpoints through 180/240M. Actual training budget 560201728 maximum, 200015872 before review; not a prediction of success. Movement search begins after 80M, using each current teaching capture's qualified uphill scenarios to select four near-frontier heights; only approach/transfer frames retained rather than all 350. Final holdouts unchanged. Main untouched. Preserve existing V1 runs. GPU and same-study fork unverified; acceptance and checkpoint lineage audits required. Restart Studio to get revised progress calculations, Get update & run. Final results-cold-learning-school-v2.zip.
+
+---
+
 ## Studio compatibility note
 
 A running pre-cold-school Studio rejects the parent-free manifest with "Invalid launch argument array". Browser refresh alone cannot replace the Python server. Stop the idle server with Ctrl-C and execute the current pinned launcher; it now validates launch.json using its own server module before binding port 8770 and prints its exact source commit. The footer displays the UI source and parent-free capability. Do not create a fictitious parent study or add inherited assets. Training contract unchanged.

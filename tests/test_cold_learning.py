@@ -12,7 +12,9 @@ def test_cold_manifest_and_registration():
     assert m["parent_step"]==0 and m["args"]==["--root","{study_root}"]
     assert m["target_step"]==TARGET and len(m["students"])==3
     assert registration("a"*40)["external_assets"] is False
-    assert TARGET*3==720371712
+    assert TOTAL_STEPS==560201728
+    assert REVIEW_STEPS==200015872
+    assert discovery_heights({"uphill":{"up28":6}})==(28,32,40,48)
     assert len(set(DEV_SEEDS))==1 and not set(DEV_SEEDS)&set(EXAM_SEEDS)
 
 def test_masked_protection():
@@ -29,4 +31,4 @@ def test_progress_and_no_parent(tmp_path):
     (tmp_path/"campaign-status.json").write_text(json.dumps({"current":STUDENTS[0]+"-at-"+str(STAGES[0]),"stages":{}}))
     students=[dict(name=n,last={"step":BATCH if n==STUDENTS[0] else 0}) for n in STUDENTS]
     p=school_progress(focus,students,"",True)
-    assert p["training_done"]==BATCH and p["training_total"]==TARGET*3
+    assert p["training_done"]==BATCH and p["training_total"]==TOTAL_STEPS
