@@ -56,21 +56,30 @@ def probe_folder(root,name,step):
 
 def probe_counts(folder,artifact,step):
     import csv,io,zipfile,json
+    from scripts.examine_h40_specialties import SCHEMA as pulse_schema,recovery_trials,score
+    from scripts.mission_refresher_review import META,TEXT,BOOL,_boolean,source_hashes
     from emu.outcome_teacher import PROBE_SEED,PROBE_WORLDS,PROBE_HORIZON
     q=read(folder/"receipt.json");p=folder/"recovery.zip"
     if q.get("artifact_sha256")!=artifact or q.get("step")!=step or q.get("sha256")!=sha(p):raise RuntimeError("Unsealed development probe")
     with zipfile.ZipFile(p) as z:
         m=json.loads(z.read("manifest.json"))
-        expected=dict(recovery_only=True,artifact_sha256=artifact,actor_step=step,seed=PROBE_SEED,worlds=PROBE_WORLDS,assigned_worlds=PROBE_WORLDS,horizon_frames=PROBE_HORIZON,training_updates=0,first_life_only=True,robot_model_sha256=MODEL,backend="gpu")
+        expected=dict(schema=pulse_schema,recovery_only=True,artifact_sha256=artifact,actor_step=step,seed=PROBE_SEED,worlds=PROBE_WORLDS,assigned_worlds=PROBE_WORLDS,horizon_frames=PROBE_HORIZON,training_updates=0,first_life_only=True,robot_model_sha256=MODEL,backend="gpu",physical_profile="h40-spring-only",source_sha256=source_hashes())
         if any(m.get(k)!=v for k,v in expected.items()):raise RuntimeError("Wrong development probe contract")
         rows=list(csv.DictReader(io.StringIO(z.read("worlds.csv").decode())))
+    if len(rows)!=PROBE_WORLDS or any(None in r or any(v is None for v in r.values()) for r in rows):raise RuntimeError("Malformed recovery probe records")
+    fields=set(rows[0])-META
+    physical={k:[_boolean(r[k]) if k in BOOL else float(r[k]) for r in rows] for k in fields}
+    rebuilt=score(recovery_trials(),physical,PROBE_HORIZON)
+    for old,new in zip(rows,rebuilt):
+        if set(old)!=set(new) or any((old[k] if k in TEXT else _boolean(old[k]) if k in BOOL else float(old[k]))!=v for k,v in new.items()):raise RuntimeError("Recovery probe physical re-score differs")
+        if new["survived"] and new["first_life_frames"]!=PROBE_HORIZON:raise RuntimeError("Recovery probe first life incomplete")
     expected={(kind,level,rep) for kind in ("kick_forward","kick_backward") for level in range(1,5) for rep in range(64)}
     seen=set();counts=[0,0]
     for r in rows:
         k=(r["kind"],int(r["level"]),int(r["replicate"]))
         if r["specialty"]!="resilience" or k not in expected or k in seen or r["physical_mission_pass"] not in ("True","False"):raise RuntimeError("Invalid recovery probe world")
         seen.add(k);counts[k[2]//32]+=int(r["physical_mission_pass"]=="True")
-    if seen!=expected or q.get("passes")!=counts:raise RuntimeError("Incomplete recovery probe")
+    if seen!=expected or q.get("passes")!=counts or m.get("trials_per_case")!={f"resilience/{kind}/{level}":64 for kind in ("kick_forward","kick_backward") for level in range(1,5)}:raise RuntimeError("Incomplete recovery probe")
     return counts
 
 def lesson_for(root,name,target,commit):
@@ -84,6 +93,7 @@ def lesson_for(root,name,target,commit):
         if old.get("source_commit")!=commit or old.get("student")!=name or old.get("target")!=start:raise RuntimeError("Prior teaching decision differs")
         rec=read(stage_folder(root,name,start)/"training.json")
         if rec.get("source_commit")!=commit or rec.get("student")!=name or rec.get("step")!=start:raise RuntimeError("Prior teaching actor differs")
+        if old!=lesson_for(root,name,start,commit):raise RuntimeError("Prior teaching decision not reproducible")
         prior=old["decision"]["boost"];current=probe_counts(probe_folder(root,name,start),rec["artifact_sha256"],start)
     return dict(source_commit=commit,student=name,start=start,target=target,mode=mode,baseline_passes=parent,prior_passes=current,decision=decision(mode,prior,parent,current))
 

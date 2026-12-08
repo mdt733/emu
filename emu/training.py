@@ -820,7 +820,7 @@ def train(args: TrainingConfig) -> int:
                     if previous_rows else 0)
     # Canonical rollback candidate: never overwrite a stronger existing
     # recovery snapshot after resume/fork.
-    recovery_path = run_dir / 'checkpoints' / ('recovery-school-'+str(args.steps)+'.pkl' if lab_options and lab_options.get('schema') in (school_schema,cold_learning_schema) else 'recovery.pkl')
+    recovery_path = run_dir / 'checkpoints' / ('recovery-school-'+str(args.steps)+'.pkl' if lab_options and lab_options.get('schema') in (school_schema,cold_learning_schema,outcome_schema) else 'recovery.pkl')
     best_recovery_rank = (-1, -1.0)
     if recovery_path.exists():
         try:

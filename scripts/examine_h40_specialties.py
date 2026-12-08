@@ -130,6 +130,10 @@ def allocate(worlds: int = DEFAULT_WORLDS) -> list[Trial]:
     return trials
 
 
+def recovery_trials():
+    cases=[c for c in registered_cases() if c.specialty=="resilience"]
+    return [Trial(i,c,rep) for i,(c,rep) in enumerate((c,rep) for c in cases for rep in range(64))]
+
 def _columns(trials: list[Trial], name: str) -> np.ndarray:
     return np.asarray([getattr(t.case, name) for t in trials],
                       dtype=np.float32)
@@ -301,7 +305,7 @@ def write_zip(output: Path, manifest: dict, rows: list[dict],
         raise FileExistsError(f"Will not overwrite a physical exam: {output}")
     output.parent.mkdir(parents=True, exist_ok=True)
     md = ["# EMU compact physical pulse", "",
-          "Fast 2048-world frozen physical evidence; not endurance certification.",
+          f"Fast {manifest['worlds']}-world frozen physical evidence; not endurance certification.",
           "No composite ranking, optimizer update, or reset-life score.", "",
           "| Specialty | Passed | Survived | Trials |",
           "|---|---:|---:|---:|"]
@@ -344,8 +348,7 @@ def run(*, policy: Path, output: Path, worlds: int = DEFAULT_WORLDS,
         raise ValueError("invalid pulse device/horizon/seed")
     if recovery_only:
         if worlds!=512 or horizon!=600:raise ValueError("Recovery development probe requires 512 worlds and 600 frames")
-        cases=[c for c in registered_cases() if c.specialty=="resilience"]
-        trials=[Trial(i,c,rep) for i,(c,rep) in enumerate((c,rep) for c in cases for rep in range(64))]
+        trials=recovery_trials()
     else:trials = allocate(worlds)
     policy = Path(policy).expanduser().resolve()
     output = Path(output).expanduser().resolve()
@@ -468,7 +471,7 @@ def run(*, policy: Path, output: Path, worlds: int = DEFAULT_WORLDS,
                      mujoco=env.mujoco.mj_versionString()),
         worlds=worlds, assigned_worlds=len(rows), trials_per_case={
             f"{c.specialty}/{c.kind}/{c.level}":
-            sum(t.case == c for t in trials) for c in registered_cases()},
+            sum(t.case == c for t in trials) for c in registered_cases() if any(t.case==c for t in trials)},
         horizon_frames=horizon, horizon_s=horizon*CONTROL_DT,
         seed=seed, backend=jax.default_backend(),
         mjx_compute_wall_s=round(wall, 3),

@@ -67,7 +67,9 @@ def probe(root,name,step,actor,artifact):
             data=list(csv.DictReader(io.StringIO(z.read("worlds.csv").decode())))
         counts=[sum(r["physical_mission_pass"]=="True" for r in data if int(r["replicate"])//32==b) for b in (0,1)]
         write_new(seal,dict(artifact_sha256=artifact,step=step,sha256=sha(p),passes=counts))
-    result=probe_counts(folder,artifact,step)
+    try:result=probe_counts(folder,artifact,step)
+    except Exception:
+        preserve_unsealed(seal);raise
     print("DEVELOPMENT RECOVERY",name,step,result,"/ [256,256]",flush=True)
     return result
 
