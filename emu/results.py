@@ -540,7 +540,7 @@ class StairCreditAudit:
 def make_metrics_row(*, step: int, elapsed: float, wall_fps: float, train_fps: float,
                      reward: float, row: dict[str, Any], report: dict[str, Any], aux: dict[str, Any],
                      nan_grad_skips: int, num_envs: int, jax_backend: str, perf_row: dict[str, Any],
-                     rollout_steps: int, base_lr: float) -> dict[str, Any]:
+                     rollout_steps: int, base_lr: float, school_replay_metrics: bool = False, cold_retention_metrics: bool = False) -> dict[str, Any]:
     """Canonical metrics.csv schema for periodic and final rows."""
     return {
         'step': step, 'elapsed_s': elapsed, 'steps_per_sec': wall_fps, 'train_steps_per_sec': train_fps,
@@ -560,6 +560,12 @@ def make_metrics_row(*, step: int, elapsed: float, wall_fps: float, train_fps: f
         'ppo_adv_tail_frac': float(np.asarray(aux.get('adv_tail_frac', 0.0))),
         'explained_variance': float(np.asarray(aux.get('explained_variance', 0.0))),
         'exploration_std_mean': float(np.asarray(aux.get('exploration_std_mean', 0.0))),
+        # School memory can be empty at birth and nonempty at a later
+        # stage. Reserve its column from the first log row; legacy runs
+        # retain their existing schema. Zero means no replay loss applied.
+        **({'lab_replay_loss':float(np.asarray(aux.get('lab_replay_loss',0.)))}
+           if school_replay_metrics or 'lab_replay_loss' in aux else {}),
+        **({k:float(np.asarray(aux.get(k,0.))) for k in sorted(('retention_loss','retention_mse','retention_worst_mse','retention_excess',*('retention_mse_'+f for f in ('control','command','slope','recovery','uphill','downhill'))))} if cold_retention_metrics else {k:float(np.asarray(v)) for k,v in sorted(aux.items()) if k.startswith('retention_')}),
         'nan_grad_skips_total': nan_grad_skips,
         **perf_row,
     }

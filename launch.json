@@ -1,0 +1,23 @@
+{
+  "schema": "emu.launch.v1",
+  "id": "live-state-classroom-v1",
+  "title": "EMU · live-state classroom — acquire support transfer",
+  "description": "Matched fresh-only vs reverse PPO from successful S. New 28–48 mm movement discovery, physically audited full-state captures, 25% fresh worlds in early reverse lessons, all fresh final lesson. 37.75M PPO, held-out fresh exams and separate autonomous faculty.",
+  "module": "scripts.live_state_classroom",
+  "args": [
+    "--root",
+    "{study_root}",
+    "--parent-root",
+    "{parent_root}"
+  ],
+  "parent_study": "outcome-school-v1-78700c2715859",
+  "result": "results-live-state-classroom-v1.zip",
+  "worlds": 96,
+  "students": [
+    "reverse",
+    "fresh"
+  ],
+  "parent_step": 0,
+  "target_step": 18874368,
+  "profile": "h40-spring-only"
+}

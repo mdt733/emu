@@ -71,10 +71,22 @@ def main():
     p.add_argument("--stair-survival-curriculum",action="store_true",
                    help="compile survival-aware full first-life Academy, its safe-cross evidence and protected ordinary births")
     p.add_argument("--full-update",action="store_true")
+    p.add_argument("--live-uphill-smoke",action="store_true",
+                   help="active fixed-height uphill reference/practice prism acceptance")
+    from emu.live_skill_uphill import UPHILL_PROFILES, DISCOVERY_PROFILES, uphill_share_cap
+    p.add_argument("--uphill-profile",choices=UPHILL_PROFILES,default="ladder")
+    p.add_argument("--novice-fall-relief",action="store_true")
+    p.add_argument("--school-tall-smoke",action="store_true")
+    p.add_argument("--retention-smoke",action="store_true",help="Exercise real protected PPO gradient and faster registered practice")
+    p.add_argument("--movement-lab-smoke",action="store_true",help="Bounded varied clearance, raised std and replay gradient acceptance")
+    p.add_argument("--recovery-reference-share",type=float,default=.15)
+    p.add_argument("--recovery-practice-share",type=float,default=.15)
+    p.add_argument("--live-recovery-smoke",action="store_true",
+                   help="actual mature fixed reference and targeted practice births and PPO")
     p.add_argument("--abc-refresher-smoke",action="store_true",
                    help="matched real 2048-world clean refresher birth acceptance")
     p.add_argument("--benchmark-updates",type=int,default=1,
-                   help="1..8 full PPO updates; report synchronized steady FPS "
+                   help="1..16 full PPO updates; report synchronized steady FPS "
                         "after the first compilation; no checkpoint")
     p.add_argument("--profile-rollout",action="store_true",
                    help="independently time the exact 32-frame training rollout "
@@ -95,6 +107,9 @@ def main():
                         "allocations, XLA buffer analysis and full rollout "
                         "array shapes in DIR; requires --profile-rollout")
     a=p.parse_args()
+    if a.retention_smoke and not a.movement_lab_smoke:p.error("Retention needs movement lab smoke")
+    if a.movement_lab_smoke and (a.uphill_profile!="scaffold-transfer" or not a.live_uphill_smoke or not a.full_update):
+        p.error("Movement lab smoke requires full transfer classroom acceptance")
     if not a.prisms:
         p.error("The active EMU simulator is prism-only; pass --prisms")
     if a.worlds<4 or not 1<=a.frames<=20:p.error("Need >=4 worlds, 1..20 frames")
@@ -106,17 +121,36 @@ def main():
     if (a.solver_ls_iterations is not None and
             not 1<=a.solver_ls_iterations<=100):
         p.error("--solver-ls-iterations must be 1..100")
-    if a.full_update and (a.worlds not in (1024,2048) or not a.ppo or a.device=="cpu"):
-        p.error("--full-update requires --worlds 1024 or 2048, --device cuda --ppo")
-    if (not 1<=a.benchmark_updates<=8 or
+    if a.full_update and (a.worlds not in (1024,2048,4096) or not a.ppo or a.device=="cpu"):
+        p.error("--full-update requires --worlds 1024, 2048 or 4096, --device cuda --ppo")
+    if (not 1<=a.benchmark_updates<=16 or
             (a.benchmark_updates>1 and not a.full_update)):
-        p.error("--benchmark-updates must be 1..8 and >1 requires --full-update")
+        p.error("--benchmark-updates must be 1..16 and >1 requires --full-update")
     if a.abc_refresher_smoke and (not a.full_update or a.worlds!=2048 or not a.stair_survival_curriculum):
         p.error("ABC smoke requires 2048-world full-update survival school")
+    if a.live_recovery_smoke and (not a.full_update or a.worlds!=4096 or
+            not a.stair_survival_curriculum or a.abc_refresher_smoke or a.benchmark_updates<5):
+        p.error("Live recovery smoke needs 4096-world full-update survival school and >=5 updates")
+    if a.live_uphill_smoke and (not a.full_update or a.worlds!=4096 or
+            not a.stair_survival_curriculum or a.abc_refresher_smoke or
+            a.benchmark_updates<12):
+        p.error("Live uphill smoke needs 4096-world full-update survival school and >=12 updates")
     if a.profile_rollout and (not a.full_update or a.benchmark_updates<3):
         p.error("--profile-rollout requires --ppo --full-update and --benchmark-updates >=3")
     if a.gpu_audit_dir and not a.profile_rollout:
         p.error("--gpu-audit-dir requires --profile-rollout and full 2048/1024-world PPO")
+    import faulthandler
+    if a.novice_fall_relief and (not a.live_uphill_smoke or a.uphill_profile!="engagement"):
+        p.error("Novice relief smoke requires engagement uphill smoke")
+    from emu.live_skill_reference import valid_recovery_shares
+    if not valid_recovery_shares(a.recovery_reference_share,a.recovery_practice_share):
+        p.error("Invalid recovery classroom budget")
+    if a.live_recovery_smoke and not (a.recovery_reference_share>0 and a.recovery_practice_share>0):
+        p.error("Recovery smoke needs both fixed cohorts")
+    live_smoke=a.live_recovery_smoke or a.live_uphill_smoke
+    if live_smoke:
+        print("STUDIO PREFLIGHT initializing CUDA and physical geometry (15-minute watchdog)",flush=True)
+        faulthandler.dump_traceback_later(900,exit=True)
     os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE","false")
     from emu.ppo import configure_jax
     configure_jax("cuda" if a.device=="gpu" else a.device)
@@ -168,6 +202,15 @@ def main():
         science_followthrough_bonus=7.,retention_share=.30,
         academy_course_episode_frames=1200)
         if a.stair_survival_curriculum else {})
+    if a.live_recovery_smoke:
+        school_kwargs.update(skill_reference_recovery_share=a.recovery_reference_share,
+                             skill_practice_recovery_share=a.recovery_practice_share)
+    if a.live_uphill_smoke:
+        share=uphill_share_cap(a.uphill_profile)
+        school_kwargs.update(live_skill_observer=True,skill_uphill_reference_share=share,
+                             skill_uphill_practice_share=share,skill_adaptive_uphill=a.uphill_profile not in DISCOVERY_PROFILES,
+                             skill_uphill_profile=a.uphill_profile,
+                             skill_novice_fall_relief=a.novice_fall_relief)
     env=EmuMJXEnv(
         robot_xml_path,num_envs=a.worlds,seed=a.seed,max_episode_steps=700,
         terrain_step_max_m=(.055 if a.stair_survival_curriculum else .08),
@@ -184,6 +227,21 @@ def main():
                 academy_height_up_m=.02,academy_height_down_m=.03,
                 focus_weight_step=1.,academy_episode_probability=1.,
                 athletic_rehearsal_frac=0.)
+    if a.live_recovery_smoke:
+        params.update({f"skill_practice_weight_{i}":1./6 for i in range(6)})
+    if a.live_uphill_smoke and a.uphill_profile not in DISCOVERY_PROFILES:
+        params.update({f"skill_uphill_weight_{i}":1./6 for i in range(6)})
+        params.update({f"skill_uphill_stage_{i}":float((2,4,5)[i%3] if a.uphill_profile=="engagement" else 2) for i in range(6)})
+        params.update({f"skill_uphill_bonus_{i}":4. for i in range(6)})
+    if a.movement_lab_smoke:env.movement_lab_lift=True
+    if a.school_tall_smoke:
+        if not a.movement_lab_smoke:raise ValueError("Tall school smoke needs combined acceptance")
+        from emu.school import practice_for,TARGET
+        env.skill_uphill_practice_heights=practice_for(TARGET)
+    if a.retention_smoke:
+        from emu.skill_retention import HEIGHTS,SPEEDS
+        env.skill_uphill_practice_heights=tuple(h/1000 for h in HEIGHTS)
+        env.skill_uphill_practice_speeds=SPEEDS
     packet=env.params_array(params)
     state,obs=env.reset(params)
     if a.abc_refresher_smoke:
@@ -214,6 +272,95 @@ def main():
         assert not np.any(mask & np.asarray(clean.academy_active))
         print("ABC GPU clean births PASS:",int(mask.sum()),"of",a.worlds,flush=True)
         del old,old_obs,clean,clean_obs
+
+    if a.live_recovery_smoke:
+        from emu.live_skill_reference import REFERENCE_KICKS_MPS
+        from emu.environment import T
+        ordinary=dict(params,focus_weight_step=.50,focus_weight_resilience=.50)
+        old,old_obs=env.reset(ordinary)
+        old_ids=np.asarray(old.skill_reference_id)
+        old_obs_host=np.asarray(old_obs)
+        del old,old_obs
+        live_ppo_params=dict(ordinary,**{f"skill_practice_weight_{i}":
+                                      (7./12 if i==0 else 1./12) for i in range(6)})
+        new,new_obs=env.reset(live_ppo_params)
+        ids=np.asarray(new.skill_reference_id)
+        fixed=(ids>=0)&(ids<6); practice=ids>=6; active=ids>=0
+        assert fixed.any() and practice.any() and set(ids[fixed])==set(range(6))
+        np.testing.assert_array_equal(old_ids[fixed],ids[fixed])
+        np.testing.assert_array_equal((old_ids>=0)&(old_ids<6),fixed)
+        np.testing.assert_array_equal(old_ids>=6,practice)
+        np.testing.assert_array_equal(old_obs_host[~practice],np.asarray(new_obs)[~practice])
+        for name in ("carpet_up","carpet_down","carpet_slope","carpet_xprofile","carpet_yprofile"):
+            assert np.all(np.asarray(getattr(new,name))[active]==0.),name
+        assert not np.asarray(new.academy_active)[active].any()
+        assert not np.asarray(new.cross_stair_birth)[active].any()
+        assert np.all(np.asarray(new.step_i)[active]==0)
+        np.testing.assert_allclose(np.asarray(new.data.qvel)[active,0]-.16,
+            np.asarray(REFERENCE_KICKS_MPS)[ids[active]%6],atol=1e-5)
+        np.testing.assert_allclose(np.asarray(new.data.qvel)[active,1:6],0.,atol=1e-5)
+        np.testing.assert_allclose(np.asarray(new.task)[active,T.sensor_scale],1.,atol=1e-6)
+        print("LIVE RECOVERY GPU birth isolation PASS:",int(fixed.sum()),int(practice.sum()),flush=True)
+        del new,new_obs,old_obs_host
+
+    if a.live_uphill_smoke:
+        from emu.live_skill_uphill import uphill_heights,practice_heights,assigned_height,UP_DISCOVERY_SPEEDS,UP_LIFT_TARGETS_M,UP_APPROACH_M,UP_VX
+        UP_HEIGHTS_M=uphill_heights(a.uphill_profile)
+        from emu.environment import T
+        ids=np.asarray(state.skill_uphill_id); active=ids>=0
+        assert set(ids)==set(range(-1,12))
+        assert np.all(np.asarray(state.academy_active)[active])
+        assert np.all(np.asarray(state.step_i)[active]==0)
+        np.testing.assert_allclose(np.asarray(state.academy_birth_lip_m)[active],
+            assigned_height(np,ids[active],UP_HEIGHTS_M,env.skill_uphill_practice_heights),atol=5e-5)
+        if a.uphill_profile=="scaffold-transfer":
+            from emu.scaffold_transfer import audit_reset_geometry
+            seen=audit_reset_geometry(ids,state.skill_transfer_birth_variant,state.data.qpos)
+            print("TRANSFER reset pose and fixed reference isolation PASS:",seen,flush=True)
+        else:
+            np.testing.assert_allclose(np.asarray(state.data.qpos)[active,:2],
+                np.broadcast_to([TILE_M-UP_APPROACH_M,.5*TILE_M],(int(active.sum()),2)),atol=1e-6)
+        speeds=np.asarray(state.task)[:,T.vx]
+        if a.uphill_profile in DISCOVERY_PROFILES:
+            np.testing.assert_allclose(speeds[(ids>=0)&(ids<6)],UP_VX,atol=1e-6)
+            for case in range(6,12):
+                for vx in getattr(env,"skill_uphill_practice_speeds",UP_DISCOVERY_SPEEDS):
+                    assert np.any((ids==case)&np.isclose(speeds,vx,atol=1e-6)),(case,vx)
+            assert not np.asarray(state.skill_uphill_birth_bonus).any()
+            lifts=np.asarray(state.task)[:,T.step_height]
+            np.testing.assert_allclose(lifts[(ids>=0)&(ids<6)],.012,atol=1e-6)
+            varied_lift=a.uphill_profile=="lift-discovery" or a.movement_lab_smoke
+            for target in (UP_LIFT_TARGETS_M if varied_lift else (.012,)):
+                assert np.any((ids>=6)&np.isclose(lifts,target,atol=1e-6))
+            if not varied_lift:
+                np.testing.assert_allclose(lifts[ids>=6],.012,atol=1e-6)
+        else:
+            np.testing.assert_allclose(speeds[active],UP_VX,atol=1e-6)
+        for field in ("carpet_up","carpet_down","carpet_slope","carpet_yprofile"):
+            assert np.all(np.asarray(getattr(state,field))[active]==0.),field
+        if a.uphill_profile not in DISCOVERY_PROFILES:
+            # Reallocate practice and fade credit, without changing fixed births.
+            fixed=(ids>=0)&(ids<6); practice=ids>=6
+            changed=dict(params,**{f"skill_uphill_weight_{i}":(7./12 if i==4 else 1./12) for i in range(6)},
+                         **{f"skill_uphill_bonus_{i}":1. for i in range(6)})
+            changed_state,changed_obs=env.reset(changed)
+            changed_ids=np.asarray(changed_state.skill_uphill_id)
+            np.testing.assert_array_equal(fixed,(changed_ids>=0)&(changed_ids<6))
+            np.testing.assert_array_equal(ids[fixed],changed_ids[fixed])
+            np.testing.assert_array_equal(practice,changed_ids>=6)
+            np.testing.assert_array_equal(np.asarray(obs)[~practice],np.asarray(changed_obs)[~practice])
+            assert np.all(np.asarray(state.skill_uphill_birth_bonus)[practice]==4.)
+            assert np.all(np.asarray(changed_state.skill_uphill_birth_bonus)[practice]==1.)
+            assert not np.asarray(changed_state.skill_uphill_birth_bonus)[~practice].any()
+            if a.uphill_profile=="engagement":
+                birth_stages=np.asarray(state.skill_uphill_birth_stage)
+                assert not birth_stages[~practice].any()
+                np.testing.assert_array_equal(birth_stages[practice],
+                    np.asarray([2,4,5,2,4,5])[ids[practice]%6])
+                print("ENGAGEMENT GPU birth stage isolation PASS",flush=True)
+            del changed_state,changed_obs
+        print("LIVE UPHILL GPU exact signed prism births PASS:",
+            int(((ids>=0)&(ids<6)).sum()),int((ids>=6).sum()),flush=True)
 
     if obs.shape!=(a.worlds,360):
         raise RuntimeError(f"Invalid 360-input contract: {obs.shape}")
@@ -344,21 +491,201 @@ def main():
             raise RuntimeError('Survival school escaped nominal 40mm ordinary cap')
         print("SURVIVAL SCHOOL physical metrics and nominal cap PASS",flush=True)
     if a.ppo:
+        # Geometry probe worlds are not PPO worlds. Drop their large data
+        # trees before compiling the 4096-world learner to avoid a false
+        # VRAM failure caused by smoke-only simultaneous allocations.
+        lab_kwargs={}
+        if a.movement_lab_smoke:
+            # Smoke-only real reset observations and synthetic bounded targets.
+            # No checkpoint, no research demonstrations are manufactured.
+            lab_kwargs=dict(exploration_floor=.10 if a.retention_smoke else .22,lab_replay=(np.asarray(obs[:256]),np.full((256,6),.15,np.float32),np.full(256,.30,np.float32)))
+            if a.retention_smoke:
+                from emu.skill_retention import FAMILIES,ANCHOR_ROWS
+                ao=np.asarray(obs[:len(FAMILIES)*ANCHOR_ROWS]).reshape(len(FAMILIES),ANCHOR_ROWS,360)
+                lab_kwargs["retention_anchor"]=(ao,np.full((len(FAMILIES),ANCHOR_ROWS,6),.3,np.float32),.30,2.)
+        del state,obs,out,safe_data,relocated,blocked,blocked_data,edge_data,edge_shifted
+        import gc
+        gc.collect()
         from emu.ppo import make_trainer
+        from emu.training_config import ppo_minibatches_for_envs
         trainer=make_trainer(env,seed=a.seed,lr=2e-4,
              rollout=32 if a.full_update else 2,
              epochs=4 if a.full_update else 1,
-             minibatches=8 if a.full_update else 1)
+             minibatches=ppo_minibatches_for_envs(a.worlds) if a.full_update else 1,**lab_kwargs)
         # In ABC acceptance the genuine PPO update must include active
         # clean, shared-stair and Academy cohorts, not merely compile an
         # inactive branch after an isolated reset probe.
-        if a.abc_refresher_smoke:
-            packet=env.params_array(abc_ppo_params)
-        initial=trainer["make_initial_state"](abc_ppo_params if a.abc_refresher_smoke else params)
+        active_params=(abc_ppo_params if a.abc_refresher_smoke else
+                       live_ppo_params if a.live_recovery_smoke else params)
+        if a.uphill_profile in ("scaffold-control","scaffold-train","scaffold-adaptive","scaffold-transfer"):
+            from emu.robot_weight import check_audit
+            bw=check_audit(env.scaffold_weight_audit)
+            assert 1.94<=.50*bw<=3.22 and .776<=.20*bw<=1.29
+            if a.uphill_profile in ("scaffold-adaptive","scaffold-transfer"):
+                from emu.adaptive_scaffold import AdaptiveScaffold, KEY
+                adaptive_smoke_teacher=AdaptiveScaffold()
+                active_params=dict(active_params,**{KEY:adaptive_smoke_teacher.packet()})
+                smoke_doses=set()
+                smoke_variants=set()
+            else:
+                active_params=dict(active_params,skill_scaffold_gain=float(a.uphill_profile=="scaffold-train"))
+        packet=env.params_array(active_params)
+        initial=trainer["make_initial_state"](active_params)
+        reference_verdicts=[0,0]
+        live_observer=None
+        if a.live_recovery_smoke or a.live_uphill_smoke:
+            import tempfile
+            from emu.capability_field import CapabilityField, RECOVERY_BINS, EDGE_DIRS
+            from emu.live_skill_observer import LiveSkillObserver
+            from emu.live_skill_teacher import RecoveryTeacher
+            from emu.live_skill_uphill_teacher import UphillTeacher
+            from emu.contracts import CONTROL_DT
+            live_temp=tempfile.TemporaryDirectory(prefix="emu-live-smoke-")
+            live_field=CapabilityField()
+            live_observer=LiveSkillObserver(live_temp.name,start_step=0,worlds=a.worlds,
+                field_shape=live_field.shape,field_bounds=live_field.bounds,
+                recovery_bins=RECOVERY_BINS,edge_directions=EDGE_DIRS,
+                source_commit="bounded_gpu_acceptance",uphill_profile=a.uphill_profile,
+                practice_override=env.skill_uphill_practice_heights if a.school_tall_smoke or a.retention_smoke else None,
+                speed_override=getattr(env,"skill_uphill_practice_speeds",None))
+            if a.uphill_profile in ("scaffold-control","scaffold-train","scaffold-adaptive","scaffold-transfer"):
+                live_observer.header["scaffold_weight_audit"]=env.scaffold_weight_audit
+            if a.movement_lab_smoke:
+                live_observer.header["movement_lab"]={"vary_lift":True,"smoke_only":True}
+                live_observer.header["uphill_practice_lift_commands_m"]=[.012,.036,.060]
+            live_teachers=[]
+            if a.live_recovery_smoke: live_teachers.append(RecoveryTeacher())
+            if a.live_uphill_smoke and a.uphill_profile not in DISCOVERY_PROFILES: live_teachers.append(UphillTeacher(a.uphill_profile))
+        def check_observer(metrics,step):
+            if live_observer is None:
+                return
+            host=jax.device_get(metrics)
+            counts=live_observer.observe(host,step=step)
+            live_field.update_from_rollout(host,step=step,control_dt=CONTROL_DT,
+                event_sink=live_observer.field_events)
+            for teacher in live_teachers:
+                teacher.observe(counts if isinstance(teacher,RecoveryTeacher) else
+                    live_observer.last_uphill_counts,a.worlds*32)
+            live_observer.flush()
+        uphill_verdicts=np.zeros((2,6),dtype=np.int64)
+        uphill_survivors=np.zeros((2,6),dtype=np.int64)
+        relief_falls=0
+        ordinary_falls=0
+        def check_uphill_metrics(metrics):
+            nonlocal relief_falls,ordinary_falls
+            if not a.live_uphill_smoke:
+                return
+            keys=("skill_uphill_id","skill_first_birth_lip_m","episode_done","episode_length",
+                  "episode_fell","reward_uphill_prerequisite","skill_uphill_birth_stage",
+                  "skill_uphill_birth_bonus","skill_stair_first_support",
+                  "skill_stair_each_foot_five","skill_stair_traversed")
+            if a.novice_fall_relief:
+                keys+=("skill_fall_relief","skill_full_fall_payment","reward_weighted_fall_penalty","skill_physics_diverged")
+            m={k:np.asarray(v) for k,v in jax.device_get({k:metrics[k] for k in keys}).items()}
+            ids=m["skill_uphill_id"]; active=ids>=0
+            if a.novice_fall_relief:
+                fell=m["episode_fell"]>.5
+                eligible=(ids>=6)&(m["skill_uphill_birth_stage"]>0)&(m["skill_uphill_birth_bonus"]>0)&~(m["skill_physics_diverged"]>.5)
+                scale=np.where(eligible,1.-.9*m["skill_uphill_birth_bonus"]/4.,1.)
+                full=np.where(fell,-(65.+.1*np.maximum(0.,700.-m["episode_length"])),0.)
+                np.testing.assert_allclose(m["skill_full_fall_payment"],full,atol=2e-5)
+                np.testing.assert_allclose(m["reward_weighted_fall_penalty"],full*scale,atol=2e-5)
+                np.testing.assert_allclose(m["skill_fall_relief"],full*scale-full,atol=2e-5)
+                assert np.all(m["episode_done"][fell]>.5)
+                relief_falls+=int((fell & eligible).sum())
+                ordinary_falls+=int((fell & ~eligible).sum())
+            assert ids.shape==(32,a.worlds) and active.any()
+            np.testing.assert_allclose(m["skill_first_birth_lip_m"][active],
+                assigned_height(np,ids[active].astype(int),UP_HEIGHTS_M,env.skill_uphill_practice_heights),atol=5e-5)
+            if a.uphill_profile in DISCOVERY_PROFILES:
+                extra={k:np.asarray(v) for k,v in jax.device_get({k:metrics[k] for k in (
+                    "skill_style_removed","reward_weighted_clearance","reward_weighted_smoothness")}).items()}
+                removed=extra["skill_style_removed"]
+                assert np.all(removed>=0.) and not removed[ids<6].any()
+                if a.uphill_profile=="style-discovery":
+                    assert np.any(removed[ids>=6]>0.)
+                    assert not extra["reward_weighted_clearance"][ids>=6].any()
+                    assert not extra["reward_weighted_smoothness"][ids>=6].any()
+                else: assert not removed.any()
+            if a.uphill_profile in ("scaffold-control","scaffold-train","scaffold-adaptive","scaffold-transfer"):
+                aid={k:np.asarray(v) for k,v in jax.device_get({k:metrics[k] for k in (
+                    "skill_scaffold_gain","skill_scaffold_x_bw","skill_scaffold_z_bw","skill_scaffold_wrench_error_bw")}).items()}
+                x,z,g=aid["skill_scaffold_x_bw"],aid["skill_scaffold_z_bw"],aid["skill_scaffold_gain"]
+                if a.uphill_profile in ("scaffold-adaptive","scaffold-transfer"):
+                    from emu.adaptive_scaffold import decode
+                    code=np.asarray(jax.device_get(metrics["skill_scaffold_birth_code"]))
+                    u,f=decode(np,code)
+                    np.testing.assert_array_equal(g,np.maximum(u,f))
+                    assert np.all(code[ids<6]==-1)
+                    assert np.all(code[ids>=6]>=0)
+                    from emu.scaffold_school import bridge_envelope,episode_gain
+                    pre_x=np.asarray(jax.device_get(metrics["skill_scaffold_pre_x"]))
+                    expected=np.where(ids>=6,bridge_envelope(np,pre_x)*episode_gain(np,m["episode_length"]-1),0.)
+                    np.testing.assert_allclose(z,.50*u*expected,atol=1e-6,rtol=0)
+                    assert np.all(x<=.20*f*expected+1e-6)
+                    birth=(ids[1:]>=6)&(m["episode_length"][1:]==1)
+                    generation=active_params[KEY][0][2]
+                    assert np.all(code[1:][birth]//25==generation)
+                    if generation==1: assert np.all(code[1:][birth]%25==0)
+                    else: assert np.all(np.isin(code[ids>=6]%25,[0,19,23,24]))
+                    smoke_doses.update(np.unique(code[ids>=6]%25).tolist())
+                    if a.uphill_profile=='scaffold-transfer':
+                        from emu.scaffold_transfer import audit_variant
+                        names=('skill_transfer_birth_variant','skill_transfer_pre_y','skill_transfer_pre_qw','skill_transfer_pre_qz','skill_scaffold_pre_x')
+                        tm={k:np.asarray(jax.device_get(metrics[k])) for k in names}
+                        variants=audit_variant(tm,ids,m['episode_done']>.5,m['episode_length']-1,None)
+                        smoke_variants.update(np.unique(variants[ids>=6]).tolist())
+                else:
+                    assert np.all(g==active_params["skill_scaffold_gain"])
+                    u=f=g
+                assert np.all(x>=0.) and np.all(x<=.20*f+1e-6)
+                assert np.all(z>=0.) and np.all(z<=.50*u+1e-6)
+                assert not x[ids<6].any() and not z[ids<6].any()
+                assert not x[m["episode_length"]>200].any() and not z[m["episode_length"]>200].any()
+                assert np.max(aid["skill_scaffold_wrench_error_bw"])<=1e-5
+                if a.uphill_profile in ("scaffold-adaptive","scaffold-transfer"):
+                    if active_params[KEY][0][2]==0: assert np.any(z>0.)
+                elif active_params["skill_scaffold_gain"]>0.:assert np.any(z>0.)
+                else:assert not x.any() and not z.any()
+            credit=m["reward_uphill_prerequisite"]
+            assert np.all((credit==0.)|(credit==m["skill_uphill_birth_bonus"]))
+            assert not m["skill_uphill_birth_bonus"][ids<6].any()
+            assert not credit[ids<6].any() and not credit[m["episode_fell"]>.5].any()
+            done=active & (m["episode_done"]>.5)
+            survived=done & (m["episode_fell"]<.5)
+            assert np.all(m["episode_length"][done]<=350)
+            assert np.all(m["episode_length"][survived]==350)
+            assert np.all(m["skill_stair_traversed"][done]<=m["skill_stair_each_foot_five"][done])
+            assert np.all(m["skill_stair_each_foot_five"][done]<=m["skill_stair_first_support"][done])
+            for i,mask in enumerate(((ids>=0)&(ids<6),ids>=6)):
+                for case in range(6):
+                    selected=mask & (ids%6==case)
+                    uphill_verdicts[i,case]+=int((done & selected).sum())
+                    uphill_survivors[i,case]+=int((survived & selected).sum())
+        def check_live_metrics(metrics):
+            if not a.live_recovery_smoke:
+                return
+            keys=("skill_reference_id","episode_done","episode_fell","episode_length",
+                  "skill_birth_vx_error","skill_birth_vy_error","skill_reference_settled")
+            m={k:np.asarray(v) for k,v in jax.device_get({k:metrics[k] for k in keys}).items()}
+            ids=m["skill_reference_id"]; active=ids>=0
+            assert active.any() and ids.shape==(32,a.worlds)
+            np.testing.assert_allclose(m["skill_birth_vx_error"][active],
+                np.asarray(REFERENCE_KICKS_MPS)[ids[active].astype(int)%6],atol=1e-5)
+            np.testing.assert_allclose(m["skill_birth_vy_error"][active],0.,atol=1e-5)
+            done=active & (m["episode_done"]>.5)
+            survived=done & (m["episode_fell"]<.5)
+            assert np.all(m["episode_length"][done]<=150)
+            assert np.all(m["episode_length"][survived]==150)
+            reference_verdicts[0]+=int((done & (ids<6)).sum())
+            reference_verdicts[1]+=int((done & (ids>=6)).sum())
         initial_leaves=jax.tree_util.tree_leaves(jax.device_get(initial.params))
         initial_actor=jax.tree_util.tree_leaves(jax.device_get(initial.params["pi"]))
+        if live_smoke:
+            print("STUDIO PREFLIGHT starting update 1 (compile + execution)",flush=True)
+            faulthandler.dump_traceback_later(900,exit=True)
         start_update=time.perf_counter()
-        updated,rollout_metrics,diag,_,_=trainer["train_update"](
+        updated,rollout_metrics,diag,raw_obs,previous_policy=trainer["train_update"](
              initial,packet,jnp.zeros((360,),dtype=jnp.float32),
              jnp.ones((360,),dtype=jnp.float32),jnp.asarray(.25,jnp.float32))
         # Device transfer synchronizes the asynchronous XLA update. Include
@@ -394,6 +721,31 @@ def main():
                         assert not values.any()
             print("ABC GPU active PPO cohort PASS: clean/mixed/Academy fractions",
                   float(clean.mean()),float(stairs.mean()),float(academy.mean()),flush=True)
+        # The smoke does not need the pre-update full MJX state or
+        # the 131072 x 360 raw observation matrix after the update.
+        # Retaining them into the next update increases live VRAM.
+        if a.movement_lab_smoke:
+            replay_loss=float(np.asarray(diag["lab_replay_loss"]))
+            assert np.isfinite(replay_loss) and replay_loss>0.
+            assert float(np.asarray(diag["exploration_std_mean"]))>=(.09999 if a.retention_smoke else .21999)
+            if a.retention_smoke:
+                assert np.isfinite(float(np.asarray(diag["retention_loss"]))) and float(np.asarray(diag["retention_loss"]))>0.
+                assert np.isfinite(float(np.asarray(diag["retention_worst_mse"])))
+                print("RETENTION protected PPO acceptance PASS",float(np.asarray(diag["retention_loss"])),flush=True)
+            print("MOVEMENT LAB replay gradient and raised exploration PASS",replay_loss,flush=True)
+        last=updated
+        del initial,updated,raw_obs,previous_policy,diag
+        if live_smoke:
+            print("STUDIO PREFLIGHT update 1: transferring diagnostics",flush=True)
+            rollout_metrics=jax.device_get(rollout_metrics)
+        check_live_metrics(rollout_metrics)
+        check_uphill_metrics(rollout_metrics)
+        check_observer(rollout_metrics,a.worlds*32)
+        del rollout_metrics
+        gc.collect()
+        if live_smoke:
+            faulthandler.cancel_dump_traceback_later()
+            print('STUDIO PREFLIGHT allocator after update 1:',_memory_counters(jax.devices('gpu')[0]),flush=True)
         rollout_frames=32 if a.full_update else 2
         first_update_world_steps=a.worlds*rollout_frames
         print("real batched PPO training update PASS; "
@@ -405,21 +757,83 @@ def main():
         # performance. Subsequent calls use the SAME 2048x32 rollout and
         # real four-epoch PPO, synchronized before reading each elapsed time.
         # This mode never writes a checkpoint or launches an overnight run.
+        if a.live_recovery_smoke or a.live_uphill_smoke:
+            print(f'STUDIO PREFLIGHT 1/{a.benchmark_updates}',flush=True)
         steady_update_times=[]
         physics_summary={}
         if a.benchmark_updates>1:
-            last=updated
             final_steady_metrics=None
             for i in range(1,a.benchmark_updates):
+                if a.uphill_profile in ("scaffold-control","scaffold-train","scaffold-adaptive","scaffold-transfer") and i==6:
+                    if a.uphill_profile in ("scaffold-adaptive","scaffold-transfer"):
+                        # Change only next births. Existing lives retain their dose.
+                        active_params=dict(active_params,**{KEY:[[0,0,1] for _ in range(6)]})
+                    else:
+                        active_params=dict(active_params,skill_scaffold_gain=0.)
+                    packet=env.params_array(active_params)
+                if a.live_uphill_smoke and a.uphill_profile not in DISCOVERY_PROFILES and i==6:
+                    # A real teacher change during active lives: existing birth
+                    # credit is retained, subsequent births receive faded credit.
+                    # Preserve the actual mixed role/recovery packet when both
+                    # fixed lesson families share this compiled learner.
+                    packet=env.params_array(dict(active_params,**{k:v for k,v in changed.items()
+                        if k.startswith('skill_uphill_')}))
+                if live_smoke:
+                    print(f"STUDIO PREFLIGHT starting update {i+1}/{a.benchmark_updates}",flush=True)
+                    faulthandler.dump_traceback_later(300,exit=True)
                 start_steady=time.perf_counter()
-                nxt,steady_metrics,_,_,_=trainer["train_update"](
+                nxt,steady_metrics,steady_diag,raw_obs,previous_policy=trainer["train_update"](
                     last,packet,jnp.zeros((360,),dtype=jnp.float32),
                     jnp.ones((360,),dtype=jnp.float32),
                     jnp.asarray(.25,jnp.float32))
                 jax.block_until_ready((nxt.obs,nxt.params["pi"][-1]["w"]))
                 steady_update_times.append(time.perf_counter()-start_steady)
                 last=nxt
-                final_steady_metrics=steady_metrics
+                del nxt,steady_diag,raw_obs,previous_policy
+                if live_smoke:
+                    print(f"STUDIO PREFLIGHT update {i+1}: GPU execution finished; transferring diagnostics",flush=True)
+                    steady_metrics=jax.device_get(steady_metrics)
+                    print(f"STUDIO PREFLIGHT update {i+1}: checking observer and teacher",flush=True)
+                check_live_metrics(steady_metrics)
+                check_uphill_metrics(steady_metrics)
+                check_observer(steady_metrics,(i+1)*a.worlds*32)
+                if i==a.benchmark_updates-1:
+                    final_steady_metrics=steady_metrics
+                del steady_metrics
+                gc.collect()
+                if live_smoke:
+                    print(f'STUDIO PREFLIGHT allocator after update {i+1}:',_memory_counters(jax.devices('gpu')[0]),flush=True)
+                    faulthandler.cancel_dump_traceback_later()
+                    print(f'STUDIO PREFLIGHT {i+1}/{a.benchmark_updates}',flush=True)
+            if live_observer is not None:
+                print("STUDIO PREFLIGHT final evidence and teacher restoration checks",flush=True)
+                faulthandler.dump_traceback_later(300,exit=True)
+                live_observer.flush(force=True,reason="acceptance_end")
+                step=a.benchmark_updates*a.worlds*32
+                for teacher in live_teachers:
+                    restored=type(teacher).from_state_dict(teacher.state_dict(step),step)
+                    assert restored.state_dict(step)==teacher.state_dict(step)
+                if a.uphill_profile in ("scaffold-adaptive","scaffold-transfer"):
+                    assert smoke_doses=={0,19,23,24},smoke_doses
+                    if a.uphill_profile=="scaffold-transfer":
+                        assert 0 in smoke_variants and len(smoke_variants)>1,smoke_variants
+                        print("TRANSFER actual nominal and varied birth geometry PASS",sorted(smoke_variants),flush=True)
+                    assert adaptive_smoke_teacher.from_state_dict(adaptive_smoke_teacher.state_dict(step),step).state_dict(step)==adaptive_smoke_teacher.state_dict(step)
+                    print("ADAPTIVE SCAFFOLD birth-locked dose and zero-birth switch PASS",flush=True)
+                print("LIVE GPU actual-rollout observer, capability field and teacher state PASS",flush=True)
+                live_temp.cleanup()
+            if a.live_recovery_smoke:
+                assert all(reference_verdicts),reference_verdicts
+                print("LIVE RECOVERY GPU terminal verdicts PASS:",reference_verdicts,flush=True)
+            if a.live_uphill_smoke:
+                assert np.all(uphill_verdicts>0),uphill_verdicts
+                if a.novice_fall_relief:
+                    assert relief_falls>0 and ordinary_falls>0,(relief_falls,ordinary_falls)
+                    print("NOVICE FALL GPU isolation PASS:",relief_falls,ordinary_falls,flush=True)
+                print("LIVE UPHILL GPU completed trials per cohort/case:",uphill_verdicts.tolist(),flush=True)
+                print("LIVE UPHILL GPU survived full horizons:",uphill_survivors.tolist(),flush=True)
+                # Random initial actor need not master or survive a climb.
+                # Survival counts are learning evidence, not software acceptance.
             # Keep output meaningful if a later PPO update blows up.
             if not bool(np.asarray(jax.device_get(
                     jnp.all(jnp.isfinite(last.params["pi"][-1]["w"]))))):
@@ -462,8 +876,8 @@ def main():
                              for k,v in sample_host.items()}
             print("PHYSICAL SNAPSHOT (last PPO rollout, untrained policy): "
                   +json.dumps(physics_summary,sort_keys=True),flush=True)
-            deaths=np.asarray(jax.device_get(
-                jnp.sum(final_steady_metrics["episode_done"]>.5,axis=1)))
+            deaths=np.sum(np.asarray(jax.device_get(
+                final_steady_metrics["episode_done"]))>.5,axis=1)
             cap=env.reset_forward_capacity
             print("RESET BATCH STATS: "
                   f"mean={np.mean(deaths):.2f}/frame "
@@ -599,6 +1013,8 @@ def main():
                     "xla_full_ppo_memory":audit["xla_compiled_full_ppo_memory"],
                     "allocator_after_full_ppo":audit["live_allocator_after_full_ppo"]
                 }),flush=True)
+        if live_smoke:
+            faulthandler.cancel_dump_traceback_later()
         if a.full_update:
             dev=jax.devices("gpu")[0]
             stats=dev.memory_stats() or {}

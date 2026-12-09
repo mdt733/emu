@@ -9,12 +9,13 @@ import http.server
 import json
 import mimetypes
 import os
+import re
 import shutil
 import socketserver
 import subprocess
 import webbrowser
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs
 
 
 
@@ -341,6 +342,24 @@ def make_handler(dist: Path, *, watcher=None, policy: Path | None = None,
     initial_policy = (make_sensor_lab_bundle() if sensor_lab
                       else policy.read_bytes() if policy is not None else None)
 
+    student_watchers={}
+    student_lock=Lock()
+
+    def select_watcher(query):
+        student=parse_qs(query).get('student',[])
+        if not student:return watcher
+        if watcher is None or len(student)!=1 or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}',student[0]):
+            raise ValueError('Invalid live student')
+        name=student[0]
+        child=watcher.root/name
+        if not child.is_dir() or child.resolve().parent!=watcher.root:
+            raise ValueError('Student has no run directory yet')
+        with student_lock:
+            if name not in student_watchers:
+                if len(student_watchers)>=32:raise ValueError('Too many selected students')
+                student_watchers[name]=LivePolicyWatcher(child)
+            return student_watchers[name]
+
     class Handler(http.server.SimpleHTTPRequestHandler):
         extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map,
                           '.wasm': 'application/wasm'}
@@ -361,15 +380,19 @@ def make_handler(dist: Path, *, watcher=None, policy: Path | None = None,
             self._send(json.dumps(data).encode('utf-8'), 'application/json; charset=utf-8', status=status)
 
         def do_GET(self):
-            route = urlsplit(self.path).path
+            parsed=urlsplit(self.path)
+            route=parsed.path
+            if route in ('/api/live/status','/api/live/policy'):
+                try:active=select_watcher(parsed.query)
+                except ValueError as exc:return self._json({'error':str(exc)},status=404)
             if route == '/api/viewer-config':
                 return self._json({'live': watcher is not None,
                                    'sensor_lab': sensor_lab,
                                    'initial_policy': initial_policy is not None})
             if route == '/api/live/status':
-                if watcher is None:
+                if active is None:
                     return self._json({'enabled': False}, status=404)
-                return self._json(watcher.status())
+                return self._json(active.status())
             if route == '/api/live/terrain':
                 if watcher is None:
                     return self._json({'error':'live training mode disabled'},status=404)
@@ -378,9 +401,9 @@ def make_handler(dist: Path, *, watcher=None, policy: Path | None = None,
                 except (OSError,ValueError,TypeError) as exc:
                     return self._json({'error':type(exc).__name__,'note':str(exc)},status=503)
             if route == '/api/live/policy':
-                if watcher is None:
+                if active is None:
                     return self._json({'error': 'live mode disabled'}, status=404)
-                body = watcher.policy()
+                body = active.policy()
                 if body is None:
                     return self._json({'error': 'no complete policy yet'}, status=404)
                 return self._send(body.encode('utf-8'), 'application/json; charset=utf-8')

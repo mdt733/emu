@@ -1,3 +1,4 @@
+import {previewQuery,sweepCases} from './bridge-preview.js';
 import './style.css';
 import { parsePolicy } from './policy.js';
 import { VirtualStick } from './joystick.js';
@@ -90,6 +91,16 @@ function meadowStroll(dt){
   $('demoKind').textContent='Eastbound stroll · '+speed.toFixed(2)+' m/s requested';
 }
 let liveRevision = null;
+const preview=previewQuery(location.search);
+const studentQuery=preview?'?student='+encodeURIComponent(preview.student):'';
+let previewStarted=false;
+let sweep=null,sweepIndex=0,sweepWait=0;
+// A sweep is a frozen diagnostic. Ignore manual controls which can change the
+// current physical fixture, force or policy while the recorded cases run.
+const sweepLockedIds=new Set(['sceneMode','sceneHeight','sceneApproach','sceneDistance','sceneSpeed','sceneRandomize','sceneGrade','sceneCommandAxis','bridgeUp','bridgeForward','sceneNext','resetBtn','policySelect','policyFile','liveUpdate','liveDemo','noiseToggle','headingHoldToggle','headingGain','carpetDrive','carpetShoves','carpetTestShove','meadowShove','carpetPushRate','meadowPreset','meadowReset']);
+for(const type of ['input','change','click'])document.addEventListener(type,event=>{
+  if(sweep&&sweepLockedIds.has(event.target?.id)){event.preventDefault();event.stopImmediatePropagation();}
+},true);
 let livePolling = false;
 let showcaseManifest = null;
 
@@ -335,7 +346,7 @@ pauseBtn.addEventListener('click', () => {
   sim.paused = !sim.paused;
   pauseBtn.textContent = sim.paused ? 'Resume' : 'Pause';
 });
-resetBtn.addEventListener('click', () => sim?.reset());
+resetBtn.addEventListener('click', () => {if(!sim||sweep)return;sim.reset();if(previewStarted){sim.paused=false;pauseBtn.textContent='Pause'}});
 cameraBtn.addEventListener('click', () => {
   cameraMode = cameraModes[(cameraModes.indexOf(cameraMode) + 1) % cameraModes.length];
   sim?.setCameraMode(cameraMode);
@@ -377,10 +388,10 @@ function refreshSceneStatus(){
     :scene?.kind==='slope'
       ?`Physical ${scene.gradeDeg.toFixed(1)}° ${mode.replace('slope-','')} grade`
       :'Level physical terrain; actual learner commands and disturbances';
-  sceneStatus.textContent=`Attempt #${sceneTrial+1} · ${sceneLastOutcome}
+  sceneStatus.textContent=`Attempt #${sceneTrial+1} · ${sceneLastOutcome} · up ${$('bridgeUp').value}% / forward ${$('bridgeForward').value}% support
 ${physical}
 Completed ${count.attempts} · supported step arrivals ${count.successes} · falls ${count.falls} · timeouts ${count.timeouts}
-${Math.min(sceneClock,scene?.horizonS||15).toFixed(1)}s / ${scene?.horizonS||15}s · NN ${sim?.policy?'loaded':'ABSENT'} · inference ${sim?.controlFrames??0} · action |·| ${Math.hypot(...(sim?.prevAction||[])).toFixed(2)}
+${sceneClock.toFixed(1)}s / ${sim?.bridgeTrial?(350*Number(bundle.control.control_dt||.02)).toFixed(1):(scene?.horizonS||15)}s · NN ${sim?.policy?'loaded':'ABSENT'} · inference ${sim?.controlFrames??0} · action |·| ${Math.hypot(...(sim?.prevAction||[])).toFixed(2)}
 Velocity request ${sim?.commandTarget?.vx?.toFixed(2)??'--'}m/s
 Viewer observation, NOT frozen MJX certification`;
 }
@@ -410,6 +421,7 @@ function beginSceneAttempt({fresh=false}={}){
     sceneLastOutcome='Ready';
   }else sceneTrial++;
   sceneClock=0;sceneFootStreak=0;sceneControlFrame=-1;sceneOutcomeWait=0;
+  sim.bridgeSupport={up:Number($('bridgeUp').value)/100,forward:Number($('bridgeForward').value)/100};
   sceneCurrent=makeSpecialistScene(sceneMode.value,{
     stepCm:Number(sceneHeight.value),gradeDeg:Number(sceneGrade.value),
     spawnCm:Number(sceneDistance.value),
@@ -438,6 +450,7 @@ function selectObservationWorld(){
   updateWorldTabs();
   if(!sim)return;
   if(sceneMode.value==='meadow'){
+    sim.bridgeObserve=false;sim.bridgeTrial=null;sweep=null;
     // Back to true free-roam: don't silently keep the last Academy lesson
     // running behind the hidden specialist movement selector.
     carpetDrive.value='manual';
@@ -454,8 +467,46 @@ function selectObservationWorld(){
   updateStickLabels();
 }
 
+function startSweepCase(){
+  const c=sweep?.[sweepIndex];if(!c)return;
+  sceneMode.value='step-up';sceneHeight.value=String(c.height/10);sceneSpeed.value=String(c.speed);
+  $('bridgeUp').value=String(c.up*100);$('bridgeForward').value=String(c.forward*100);
+  $('bridgeUpOut').textContent=$('bridgeUp').value+'%';$('bridgeForwardOut').textContent=$('bridgeForward').value+'%';
+  $('sceneHeightOut').textContent=(c.height/10).toFixed(1)+' cm';$('sceneSpeedOut').textContent=c.speed.toFixed(2)+' m/s';
+  selectObservationWorld();sim.paused=false;pauseBtn.textContent='Pause';
+  $('liveNote').textContent='CPU sweep '+(sweepIndex+1)+' / '+sweep.length+' · '+c.height+' mm · '+(c.supported?'full support':'unaided');
+}
 function updatePhysicalObservation(dt){
-  if(!sim||sim.paused||sceneMode.value==='meadow'||!sceneCurrent)return;
+  if(!sim)return;
+  if(previewStarted&&sim.bridgeTrial&&sceneMode.value==='step-up'){
+    const t=sim.bridgeTrial;
+    sceneClock=t.age*Number(bundle.control.control_dt||.02);
+    if(t.result&&!t.reported){
+      t.reported=true;sceneCounts.attempts++;
+      const verdict=t.result==='mission'?'successes':t.result==='fall'?'falls':'timeouts';
+      sceneCounts[verdict]++;sceneLastOutcome=t.result==='mission'?'TRAVERSED + survived 350 frames':t.result.toUpperCase();
+      pauseBtn.textContent='Resume';
+      if(sweep){
+        const c=sweep[sweepIndex];
+        window.parent.postMessage({kind:'emu-bridge-sweep',nonce:preview.nonce,student:preview.student,
+          checkpoint:bundle.source.step,index:sweepIndex,total:sweep.length,height:c.height,
+          supported:c.supported,speed:c.speed,success:t.result==='mission'},'*');
+        sweepWait=.35;
+      }
+      refreshSceneStatus();
+    }
+    if(sweep&&t.reported&&sweepWait>0){
+      sweepWait-=dt;
+      if(sweepWait<=0){
+        sweepIndex++;
+        if(sweepIndex<sweep.length)startSweepCase();
+        else{ $('liveNote').textContent='CPU sweep complete · pinned checkpoint '+bundle.source.step; sweep=null; }
+      }
+    }
+    if(!t.result&&sim.controlFrames%5===0)refreshSceneStatus();
+    return;
+  }
+  if(sim.paused||sceneMode.value==='meadow'||!sceneCurrent)return;
   if(sim.resetGeneration!==lastResetGeneration){
     // Covers manual Reset as well as any model refresh.
     lastResetGeneration=sim.resetGeneration;
@@ -530,7 +581,11 @@ sceneRandomize.addEventListener('change',()=>{
 $('sceneCommandAxis').addEventListener('change',()=>{
   if(sceneMode.value==='command')beginSceneAttempt({fresh:true});
 });
-$('sceneNext').addEventListener('click',()=>beginSceneAttempt());
+$('sceneNext').addEventListener('click',()=>{if(sweep)return;beginSceneAttempt();if(previewStarted&&sim){sim.paused=false;pauseBtn.textContent='Pause'}});
+for(const id of ['bridgeUp','bridgeForward']){
+  $(id).addEventListener('input',()=>$(id+'Out').textContent=$(id).value+'%');
+  $(id).addEventListener('change',()=>{if(sceneMode.value==='step-up')beginSceneAttempt({fresh:true})});
+}
 
 function currentCarpetLesson(){
   // Representative command schedules are bounded by the frozen actor's
@@ -988,15 +1043,18 @@ async function pollLive() {
   if (livePolling) return;
   livePolling = true;
   try {
-    const response = await fetch('/api/live/status', {cache:'no-store'});
+    const response = await fetch('/api/live/status'+studentQuery, {cache:'no-store'});
     if (!response.ok) throw new Error(`Status HTTP ${response.status}`);
     const state = await response.json();
-    $('livePhase').textContent = state.phase || 'Awaiting checkpoint';
+    const showingFallback = Boolean(sim && policyLibrary[activePolicyIndex]?.isFallback);
+    $('livePhase').textContent = state.phase || (showingFallback ? 'Champion fallback' : 'Awaiting checkpoint');
     $('liveStep').textContent = state.step == null ? '—' : Number(state.step).toLocaleString();
-    $('liveNote').textContent = state.note || (state.available ? 'Latest validated checkpoint ready' : 'Waiting for first checkpoint');
+    const note = state.note || (state.available ? 'Latest validated checkpoint ready' : 'Waiting for first checkpoint');
+    if(previewStarted){if(sweep||!$('liveUpdate').checked)return;}
+    $('liveNote').textContent = showingFallback ? 'Showing champion until a live policy loads. ' + note : note;
     if (!state.available || !state.revision || state.revision === liveRevision ||
         !$('liveUpdate').checked || loading) return;
-    const policyResponse = await fetch('/api/live/policy', {cache:'no-store'});
+    const policyResponse = await fetch('/api/live/policy'+studentQuery, {cache:'no-store'});
     if (!policyResponse.ok) throw new Error(`Policy HTTP ${policyResponse.status}`);
     const parsed = parsePolicy(await policyResponse.text());
     const actualRevision = `${parsed.source.step}:${parsed.source.actor_sha256}`;
@@ -1007,7 +1065,22 @@ async function pollLive() {
     if (idx < 0) { target = policyLibrary.length; policyLibrary.push(entry); }
     else policyLibrary[idx] = entry;
     const ok = await activatePolicy(target);
-    if (ok) liveRevision = actualRevision;
+    if (ok){
+      liveRevision = actualRevision;
+      if(preview&&!previewStarted){
+        previewStarted=true;
+        $('liveUpdate').checked=false; // freeze weights for this preview
+        sceneMode.value='step-up';sceneHeight.value=String(preview.height/10);
+        sceneDistance.value='22';sceneSpeed.value='.16';sceneApproach.value='0';sceneRandomize.checked=false;
+        $('bridgeUp').value=String(preview.up*100);$('bridgeForward').value=String(preview.forward*100);
+        $('bridgeUpOut').textContent=$('bridgeUp').value+'%';$('bridgeForwardOut').textContent=$('bridgeForward').value+'%';
+        $('sceneHeightOut').textContent=(preview.height/10).toFixed(1)+' cm';
+        sim.bridgeObserve=true;noiseToggle.checked=false;sim.sensorNoise=false;headingHoldToggle.checked=false;sim.setHeadingHold(false);
+        if(preview.sweep){sweep=sweepCases();sweepIndex=0;startSweepCase();}
+        else{selectObservationWorld();sim.paused=false;pauseBtn.textContent='Pause';}
+        if(!sweep)$('liveNote').textContent='Pinned '+preview.student+' checkpoint '+parsed.source.step+' · new CPU preview (not original MJX episode)';
+      }
+    }
   } catch (err) {
     $('liveNote').textContent = `Live feed: ${err?.message || String(err)}`;
     console.error(err);
@@ -1127,6 +1200,26 @@ async function startViewerFeed() {
           demoActive=$('liveDemo').checked;
           if(demoActive){carpetDrive.value='manual';strollClock=Infinity;}
           syncGoalMode();
+          // Studio supplies a known champion AND a live watcher. Initialize
+          // the scene before polling checkpoints: an empty or slow watcher
+          // must not leave an uninitialized black canvas.
+          if (config.initial_policy && !preview) {
+            try {
+              const file = await fetch('/api/initial-policy', {cache:'no-store'});
+              if (!file.ok) throw new Error(`Initial policy HTTP ${file.status}`);
+              const parsed = parsePolicy(await file.text());
+              policyLibrary.push({fileName:'CHAMPION · waiting for live checkpoint',bundle:parsed,isFallback:true});
+              if (!await activatePolicy(policyLibrary.length-1))
+                throw new Error('Champion fallback could not be started');
+              $('livePhase').textContent = 'Champion fallback';
+              $('liveNote').textContent = 'Showing champion until a live policy loads.';
+            } catch (err) {
+              // A broken fallback must not prevent the live watcher from
+              // recovering when a valid training checkpoint appears.
+              console.error('Live viewer fallback:', err);
+              setStatus(`Fallback: ${err?.message || String(err)}`, 'error');
+            }
+          }
           await pollLive();
           setInterval(pollLive, 12000);
         }

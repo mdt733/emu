@@ -186,6 +186,20 @@ def training_reward(m, regime, *, xp, motor_guidance_weight=0.0,
     return reward, {**terms, **{f'weighted_{name}': value for name, value in payments.items()},
                     'weighted_motor_cost': motor_payment}
 
+def remove_discovery_style_payments(xp,reward,terms,ids):
+    """Only remove direct clearance and smoothness payments in practice.
+    Remaining rewards still include style proxies, not outcomes-only.
+    """
+    take=(ids>=6)&(ids<12)
+    terms=dict(terms)
+    removed=xp.zeros_like(reward)
+    for key in ('weighted_clearance','weighted_smoothness'):
+        value=terms[key]
+        removed=removed+xp.where(take,value,0.)
+        terms[key]=xp.where(take,0.,value)
+    return xp.where(take,reward-removed,reward),terms,removed
+
+
 def weighted_training_terms(*, alive, locomotion, posture, contact,
                             anti_slip, clearance, smoothness, joint_safety,
                             stepping_gate, motor_cost=None):
@@ -312,8 +326,19 @@ def _gait_maturity(m, jnp, *, allow_zero_command_balance=False,
 # Historical counterfactual and ascent-credit experiments remain in Git.
 # The live prism reward has no speculative single-lip ascent subsidy.
 
+def novice_fall_scale(xp, ids, stage, bonus, diverged):
+    """Birth-latched lesson tolerance; never relieve a numerical failure.
+
+    The teacher's existing bonus is 4 for a diagnosed missing prerequisite,
+    fades by one on fresh mastery evidence, and is zero when inactive.
+    Do not change ordinary or reference worlds, or add survival credit.
+    """
+    eligible=(ids>=6)&(ids<12)&(stage>=1)&(stage<=5)&~diverged
+    return xp.where(eligible,1.-.90*xp.clip(bonus,0.,4.)/4.,1.)
+
+
 def apply_early_fall_penalty(reward, terminal_fail, episode_age_steps,
-                             max_episode_steps, *, xp):
+                             max_episode_steps, *, xp, penalty_scale=None):
     """Same early-death penalty as accepted main. Timeouts receive no penalty.
 
     The second return value is a negative *reward contribution*, not a measured
@@ -322,6 +347,8 @@ def apply_early_fall_penalty(reward, terminal_fail, episode_age_steps,
     amount = (EARLY_FALL_BASE_PENALTY +
               EARLY_FALL_TIME_PENALTY *
               xp.maximum(0.0, max_episode_steps - episode_age_steps))
+    if penalty_scale is not None:
+        amount=amount*penalty_scale
     penalized = xp.where(terminal_fail, reward - amount, reward)
     payment = xp.where(terminal_fail, -amount, xp.zeros_like(reward))
     return penalized, payment

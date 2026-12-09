@@ -43,7 +43,7 @@ export function makeSpecialistScene(mode,{stepCm=5,gradeDeg=8,spawnCm=22.5,
     ?clamp((spawnCm+15*(xDraw-.5))/100,.15,.30)
     :clamp(spawnCm/100,.15,.38);
   const signedLipM=(mode==='step-down'?-1:1)*
-    clamp((stepCm+(isStepScene(mode)&&randomize ? .5*(hDraw-.5) : 0))/100,.005,.08);
+    clamp((stepCm+(isStepScene(mode)&&randomize ? .5*(hDraw-.5) : 0))/100,0,.10);
   const angle=clamp(gradeDeg,0,15)*Math.PI/180;
   const axis=(mode==='slope-left'||mode==='slope-right')?'y':'x';
   const inclineSign=(mode==='slope-down'||mode==='slope-right')?-1:1;
