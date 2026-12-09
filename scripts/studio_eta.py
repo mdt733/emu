@@ -137,6 +137,9 @@ def forecast(focus,students,status,log,state,now=None):
     if m.get("module")=="scripts.retention_school":
         from scripts.retention_progress import eta as retention_eta
         return retention_eta(focus,students,status,now)
+    if m.get("module")=="scripts.live_state_classroom":
+        from scripts.live_state_classroom_contract import eta as classroom_eta
+        return classroom_eta(focus,students,status,now)
     if m.get("module")=="scripts.momentum_transfer":
         from scripts.momentum_transfer_contract import eta as transfer_eta
         return transfer_eta(focus,students,status,now)

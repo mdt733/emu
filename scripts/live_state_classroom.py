@@ -110,7 +110,9 @@ def run(root,parent,commit,status):
     # Seal selection separately from floating point audit magnitudes.
     atomic(root/"capture-audit.json",audit)
     identity_rows=[dict(seed=r["seed"],world=r["world"],height_mm=r["height_mm"],vx_mps=r["vx_mps"],frames=frames[:,i].tolist()) for i,r in enumerate(chosen)]
-    atomic(root/"capture-layout.json",identity_rows)
+    layout=root/"capture-layout.json"
+    if layout.is_file() and json.loads(layout.read_text())!=identity_rows:raise RuntimeError("Regenerated classroom layout changed; resume cannot mix different banks")
+    atomic(layout,identity_rows)
     del tr,d,got;gc.collect()
     update(captured=True,detail=f"All full-state captures verified; {unique} unique source trajectories")
     proxy=ReverseEnv(evaluate.env)
@@ -181,14 +183,14 @@ def run(root,parent,commit,status):
         weight_file=folder/"specialist-weights.npz"
         # A sealed independent endpoint owns the original weight hash.
         # Never reserialize its weights on restart.
-        if not (root/"evidence"/name/"endpoint.json").exists():
+        if not (root/"evidence"/name/"endpoint.json").exists() and not (root/"education"/name/"library.json").exists():
             tmp=weight_file.with_suffix(".partial")
             with tmp.open("wb") as f:
                 np.savez_compressed(f,**{f"{i}_{k}":np.asarray(v) for i,l in enumerate(trained[name]["pi"]) for k,v in l.items()},mean=np.asarray(mean),std=np.asarray(std))
             os.replace(tmp,weight_file)
     # Held-out fresh physical births; same cells, keys, zero residual, standard clearance.
     update(phase="Fresh examination",actor=None,stage=None,detail="Compare parent, fresh-only and reverse specialists")
-    del initial,state,trainer,proxy,banks,evaluate; jax.clear_caches();gc.collect()
+    del initial,state,trainer,proxy,banks,evaluate,fresh,bank,schedule; jax.clear_caches();gc.collect()
     cells=[(hh,v) for hh in HEIGHTS for v in SPEEDS]
     hh=np.repeat([h/1000 for h,v in cells],4).astype(np.float32)
     vv=np.repeat([v for h,v in cells],4).astype(np.float32)

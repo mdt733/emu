@@ -30,7 +30,7 @@ from scripts.studio_scaffold_curve import read_curve
 
 BRANCH = "research/ks150-live-skill-school-v1"
 UI_REV = "studio-dashboard-v2"
-UI_FEATURES = "outcome-driven recovery school"
+UI_FEATURES = "live-state teaching classroom"
 ORIGINS = {"https://github.com/mdt733/emu", "https://github.com/mdt733/emu.git",
            "git@github.com:mdt733/emu.git", "ssh://git@github.com/mdt733/emu.git"}
 SLUG = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}\Z")
@@ -278,7 +278,7 @@ class Studio:
             raise RuntimeError("This bounded lab cannot resume; preserve or rename the existing output directory before rerunning")
         args=[selected["root"] if a=="{study_root}" else
               selected["parent"] if a=="{parent_root}" else a for a in m["args"]]
-        if m["module"] not in ("scripts.consolidated_school","scripts.cold_learning_school","scripts.frontier_school","scripts.outcome_school") and not Path(selected["parent"]).is_dir():
+        if m["module"] not in ("scripts.consolidated_school","scripts.cold_learning_school","scripts.frontier_school","scripts.outcome_school","scripts.live_state_classroom") and not Path(selected["parent"]).is_dir():
             raise RuntimeError("Registered parent study is missing: "+selected["parent"])
         env=os.environ.copy()
         for k in ("JAX_PLATFORMS","EMU_UNIFIED_ACCEPTANCE","EMU_MISSION_REFRESHER_SHA256"):
@@ -316,7 +316,7 @@ class Studio:
                 self.viewer=None
         if not selected:
             raise RuntimeError("Fetch a revision before opening the viewer")
-        if selected["manifest"]["module"] in ("scripts.climbing_momentum","scripts.momentum_transfer"):
+        if selected["manifest"]["module"] in ("scripts.climbing_momentum","scripts.momentum_transfer","scripts.live_state_classroom"):
             raise RuntimeError("Frozen momentum recordings are not yet connected to the live training viewer")
         folder=self.worktree(selected)
         root=Path(selected["root"])/"runs"
@@ -422,6 +422,9 @@ class Studio:
         if focus and m["module"]=="scripts.climbing_momentum":
             from scripts.momentum_progress import diagnostic_cells
             momentum=diagnostic_cells(focus)
+        if focus and m["module"]=="scripts.live_state_classroom":
+            from scripts.live_state_classroom_contract import cells
+            momentum=cells(focus)
         if focus and m["module"]=="scripts.momentum_transfer":
             from scripts.momentum_transfer_contract import cells
             momentum=cells(focus)
@@ -509,12 +512,14 @@ def handler(studio,port):
                     if query.get("embed")==["1"]:
                         if studio.monitor:studio.snapshot()
                         with studio.lock: focus=studio.job or studio.selected
-                        if not focus or focus["manifest"]["module"] not in ("scripts.climbing_momentum","scripts.momentum_transfer"):
+                        if not focus or focus["manifest"]["module"] not in ("scripts.climbing_momentum","scripts.momentum_transfer","scripts.live_state_classroom"):
                             return self.json(404,{"error":"No momentum recordings selected"})
                         actor=query.get("actor",[""])[0]
                         if actor not in focus["manifest"]["students"]:return self.json(400,{"error":"Unknown actor"})
                         height=query.get("height",[None])[0];speed=query.get("speed",[None])[0]
-                        if focus["manifest"]["module"]=="scripts.momentum_transfer":
+                        if focus["manifest"]["module"]=="scripts.live_state_classroom":
+                            from scripts.live_state_classroom_contract import HEIGHTS,SPEEDS
+                        elif focus["manifest"]["module"]=="scripts.momentum_transfer":
                             from scripts.momentum_transfer_contract import HEIGHTS,SPEEDS
                         else:
                             from scripts.momentum_progress import HEIGHTS,SPEEDS

@@ -33,6 +33,9 @@ def progress(focus,students,log,active,log_age=None):
     if m.get("module")=="scripts.retention_school":
         from scripts.retention_progress import progress as retention_progress
         return retention_progress(focus,students,log,active,log_age)
+    if m.get("module")=="scripts.live_state_classroom":
+        from scripts.live_state_classroom_contract import progress as classroom_progress
+        return classroom_progress(focus,students,log,active,log_age)
     if m.get("module")=="scripts.momentum_transfer":
         from scripts.momentum_transfer_contract import progress as transfer_progress
         return transfer_progress(focus,students,log,active,log_age)
@@ -200,6 +203,11 @@ def partial_archive(focus,log_path,status):
                 for p in sorted((root/"cases").rglob("*")):
                     if p.is_file() and p.suffix in (".json",".csv",".npz"):
                         copy(p,str(p.relative_to(root)))
+            if m.get("module")=="scripts.live_state_classroom":
+                for n in ("transfer-status.json","capture-audit.json","capture-layout.json","regeneration.csv","qualification.json"):copy(root/n,n)
+                for folder in ("discovery","transfer-development","evidence","education"):
+                    for p in sorted((root/folder).rglob("*")):
+                        if p.is_file() and p.suffix in (".json",".csv") and not any(".interrupted-" in part for part in p.relative_to(root).parts):copy(p,str(p.relative_to(root)))
             if m.get("module")=="scripts.momentum_transfer":
                 for n in ("transfer-status.json","regeneration.csv","capture-audit.json"):copy(root/n,n)
                 for p in sorted((root/"transfer-development").rglob("*.csv")):

@@ -1,24 +1,23 @@
 {
   "schema": "emu.launch.v1",
-  "id": "outcome-school-v1",
-  "title": "EMU · outcome school — repair forgetting during learning",
-  "description": "Three matched 20.97M continuations in four 5.24M lessons. Exact 6,008-row faculty. Ordinary focus, fixed extra recovery, or outcome feedback from a 512-world stationary-recovery developmental probe, separate from final holdouts.",
-  "module": "scripts.outcome_school",
+  "id": "live-state-classroom-v1",
+  "title": "EMU · live-state classroom — acquire support transfer",
+  "description": "Matched fresh-only vs reverse PPO from successful S. New 28–48 mm movement discovery, physically audited full-state captures, 25% fresh worlds in early reverse lessons, all fresh final lesson. 37.75M PPO, held-out fresh exams and separate autonomous faculty.",
+  "module": "scripts.live_state_classroom",
   "args": [
     "--root",
     "{study_root}",
     "--parent-root",
     "{parent_root}"
   ],
-  "parent_study": "frontier-school-v1-d8286f82d38b",
-  "result": "results-outcome-school-v1.zip",
-  "worlds": 4096,
+  "parent_study": "outcome-school-v1-78700c2715859",
+  "result": "results-live-state-classroom-v1.zip",
+  "worlds": 96,
   "students": [
-    "N-s9801",
-    "S-s9801",
-    "R-s9801"
+    "reverse",
+    "fresh"
   ],
-  "parent_step": 120061952,
-  "target_step": 141033472,
+  "parent_step": 0,
+  "target_step": 18874368,
   "profile": "h40-spring-only"
 }

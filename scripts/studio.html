@@ -55,7 +55,7 @@ async function action(name){
   await poll();
 }
 for(const [id,name] of [["updateRun","update-run"],["update","update"],["run","run"],["resume","resume"],["stop","stop"],["viewBtn","viewer"]]){
-  $(id).onclick=()=>{if(name==="viewer"&&["scripts.climbing_momentum","scripts.momentum_transfer"].includes((current?.job||current?.selected)?.manifest?.module)){openMomentumRecording();return}if(name==="stop"&&!confirm("Interrupt this process? Existing evidence is retained."))return;if(name==="viewer")previewRequest=null;action(name)};
+  $(id).onclick=()=>{if(name==="viewer"&&["scripts.climbing_momentum","scripts.momentum_transfer","scripts.live_state_classroom"].includes((current?.job||current?.selected)?.manifest?.module)){openMomentumRecording();return}if(name==="stop"&&!confirm("Interrupt this process? Existing evidence is retained."))return;if(name==="viewer")previewRequest=null;action(name)};
 }
 function node(tag,text,cls){const x=document.createElement(tag);if(text!=null)x.textContent=text;if(cls)x.className=cls;return x}
 function chart(id,history,key,scale,color,minId,maxId){
@@ -181,7 +181,8 @@ function openMomentumRecording(height=null,speed=null){
 }
 function renderMomentum(d,s,transfer=false){
   const rows=d.momentum?.[s?.name]||[],gate=$("momentumGate").value;
-  const heights=transfer?[48,60,80,100]:[0,32,40,48,60,80,100],speeds=transfer?[.30,.40,.50,.65]:[.10,.16,.25,.30,.35,.40,.45,.50];
+  const classroom=(d.job||d.selected)?.manifest?.module==="scripts.live_state_classroom";
+  const heights=classroom?[28,32,36,40,44,48]:transfer?[48,60,80,100]:[0,32,40,48,60,80,100],speeds=classroom?[.25,.35,.45,.50]:transfer?[.30,.40,.50,.65]:[.10,.16,.25,.30,.35,.40,.45,.50];
   const lookup=new Map(rows.map(c=>[c.height_mm+"/"+c.speed,c]));
   const table=$("momentumMatrix");table.replaceChildren();
   const head=node("tr");head.append(node("th","m/s"));for(const h of heights)head.append(node("th",h===0?"Flat":h+" mm"));table.append(head);
@@ -201,7 +202,7 @@ function renderMomentum(d,s,transfer=false){
   put("speed",moving.length?fmt(moving.at(-1).approach_vx,2)+" / "+fmt(moving.at(-1).speed,2):"—");
   put("rewardLabel","Trials measured");put("reward",n.toLocaleString());
 }
-$("momentumGate").onchange=()=>{if(current)renderMomentum(current,current.students.find(s=>s.name===chosen),(current.job||current.selected)?.manifest?.module==="scripts.momentum_transfer")};
+$("momentumGate").onchange=()=>{if(current)renderMomentum(current,current.students.find(s=>s.name===chosen),["scripts.momentum_transfer","scripts.live_state_classroom"].includes((current.job||current.selected)?.manifest?.module))};
 function renderRetention(d,s){
   put("retentionName",s?.name||"Waiting");const cold=(d.job||d.selected)?.manifest?.module==="scripts.cold_learning_school",mem=s?.earned_memory;put("retentionOutcomeLabel",cold?"Latest matched development exam":"Independent final outcome");put("retentionReferenceLabel",cold?"Previous best":"Parent");const frontier=(d.job||d.selected)?.manifest?.module==="scripts.frontier_school",fdata=d.frontier,outcome=(d.job||d.selected)?.manifest?.module==="scripts.outcome_school",odata=d.outcome?.[s?.name];put("retentionDescription",outcome?"N: ordinary allocation. S: fixed additional recovery. R: reference-outcome feedback. All use the same retained faculty.":frontier?"F: fixed progression. T: evidence-directed frontier. Both rehearse the same refreshed memory. Sampled action error is not physical mastery.":"A: common curriculum. B: balanced rehearsal. C: B plus excess action-drift penalty. Cold school earns its own anchors. Sampled action error is not physical mastery.");show("frontierLesson",frontier||outcome);put("frontierLesson",outcome?(odata?`Lesson to ${million(odata.target)} · ${odata.decision.reason} · requested extra recovery share ${(100*odata.decision.boost).toFixed(1)} pp${odata.decision.gaps_pp?` · matched recovery gaps ${odata.decision.gaps_pp.map(v=>v.toFixed(1)).join(" / ")} pp`:""}`:"Awaiting supported live reference evidence"):frontier&&fdata?`Practice heights: ${s?.name?.startsWith("F-")?"28, 32, 40, 48, 60, 80":fdata.decision.heights_mm.join(", ")} mm · ${fdata.rows.toLocaleString()} shared demonstration rows (${fdata.new_rows.toLocaleString()} new)`:"Awaiting authenticated teaching material");const last=s?.last||{},hist=s?.history||[];
   const drift=$("retentionDrift");drift.replaceChildren();for(const [i,f] of ["control","command","slope","recovery","uphill","downhill"].entries()){const v=last["retention_mse_"+f],tr=node("tr");tr.append(node("td",f),node("td",(cold&&!mem?.earned?.[f]||frontier&&fdata&&!fdata.active[i])?"Not yet earned":cold&&s?.name?.startsWith("A-")?"Control (no penalty)":Number.isFinite(v)?Math.sqrt(Math.max(0,v)).toFixed(3):"—"));drift.append(tr)}
@@ -212,15 +213,15 @@ function renderRetention(d,s){
 }
 function render(d){
   current=d;put("uiRevision",[d.ui_revision||"Legacy Studio",d.ui_source?.slice(0,12),d.ui_features].filter(Boolean).join(" · "));const sel=d.selected,job=d.job,focus=job||sel,m=sel?.manifest,fm=focus?.manifest;
-  const momentum=fm?.module==="scripts.climbing_momentum",transfer=fm?.module==="scripts.momentum_transfer",recorded=momentum||transfer;
+  const momentum=fm?.module==="scripts.climbing_momentum",classroom=fm?.module==="scripts.live_state_classroom",transfer=classroom||fm?.module==="scripts.momentum_transfer",recorded=momentum||transfer;
   put("title",m?.title||"Fetch the latest registered experiment");
   put("activeTitle",job&&job.commit!==sel?.commit?(d.active?"Running: ":"Last run: ")+job.manifest.title:"");put("description",m?.description||"Git publishes the experiment; Studio validates and launches its pinned source.");
   put("sha",sel?.commit||"—");put("branch",d.branch);put("activeSha",job?.commit||"—");put("root",job?.root||sel?.root||"");
   put("jobStatus",d.active?"Running":job?.status||"Idle");
   show("retentionPanel",["scripts.retention_school","scripts.cold_learning_school","scripts.frontier_school","scripts.outcome_school"].includes(fm?.module));
   show("momentumPanel",recorded);show("trainingCapability",!recorded);show("trainingEducation",!recorded);show("trainingHistory",!momentum);
-  put("actorsLabel",momentum?"Frozen actors":transfer?"Live specialists":"Learners");put("actorsNote",momentum?"Each actor has four paired batches. No weight updates.":transfer?"Matched PPO budgets. Reverse starts progressively earlier; fresh always starts from initial states. Sealed means independent endpoint complete.":"Intermediate checkpoints are school stages, not graduation. Sealed means the independent endpoint receipt exists.");
-  put("momentumExplanation",transfer?"Final independent fresh trials: 24 per cell. Development recordings are available in the playground as each stage finishes; they are not final results. Blank means unmeasured.":"Rows are commanded speeds; columns are real heights. Each completed cell has 14 paired trials. Blank means not yet measured. Click a cell for actual recorded attempts.");
+  put("actorsLabel",momentum?"Frozen actors":transfer?"Live specialists":"Learners");put("actorsNote",momentum?"Each actor has four paired batches. No weight updates.":classroom?"Matched PPO budgets. Reverse mixes captured-state and full-approach lessons, then all fresh. Fresh control always starts from the approach. Sealed means independent endpoint complete.":transfer?"Matched PPO budgets. Reverse starts progressively earlier; fresh always starts from initial states. Sealed means independent endpoint complete.":"Intermediate checkpoints are school stages, not graduation. Sealed means the independent endpoint receipt exists.");
+  put("momentumExplanation",classroom?"Final independent fresh trials: 16 per cell. Select a cell to view recorded attempts. Separate development seeds supply faculty; held-out exams do not.":transfer?"Final independent fresh trials: 24 per cell. Development recordings are available in the playground as each stage finishes; they are not final results. Blank means unmeasured.":"Rows are commanded speeds; columns are real heights. Each completed cell has 14 paired trials. Blank means not yet measured. Click a cell for actual recorded attempts.");
   put("etaRateLabel",momentum?"Effective diagnostic rate":"Effective training rate");
   put("sceneDescription",recorded?"Watch recorded MJX trials. Select an actor and click a measured speed/height cell, or open that actor’s recordings.":"Open the existing CPU MuJoCo playground. It can follow saved checkpoints without using the training GPU.");
   $("viewBtn").textContent=recorded?"Open recorded climbs":"Open live viewer";
