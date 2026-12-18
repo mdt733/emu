@@ -1918,6 +1918,8 @@ class EmuMJXEnv(TaskSampler):
         if self.skill_uphill_reference_share>0.:
             from .live_skill_uphill import UP_FRAMES
             timeout=jnp.where(state.skill_uphill_id>=0,state.ep_len+1>=UP_FRAMES,timeout)
+        if self.gen2:
+            timeout=jnp.where(state.academy_active,state.ep_len+1>=300,timeout)
         terminal_fail=jnp.logical_or(metrics['terminal']>.5,physics_diverged)
         terminal_or_timeout=jnp.logical_or(terminal_fail,timeout)
         academy=self._carpet_events(state,data,metrics,terminal_or_timeout,params)
@@ -2006,7 +2008,37 @@ class EmuMJXEnv(TaskSampler):
         goal_foot_seen=state.academy_goal_foot_seen
         goal_stable_streak=state.academy_goal_stable_streak
         goal_completed=state.academy_goal_completed
-        if (self.science_step_goal_weight > 0.
+        if self.gen2:
+            from .gen2 import crossing
+            active=state.academy_active
+            rot=self._rotation_body_to_world(data)
+            ids=tuple(int(i) for i in self.ids['foot_geoms'])
+            prize, counts, streak, success = crossing(jnp,
+                x0=state.data.qpos[:,0], x1=data.qpos[:,0],
+                old_feet=state.data.geom_xpos[:,ids,0], feet=data.geom_xpos[:,ids,0],
+                edge=state.academy_goal_xy[:,0]-.60,
+                y_error=data.qpos[:,1]-state.academy_goal_xy[:,1],
+                heading=jnp.arctan2(rot[:,1,0],rot[:,0,0]),up=metrics['gravity_z'],
+                bad=metrics['bad_contact'],contacts=academy['skill_first_top_feet'],
+                counts=goal_foot_streak,streak=state.academy_finish_streak,
+                speed=metrics['cmd_vx'],failed=terminal_fail)
+            goal_foot_streak=jnp.where(active[:,None],counts,goal_foot_streak)
+            goal_foot_seen=goal_foot_streak>=3
+            goal_transfer_ready=jnp.all(goal_foot_seen,axis=1)
+            finish_streak=jnp.where(active,streak,0)
+            goal_new=jnp.zeros_like(done)
+            finish_new=active & success
+            done=done | finish_new
+            # Replace all old stair rewards, including survival and posture.
+            # Preserve ordinary PPO gait and recovery lessons outside Academy.
+            reward=jnp.where(active,prize,reward)
+            ep_return=state.ep_return+reward
+            terms={k:jnp.where(active,0.,v) if k.startswith('weighted_') else v
+                   for k,v in terms.items()}
+            terms['crossing_return']=jnp.where(active,prize,0.)
+            academy["reward"]=terms["crossing_return"]
+            fall_payment=jnp.where(active,jnp.where(terminal_fail,-22.,0.),fall_payment)
+        elif (self.science_step_goal_weight > 0.
                 or self.science_step_finish_on_transfer
                 or self.stair_survival_curriculum):
             from .step_goal import (
@@ -2237,6 +2269,8 @@ class EmuMJXEnv(TaskSampler):
             timeout=timeout, terminal_fail=terminal_fail, done=done,
             transition_active=transition_active,
             cmd_resampled=cmd_resampled, fall_payment=fall_payment)
+        if self.gen2:
+            out_metrics['crossing_deadline']=(state.academy_active & timeout).astype(jnp.float32)
         if self.skill_uphill_profile in ('engagement','discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train','scaffold-adaptive','scaffold-transfer'):
             out_metrics['skill_total_reward']=jnp.nan_to_num(reward)
             out_metrics['skill_full_fall_payment']=full_fall_payment
@@ -2311,10 +2345,10 @@ class EmuMJXEnv(TaskSampler):
         # encounter. Reclassifying an old 3mm attempt against a newly-grown
         # 4mm frontier biases the promotion denominator.
         academy_verdict_height=jnp.where(
-            self.science_step_finish_on_transfer,
+            self.gen2 or self.science_step_finish_on_transfer,
             state.academy_birth_lip_m,academy['verdict_height_m'])
         academy_ref=jnp.where(
-            self.science_step_finish_on_transfer,
+            self.gen2 or self.science_step_finish_on_transfer,
             state.academy_birth_frontier_m,
             academy['verdict_frontier_m'])
         academy_ref=jnp.where(
@@ -2539,7 +2573,7 @@ class EmuMJXEnv(TaskSampler):
             ).astype(jnp.float32),
             'academy_cross_up':academy['up_new'].astype(jnp.float32),
             'academy_lip_attempt_new':jnp.where(
-                self.science_step_finish_on_transfer,
+                self.gen2 or self.science_step_finish_on_transfer,
                 done & state.academy_active &
                 (jnp.abs(state.academy_birth_lip_m)>.0015),
                 academy['attempt_new']).astype(jnp.float32),
@@ -2550,12 +2584,12 @@ class EmuMJXEnv(TaskSampler):
                                        ('easy',academy_easy))
                 for outcome,verdict in (
                     ('attempts',jnp.where(
-                        self.science_step_finish_on_transfer,
+                        self.gen2 or self.science_step_finish_on_transfer,
                         done & state.academy_active &
                         (jnp.abs(state.academy_birth_lip_m)>.0015),
                         academy['attempt_new'])),
                     ('successes',jnp.where(
-                        self.science_step_finish_on_transfer,
+                        self.gen2 or self.science_step_finish_on_transfer,
                         academy['finish_new'],academy['cross_new'])))
                 for direction,direction_mask in (
                     ('up',academy_verdict_height>.0015),
@@ -2619,7 +2653,7 @@ class EmuMJXEnv(TaskSampler):
                 done & state.academy_active &
                 stepped.academy_goal_transfer_ready).astype(jnp.float32),
             'academy_episode_complete':jnp.where(
-                self.science_step_finish_on_transfer,
+                self.gen2 or self.science_step_finish_on_transfer,
                 academy['finish_new'],
                 done & ~terminal_fail & state.academy_active &
                 (academy['crossings']>0)).astype(jnp.float32),
@@ -3405,7 +3439,8 @@ class EmuMJXEnv(TaskSampler):
         if self.gen2:
             from .gen2 import draw_lesson
             active, height, distance, speed, lift = draw_lesson(jax,jnp,keys,academy_active,
-                specialist_active & (focus_id==CONTROL) & (task[:,T.athletic_rehearsal]<.5))
+                specialist_active & (focus_id==CONTROL) & (task[:,T.athletic_rehearsal]<.5),
+                params[P.academy_height_up_m])
             task=uphill_task(jnp,task,T,jnp.where(active,0,-1),self.vx_hi_max,
                              self.phase_speed_gain,speed=speed,lift=lift)
         data = self._birth_physics(
@@ -3977,7 +4012,7 @@ class EmuMJXEnv(TaskSampler):
         first_cross_verified=(state.terrain_first_cross_verified |
                               first_target_paid)
         first_top_feet=jnp.zeros_like(foot_cell[:,:,0],dtype=jnp.bool_)
-        if self.live_skill_observer:
+        if self.live_skill_observer or self.gen2:
             goal_cell=jnp.floor(state.academy_goal_xy/CARPET_TILE_M).astype(jnp.int32)
             goal_slot=jnp.mod(goal_cell[:,0],2)+2*jnp.mod(goal_cell[:,1],2)
             goal_pairs=jnp.take_along_axis(top_contacts_by_tile,

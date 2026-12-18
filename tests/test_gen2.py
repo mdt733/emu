@@ -30,7 +30,7 @@ def test_school_distribution():
     draws = np.random.default_rng(735).random((10000, 5))
     yes = np.ones(len(draws), bool)
     active, h, d, speed, lift = lesson(np, draws, yes, ~yes)
-    assert .73 < active.mean() < .77
+    assert active.all()
     assert set(np.rint(h*1000)) >= {8, 28, 32, 40, 64, 80}
     assert d.min() >= .18 and d.max() <= .49
     assert set(np.rint(lift*1000)) == {12, 36, 60}
@@ -51,11 +51,11 @@ def test_shadow_is_separate_and_follows_slot_recycling():
 
 def test_real_cli_and_studio(tmp_path):
     m = manifest(Path("launch.json").read_text())
-    assert m["module"] == "scripts.gen2" and m["profile"] == "h40"
+    assert m["module"] == "scripts.gen2" and m["profile"] == "h40-spring-only"
     assert m["target_step"] == gen2.STEPS == 916*4096*32
     out = subprocess.check_output([sys.executable, "-m", "scripts.gen2", "--plan",
                                    "--root", str(tmp_path)], text=True)
-    assert '"gen2": true' in out and '"physical_profile": "h40"' in out
+    assert '"gen2": true' in out and '"physical_profile": "h40-spring-only"' in out
     assert not list(tmp_path.iterdir())
     assert "--resume" not in gen2.train_args(tmp_path)
     ckpt = tmp_path / "runs/gen2-s735/checkpoints"
@@ -78,20 +78,33 @@ def test_evidence_and_resume(tmp_path, monkeypatch):
         folder = root/name.split("-")[0]
         if "pulse" in name:
             with zipfile.ZipFile(folder/"pulse.zip","w") as z:
-                z.writestr("summary.json", json.dumps({"headlines":[]}))
+                z.writestr("summary.json", json.dumps({"headlines":[
+                    dict(specialty=k,attempted=n,passed=n) for k,n in
+                    dict(command=384, control=256, transition=256, slope=384, step=512, resilience=256).items()]}))
+                z.writestr("worlds.csv", "kind,physical_mission_pass,best_forward_progress_m,positive_servo_shaft_work_j\n"
+                           + "forward_heading,True,1,2\n"*64)
+        elif "challenge" in name:
+            for seed in gen2.exam.SEEDS:
+                (folder/f"review-{seed}.npz").touch()
+            gen2.write_rows(folder/"challenge.csv", [
+                dict(**c._asdict(), seed=seed, rep=rep, fell_short=0,
+                     supported_both=1, safe_cross=0, dynamic_pass=1, survived=1, before_edge=0)
+                for seed in gen2.exam.SEEDS for rep in range(2) for c in gen2.exam.trials()])
         else:
             (folder/"first100.npz").touch()
             gen2.write_rows(folder/"worlds.csv", [
-                dict(**c._asdict(), seed=seed, rep=rep, early_failure=0, lead_foot_top=0,
+                dict(**c._asdict(), seed=seed, rep=rep, early_failure=0, fell_short=0, saturation=.1, lead_foot_top=0,
                      both_feet_top_five=0, safe_cross=0, survived=1, lab_near_traversal=0)
                 for seed in gen2.SEEDS for rep in range(2) for c in panel()])
     monkeypatch.setattr(gen2,"call",fake_call)
     for _ in range(2):
         gen2.run_exam(tmp_path,"champion",gen2.BASE)
-    assert len(calls)==2
+    assert len(calls)==3
     gen2.run_exam(tmp_path,"student",gen2.BASE)
     gen2.report(tmp_path, ["champion","student"])
     assert "Matched comparison" in (tmp_path/"report.md").read_text()
+    decision = json.loads((tmp_path/"decision.json").read_text())
+    assert decision["target80"] and decision["decision"]=="Improvement unproven"
     with (tmp_path/"summary.csv").open() as f:
         assert len(list(csv.DictReader(f)))==128
     (tmp_path/"checkpoints").mkdir()
@@ -103,3 +116,33 @@ def test_evidence_and_resume(tmp_path, monkeypatch):
     (tmp_path/"champion/worlds.csv").write_text("bad data")
     with pytest.raises(ValueError,match="Changed"):
         gen2.run_exam(tmp_path,"champion",gen2.BASE)
+
+
+def test_walk_away_requires_balance_forward_motion_and_both_feet():
+    n = 120
+    tr = {k:np.ones((n,1)) for k in ("live_before","gravity_z","support_proxy")}
+    tr.update(heading_rad=np.zeros((n,1)),bad_contact=np.zeros((n,1)),
+              target_contact=np.zeros((n,1,2)),root_xyz=np.zeros((n,1,3)))
+    tr["root_xyz"][:,0,0] = np.linspace(.9,2.2,n)
+    tr["root_xyz"][:,0,1] = .5
+    tr["target_contact"][[20,22],0,0] = 1
+    tr["target_contact"][[30,32],0,1] = 1
+    assert gen2.exam.score(tr,0,True)["dynamic_pass"]
+    assert not gen2.exam.score(tr,0,False)["dynamic_pass"]
+    for key,value in (("target_contact",0),("heading_rad",np.pi),("support_proxy",0)):
+        assert not gen2.exam.score({**tr,key:np.full_like(tr[key],value)},0,True)["dynamic_pass"]
+    tr["root_xyz"][55:,0,0] = 1.5
+    assert not gen2.exam.score(tr,0,True)["dynamic_pass"]
+
+
+def test_crossing_retreat_and_contact_cannot_farm_points():
+    from emu.gen2 import crossing
+    z = np.zeros(1)
+    def move(a,b,count=0,streak=0):
+        return crossing(np,x0=z+a,x1=z+b,old_feet=np.full((1,2),a),feet=np.full((1,2),b),
+                        edge=z+1,y_error=z,heading=z,up=z+1,bad=z,contacts=np.ones((1,2),bool),
+                        counts=np.full((1,2),count),streak=z+streak,speed=z+.3,failed=z>0)
+    assert move(.98,.99)[0]+move(.99,.98)[0]<0
+    assert move(1.1,1.1,2)[0]>9 and move(1.1,1.1,3)[0]<0
+    assert not move(1.35,1.36,3,8)[3]
+    assert move(1.35,1.36,3,9)[3]

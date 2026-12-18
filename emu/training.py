@@ -699,6 +699,10 @@ def train(args: TrainingConfig) -> int:
             d[scaffold_key]=active_scaffold.packet()
         elif args.skill_uphill_profile in scaffold_profiles:
             d['skill_scaffold_gain']=school_gain(step,args.skill_uphill_profile)
+        if args.gen2:
+            # Never let a stalled ascent counter set the practice ceiling.
+            d['academy_height_up_m']=.028+.052*min(1.,max(0.,(step-30000000)/50000000))
+            d['academy_height_down_m']=min(d['academy_height_up_m'],.040)
         return d
 
     # --- Initial policy, normalizer and first genuine PPO update ------------

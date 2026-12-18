@@ -1,8 +1,8 @@
 {
   "schema": "emu.launch.v1",
   "id": "emu-gen2",
-  "title": "EMU Gen2 · one learner and paired terrain exams",
-  "description": "A frozen H40 baseline, one cold start and matching exams. Compare 64 conditions and six broad skills in one report.",
+  "title": "EMU Gen2 · continuous crossings",
+  "description": "A frozen H40 baseline, one cold start and matching exams. Compare 128 conditions and six broad skills in one report.",
   "module": "scripts.gen2",
   "args": ["--root", "{study_root}"],
   "parent_study": "none",
@@ -11,5 +11,5 @@
   "students": ["gen2-s735"],
   "parent_step": 0,
   "target_step": 120061952,
-  "profile": "h40"
+  "profile": "h40-spring-only"
 }

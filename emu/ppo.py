@@ -383,7 +383,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                 # absorbing terminals (bootstrap V=0). Ordinary timeout
                 # remains a truncation, retaining exact value bootstrap.
                 'terminal': jnp.maximum(
-                    out.metrics['episode_fell'],
+                    jnp.maximum(out.metrics['episode_fell'], out.metrics.get('crossing_deadline',0.)),
                     jnp.maximum(out.metrics['academy_goal_complete_new'],
                                 out.metrics['academy_finish_new'])),
                 'bootstrap_obs': out.bootstrap_obs,

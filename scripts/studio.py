@@ -64,7 +64,7 @@ def manifest(raw):
     if (type(m["worlds"]) is not int or not 1<=m["worlds"]<=16384 or
             type(m["parent_step"]) is not int or type(m["target_step"]) is not int
             or not 0<=m["parent_step"]<m["target_step"] or
-            m["profile"]!=("h40" if m["module"]=="scripts.gen2" else "h40-spring-only")):
+            m["profile"]!="h40-spring-only"):
         raise ValueError("Invalid launch physics or budget")
     students=m["students"]
     if (not isinstance(students,list) or not 1<=len(students)<=48 or

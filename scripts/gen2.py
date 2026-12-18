@@ -13,6 +13,7 @@ import time
 import zipfile
 
 from emu.gen2 import panel
+from emu import crossing_exam as exam
 
 REPO = Path(__file__).resolve().parents[1]
 BASE = REPO / "showcase/champion.emupolicy"
@@ -28,9 +29,7 @@ RECIPE = """
 --retention-share .30 --academy-intro-steps 25000000 --academy-start-steps 40000000
 --academy-ramp-steps 20000000 --academy-intro-share .08 --academy-max-share .28
 --academy-height-cap-m .08 --academy-course-episode-frames 1200
---fixed-eval-every-steps 0 --live-skill-observer --science-step-goal-weight .12
---science-step-velocity-relief .55 --science-bilateral-support-bonus 6
---science-followthrough-bonus 7 --seed 735
+--fixed-eval-every-steps 0 --live-skill-observer --seed 735
 """.split()
 
 
@@ -58,7 +57,7 @@ def write_rows(path, rows):
     atomic(path, buf.getvalue())
 
 
-def probe(actor_path, folder, cpu=False):
+def probe(actor_path, folder, cpu=False, challenge=False):
     from emu.ppo import configure_jax, require_backend
     configure_jax("cpu" if cpu else "cuda")
     require_backend(cpu)
@@ -67,7 +66,7 @@ def probe(actor_path, folder, cpu=False):
     from scripts.movement_lab_search import evaluator, outcome, trace_safe
     from scripts.climbing_momentum import approach_metrics
 
-    cells = panel() * 2
+    cells = (exam.trials() if challenge else panel()) * 2
     n = len(cells)
     params, norm, actor = load_exported_actor_for_exam(actor_path)
     evaluate = evaluator(params, norm, actor,
@@ -76,7 +75,8 @@ def probe(actor_path, folder, cpu=False):
         grades=np.array([c.grade for c in cells], np.float32),
         kicks=np.array([c.kick for c in cells], np.float32), gen2_probe=cells)
     rows = []
-    for seed in SEEDS:
+    seeds = exam.SEEDS if challenge else SEEDS
+    for seed in seeds:
         print(f"Paired exam {seed} · {n} worlds", flush=True)
         result = evaluate(np.zeros((n, 9, 6)), np.repeat([0, 1], n//2),
                           [c.lift_mm / 1000 for c in cells], seed, trace=True)
@@ -97,14 +97,28 @@ def probe(actor_path, folder, cpu=False):
             row["safe_cross"] = int(row["trace_safe"] and row["traversed_5frame"])
             row["early_failure"] = int(not row["survived"] and row["frames"] <= 61
                                        and row["best_forward_progress_m"] < .02)
+            row["fell_short"] = int(not row["survived"] and row["best_forward_progress_m"] < c.approach_mm/1000)
+            if challenge:
+                row.update(exam.score(tr,i,row["trace_safe"] and row["survived"]))
             rows.append(row)
-        if seed == SEEDS[0]:
+        if challenge:
+            # Preserve a successful, disputed and failed first life at each
+            # height when available, with their exact source row identifiers.
+            selected = {}
+            for i, r in enumerate(rows[-n:]):
+                kind = "pass" if r["dynamic_pass"] else "short" if r["before_edge"] else "other"
+                selected.setdefault((r["physical_mm"], kind), i)
+            ids = list(selected.values())
+            np.savez_compressed(folder/f"review-{seed}.npz", world=ids, **{
+                k:tr[k][:,ids] for k in ("live_before","post_qpos","target_contact",
+                    "heading_rad","gravity_z","torque_nm","foot_xyz","actor_action")})
+        elif seed == SEEDS[0]:
             # First pair per cell, including time before the first supported top contact.
             np.savez_compressed(folder / "first100.npz", **{
                 key: tr[key][:100, :64] for key in (
                     "live_before", "pre_qpos", "pre_qvel", "target_contact",
                     "tof_range_m", "tof_valid", "actor_action", "torque_nm", "gravity_z")})
-    write_rows(folder / "worlds.csv", rows)
+    write_rows(folder / ("challenge.csv" if challenge else "worlds.csv"), rows)
 
 
 def call(root, name, module, *args):
@@ -113,6 +127,8 @@ def call(root, name, module, *args):
     start = time.monotonic()
     with (root / (name + ".log")).open("a") as log:
         with subprocess.Popen([sys.executable, "-u", "-m", module, *map(str, args)],
+                              env=dict(os.environ, EMU_PHYSICAL_PROFILE=(
+                                  "h40" if name.startswith("champion-") else "h40-spring-only")),
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as proc:
             for line in proc.stdout:
                 log.write(line)
@@ -137,6 +153,8 @@ def run_exam(root, label, actor):
     for stage, files, module, args in [
         ("panel", ["worlds.csv", "first100.npz"], "scripts.gen2",
          ["--probe", actor, "--root", folder]),
+        ("challenge", ["challenge.csv", *[f"review-{s}.npz" for s in exam.SEEDS]],
+         "scripts.gen2", ["--probe", actor, "--root", folder, "--challenge"]),
         ("pulse", ["pulse.zip"], "scripts.examine_h40_specialties",
          ["--policy", actor, "--output", folder / "pulse.zip", "--seed", 62021]),
     ]:
@@ -174,7 +192,7 @@ def report(root, labels):
             if {(int(r["seed"]), int(r["rep"])) for r in group} != {(s,j) for s in SEEDS for j in range(2)} or len(group)!=8:
                 raise ValueError("Incomplete paired panel")
             counts = {k:sum(int(r[k]) for r in group) for k in
-                      ("early_failure","lead_foot_top","both_feet_top_five","safe_cross","survived","lab_near_traversal")}
+                      ("early_failure","fell_short","lead_foot_top","both_feet_top_five","safe_cross","survived","lab_near_traversal")}
             summaries.append(dict(actor=label, **c._asdict(), trials=len(group), **counts))
             if c.lift_mm==12 and not c.kick and not c.grade:
                 cross = counts["safe_cross"] if c.physical_mm==c.visual_mm and c.physical_mm else "—"
@@ -198,6 +216,9 @@ def report(root, labels):
                 raise ValueError("Unmatched denominator")
             table.append(f"| {key} | {a}/{n} | {b}/{n} | {(b-a)*100/n:+.1f} |")
         lines[2:2] = table + [""]
+    decision, headline = exam.compare(root, labels, comparison)
+    atomic(root/"decision.json", json.dumps(decision, indent=2))
+    lines[2:2] = headline
     write_rows(root / "summary.csv", summaries)
     atomic(root / "report.md", "\n".join(lines))
 
@@ -216,7 +237,11 @@ def pack(root):
 
 def batch(root, revision, baseline_only):
     run = root / "runs" / "gen2-s735"
-    spec = dict(source=revision, baseline=digest(BASE), steps=STEPS, recipe=RECIPE, profile="h40", pulse_seed=62021,
+    if digest(BASE) != "178c201af661d3172d701a7d1d8a7711f9b2106e1f7058bc4902aa9c64a37c7a":
+        raise ValueError("Frozen main actor changed")
+    spec = dict(main="78a261c22487871137c4c957a136080586842694", baseline_profile="h40",
+                challenge_seeds=exam.SEEDS, trials=[c._asdict() for c in exam.trials()],
+                source=revision, baseline=digest(BASE), steps=STEPS, recipe=RECIPE, profile="h40-spring-only", pulse_seed=62021,
                 seeds=SEEDS, conditions=[c._asdict() for c in panel()])
     registration = root / "experiment.json"
     text = json.dumps(spec, indent=2)
@@ -249,21 +274,23 @@ def main():
     p.add_argument("--root", type=Path)
     p.add_argument("--plan", action="store_true")
     p.add_argument("--baseline-only", action="store_true")
+    p.add_argument("--challenge", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--probe", type=Path, help=argparse.SUPPRESS)
     args = p.parse_args()
     os.chdir(REPO)
-    os.environ.update(EMU_PHYSICAL_PROFILE="h40", EMU_UNIFIED_CONTINUOUS="cold-growth-approved",
+    profile = os.environ.get("EMU_PHYSICAL_PROFILE") if args.probe else None
+    os.environ.update(EMU_PHYSICAL_PROFILE=profile or "h40-spring-only", EMU_UNIFIED_CONTINUOUS="cold-growth-approved",
                       XLA_PYTHON_CLIENT_PREALLOCATE="false")
     for name in ("EMU_UNIFIED_ACCEPTANCE", "EMU_COLD_SCHOOL_MILESTONES",
                  "EMU_INITIAL_AUDIT", "EMU_MISSION_REFRESHER_SHA256"):
         os.environ.pop(name, None)
     os.environ.setdefault("JAX_COMPILATION_CACHE_DIR",str(Path.home()/".cache/emu/gen2"))
     if args.probe:
-        return probe(args.probe, args.root)
+        return probe(args.probe, args.root, challenge=args.challenge)
     revision = subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
     root = (args.root or Path.home()/"emu-data/studies"/("emu-gen2-"+revision[:12])).expanduser().resolve()
     if args.plan:
-        print(f"{len(panel())} conditions × 8 births + 2048 pulse worlds per actor. Output {root}")
+        print(f"{len(panel())+len(exam.trials())} conditions × 8 births + 2048 pulse worlds per actor. Output {root}")
         return subprocess.check_call([sys.executable, "-m", "emu.cli", *train_args(root), "--plan"])
     if root==REPO or REPO in root.parents or root==Path.home():
         p.error("Use a dedicated study directory outside the checkout")

@@ -94,13 +94,13 @@ def progress(focus,students,log,active,log_age=None):
         current=m["students"][0]
         if not (root/"champion/pulse.json").exists():
             phase,detail="Champion exams","Paired depth interventions and broad physical exam"
-            done,count,unit=int((root/"champion/panel.json").exists()),2,"panels"
+            done,count,unit=sum((root/"champion"/f"{stage}.json").exists() for stage in ("panel","challenge")),3,"panels"
         elif completed<total:
             phase,detail="Student training","Mixed terrain and balance practice"
             done,count,unit=completed,total,"world steps"
         elif not (root/"student/pulse.json").exists():
             phase,detail="Student exams","Repeating the frozen champion conditions"
-            done,count,unit=int((root/"student/panel.json").exists()),2,"panels"
+            done,count,unit=sum((root/"student"/f"{stage}.json").exists() for stage in ("panel","challenge")),3,"panels"
         else:
             phase,detail="Packaging results","Building comparison and archive"
             try:

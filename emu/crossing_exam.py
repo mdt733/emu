@@ -1,0 +1,127 @@
+"""Frozen physical comparison. Deliberately independent of the learner's reward."""
+from itertools import product
+
+import numpy as np
+
+from .gen2 import Cell
+
+SEEDS = (84131, 84137, 84143, 84151)
+HEIGHTS = (28, 40, 60, 80)
+
+
+def trials():
+    return [Cell(h, h, d, v, lift) for h, d, v, lift in
+            product(HEIGHTS, (195, 265, 365, 485), (.275, .425), (12, 48))]
+
+
+def score(trace, i, safe):
+    """Require actual top contact on both feet, then continued forward travel.
+
+    Count cumulative supported frames in each foot's first-tile contact history.
+    No demand for double stance, specific cadence or consecutive foot contacts.
+    """
+    live = np.asarray(trace["live_before"][:, i], bool)
+    xyz = trace["root_xyz"][live, i]
+    heading = trace["heading_rad"][live, i]
+    contact = trace["target_contact"][live, i].astype(bool)
+    if not len(xyz) or not np.isfinite(xyz).all() or not np.isfinite(heading).all():
+        raise ValueError("Invalid first-life state")
+    support = contact.cumsum(axis=0)
+    both = (support >= 2).all(axis=1)
+    x = xyz[:, 0]
+    forward = np.cos(heading) > 0.
+    clean = ((trace["gravity_z"][live, i] >= .85) &
+             (trace["bad_contact"][live, i] < .5))
+    # After reaching 45 cm beyond the lip, walk another 75 mm in one second.
+    # Requiring fresh support excludes tumbling or long unsupported flight.
+    exits = np.flatnonzero(both & (x >= 1.45) & (np.abs(xyz[:, 1]-.5) <= .35))
+    passed = False
+    if safe and forward.all():
+        for start in exits:
+            stop = start + 50
+            if stop >= len(x):
+                break
+            window = slice(start, stop+1)
+            if (clean[window].all() and x[stop]-x[start] >= .075 and
+                    np.mean(trace["support_proxy"][live, i][window] >= .5) >= .4 and
+                    np.all(np.abs(xyz[window,1]-.5) <= .35)):
+                passed = True
+                break
+    return dict(dynamic_pass=int(passed), supported_both=int(both.any()),
+                turned=int(not forward.all()), before_edge=int(x.max()<1.),
+                farthest_mm=round(1000*float(x.max()-1.)),
+                right_samples=int(support[-1,0]), left_samples=int(support[-1,1]))
+
+
+def compare(root, labels, comparison):
+    import csv
+    import io
+    import zipfile
+
+    families = dict(command=384, control=256, transition=256, slope=384, step=512, resilience=256)
+    expected = set(product(SEEDS, range(2), trials()))
+    data, results = {}, {}
+    lines = ["## Continuous crossing", "",
+             "Main uses H40. The student uses H40 with the longer springs. This compares complete systems.",
+             "", "| System | Lip | Fell before lip | Survived short | Both supported | Old strict | Walked away |",
+             "|---|---:|---:|---:|---:|---:|---:|"]
+    for label in labels:
+        folder = root/label
+        with (folder/"challenge.csv").open() as f:
+            rows = list(csv.DictReader(f))
+        indexed = {(int(r["seed"]), int(r["rep"]), Cell(*(float(r[k]) for k in Cell._fields))):r
+                   for r in rows}
+        if set(indexed) != expected or len(rows) != len(expected):
+            raise ValueError("Missing or duplicated challenge worlds")
+        data[label] = indexed
+        result = results[label] = {}
+        for h in HEIGHTS:
+            group = [r for (_, _, c), r in indexed.items() if c.physical_mm == h]
+            counts = dict(fell_short=sum(int(r["fell_short"]) for r in group),
+                          survived_short=sum(int(r["survived"]) * int(r["before_edge"]) for r in group))
+            counts.update({k:sum(int(r[k]) for r in group) for k in
+                           ("supported_both","safe_cross","dynamic_pass")})
+            result[str(h)] = dict(n=len(group), **counts)
+            lines.append(f"| {label} | {h} mm | " + " | ".join(f"{n}/{len(group)}" for n in counts.values())+" |")
+        with zipfile.ZipFile(folder/"pulse.zip") as z:
+            flat = [r for r in csv.DictReader(io.StringIO(z.read("worlds.csv").decode()))
+                    if r["kind"]=="forward_heading"]
+        if len(flat)!=64 or any(comparison[label][k][1]!=v for k,v in families.items()):
+            raise ValueError("Incomplete broad exam")
+        metres = sum(max(0.,float(r["best_forward_progress_m"])) for r in flat)
+        effort = sum(float(r["positive_servo_shaft_work_j"]) for r in flat)
+        result["work_per_m"] = effort/metres if metres>0 else None
+        result["heading"] = sum(r["physical_mission_pass"]=="True" for r in flat)
+        result["saturation"] = float(np.mean([float(r["saturation"]) for r in
+            csv.DictReader((folder/"worlds.csv").read_text().splitlines())
+            if not any(float(r[k]) for k in ("physical_mm","visual_mm","grade","kick"))]))
+    lines += [""]
+    for label in labels:
+        r = results[label]
+        lines += [f"{label} · heading {r['heading']}/64 · positive servo work per metre of peak progress "
+                  f"{format(r['work_per_m'],'.2f') if r['work_per_m'] is not None else 'undefined'} J/m "
+                  f"· flat torque saturation {r['saturation']:.1%}", ""]
+    if "student" in data:
+        a,b = results["champion"],results["student"]
+        def won(label,key):
+            return int(data[label][key]["dynamic_pass"])
+        hard = [k for k in expected if k[2].physical_mm>=40]
+        delta = {k:won("student",k)-won("champion",k) for k in hard}
+        blocks = [sum(d for k,d in delta.items() if k[0]==s) for s in SEEDS]
+        tall = [sum(won("student",k) for k in hard if k[0]==s and k[2].physical_mm==80) for s in SEEDS]
+        gains = {k:comparison["student"][k][0]-comparison["champion"][k][0] for k in families}
+        gates = dict(hard_gain=sum(blocks)>=.10*len(hard), consistent=sum(v>0 for v in blocks)>=3,
+                     easy_retained=b["28"]["dynamic_pass"]-a["28"]["dynamic_pass"]>=-.05*128,
+                     broad_gain=sum(gains.values())>0,
+                     heading=b["heading"]-a["heading"]>=-.05*64,
+                     effort=None not in (a["work_per_m"],b["work_per_m"]) and b["work_per_m"]<=1.15*a["work_per_m"],
+                     saturation=b["saturation"]<=a["saturation"]+.05)
+        gates.update({k:gains[k]>=-.03*n for k,n in families.items() if k!="step"})
+        decision = "Benchmark win" if all(gates.values()) else "Improvement unproven"
+        target = min(tall)>0 and sum(tall)>=64
+        results.update(gates=gates, decision=decision, target80=target, net_per_seed=blocks, passes80=tall)
+        lines += [f"**{decision}** · 80 mm target met = {target}. Passes per 32 trials by seed {tall}.", "",
+                  f"40–80 mm paired wins {list(delta.values()).count(1)}, losses {list(delta.values()).count(-1)}. "
+                  f"Net crossings by seed {blocks}.", "",
+                  "Failed checks — "+(", ".join(k for k,v in gates.items() if not v) or "none"), ""]
+    return results, lines
