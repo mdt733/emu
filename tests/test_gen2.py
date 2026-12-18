@@ -185,3 +185,43 @@ def test_lesson_report_checks_retirement(tmp_path):
     gen2.write_rows(path,rows)
     with pytest.raises(ValueError,match="persisted"):
         gen2.lesson_report(path)
+
+
+def test_piped_launcher_protects_script_and_propagates_failure(tmp_path):
+    import os
+    def executable(path, body):
+        path.parent.mkdir(parents=True,exist_ok=True)
+        path.write_text("#!/bin/bash\n"+body+"\n")
+        path.chmod(0o755)
+    executable(tmp_path/"git",'''case "$*" in
+        *get-url*) echo https://github.com/mdt733/emu ;;
+        *rev-parse*) echo 123456789012 ;;
+    esac''')
+    executable(tmp_path/"cmd.exe",'cat > "$HOME/consumed"; echo C:/User')
+    executable(tmp_path/"wslpath","echo /mnt/c/User")
+    executable(tmp_path/"emu/.venv/bin/python",'echo "python $*"; exit 23')
+    (tmp_path/".local/share/emu-gen2/checkouts/123456789012").mkdir(parents=True)
+    env=dict(os.environ,HOME=str(tmp_path),EMU_REPO=str(tmp_path/"emu"),
+             PATH=f"{tmp_path}:{os.environ['PATH']}")
+    proc=subprocess.run(["bash","-s"],input=Path("scripts/run_gen2.sh").read_text(),
+                        text=True,env=env,capture_output=True)
+    assert proc.returncode==23 and "python -u -m scripts.gen2" in proc.stdout
+    assert not (tmp_path/"consumed").read_bytes()
+
+
+def test_verify_requires_current_revision_and_completed_training(tmp_path):
+    def archive(step):
+        with zipfile.ZipFile(tmp_path/"results-emu-gen2.zip","w") as z:
+            z.writestr("experiment.json",json.dumps(dict(source="current")))
+            z.writestr("status.json",json.dumps(dict(complete=True,baseline_only=False)))
+            z.writestr("runs/gen2-s735/metrics.csv",f"step\n{step}\n")
+            for file in ("runs/gen2-s735/lessons.csv","gen2.emupolicy","student/challenge.csv",
+                         "student/pulse.zip","report.md"):
+                z.writestr(file,"data")
+    archive(22282240)
+    with pytest.raises(RuntimeError,match="metrics"):
+        gen2.verify_archive(tmp_path,"current",False)
+    archive(gen2.STEPS)
+    with pytest.raises(RuntimeError,match="match"):
+        gen2.verify_archive(tmp_path,"wrong",False)
+    gen2.verify_archive(tmp_path,"current",False)

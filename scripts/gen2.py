@@ -358,6 +358,27 @@ def batch(root, revision, baseline_only):
     report(root, ["champion", "student", *references])
 
 
+def verify_archive(root, revision, baseline_only):
+    with zipfile.ZipFile(root/"results-emu-gen2.zip") as z:
+        if (json.loads(z.read("experiment.json"))["source"] != revision or
+                json.loads(z.read("status.json")) != dict(complete=True, baseline_only=baseline_only)):
+            raise RuntimeError("Gen2 archive does not match this run")
+        if baseline_only:
+            print("Champion exams only. No training requested.", flush=True)
+            return
+        prefix = "runs/gen2-s735/"
+        metrics = list(csv.DictReader(io.StringIO(z.read(prefix+"metrics.csv").decode())))
+        if not metrics or int(metrics[-1]["step"]) != STEPS:
+            raise RuntimeError("Gen2 archive lacks final training metrics")
+        for name in (prefix+"lessons.csv", "gen2.emupolicy", "student/challenge.csv",
+                     "student/pulse.zip", "report.md"):
+            if not z.getinfo(name).file_size:
+                raise RuntimeError(f"Empty Gen2 result {name}")
+        if z.testzip() is not None:
+            raise RuntimeError("Gen2 archive failed CRC check")
+    print(f"Verified {STEPS:,} world steps, student policy and exam results for {revision[:12]}", flush=True)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root", type=Path)
@@ -395,14 +416,14 @@ def main():
             p.error("This run already contains student results")
         try:
             batch(root, revision, args.baseline_only)
+            atomic(root/"status.json",json.dumps(dict(complete=True,baseline_only=args.baseline_only)))
+            pack(root)
+            verify_archive(root, revision, args.baseline_only)
         except BaseException:
             import traceback
             atomic(root/"status.json",json.dumps(dict(complete=False,error=traceback.format_exc())))
-            raise
-        else:
-            atomic(root/"status.json",json.dumps(dict(complete=True,baseline_only=args.baseline_only)))
-        finally:
             pack(root)
+            raise
 
 
 if __name__ == "__main__":

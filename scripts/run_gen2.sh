@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Use the existing WSL environment in a separate, clean checkout.
 set -euo pipefail
+# Older Windows launchers pipe this file into bash -s. Parse the entire
+# block first and keep every child process off the script's input pipe.
+{
 repo="${EMU_REPO:-$HOME/emu}"
 python="$repo/.venv/bin/python"
 if [[ ! -x "$python" ]]; then
@@ -42,4 +45,6 @@ if command -v cmd.exe >/dev/null && command -v wslpath >/dev/null; then
         export EMU_GEN2_DOWNLOADS
     fi
 fi
+echo "Starting Python. Champion exams run before the 120,061,952-step training phase."
 "$python" -u -m scripts.gen2 "$@"
+} </dev/null
