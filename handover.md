@@ -2,6 +2,8 @@
 
 ## Start one batch
 
+The supported school uses the original SHA-verified `targeted-climbs-v1.npz`. It looks in the study, the shared `~/emu-data/studies/_faculty` cache, Ubuntu Downloads and, with the console launcher, Windows Downloads. The original `specialist-lab-v2-2fe05ec77832` study or its results ZIP in that directory can also supply the file. A missing or altered teaching file stops the batch before expensive work. Keep the verified copy when resuming. The ZIP of Gen2 results omits these teaching arrays.
+
 Windows with the existing WSL Ubuntu installation and CUDA environment at `~/emu/.venv` can run [Run-EMU-Gen2.bat](Run-EMU-Gen2.bat). Keep the console open. It fetches Gen2, leaves the existing branch alone, creates a clean detached worktree and opens the results directory in Explorer on exit. The default WSL distribution must be the one containing EMU.
 
 The same launch from WSL works from any branch of the existing repo.
@@ -38,11 +40,31 @@ cd "$HOME/.local/share/emu-gen2/checkouts/$SHA"
 
 ## Teaching design
 
-One cold PPO learner uses seed 735, 4,096 worlds, 32 frames per update and 916 updates. This matches the showcase step budget. The actor still uses 360 inputs and six outputs. The champion was exported for the original H40. The student uses h40-spring-only. Each exam loads the matching XML. This tests the two complete systems. Isolating the effect of the school alone would require an equal-budget old-school learner on the longer springs. No inherited weights, replay libraries, residual actions, adaptive scaffold or historical lab selection in the Gen2 training path.
+One cold PPO learner uses seed 735, 4,096 worlds, 32 frames per update and 916 updates. This matches the showcase step budget. The actor still uses 360 inputs and six outputs. The champion was exported for the original H40. The student uses h40-spring-only. Each exam loads the matching XML. This tests the two complete systems. Isolating the effect of the school alone would require an equal-budget old-school learner on the longer springs. The student starts with random weights. A supervised imitation loss uses the historical observations and actions. Only the live policy controls the motors during practice.
 
-The first 20M steps build ordinary locomotion. As specialists join, 20% of eligible non-athletic CONTROL births practise zero-command balance 180–260 mm from an actual 32–80 mm rise. These receive no Academy ascent credit. Academy allocation ramps from zero at 25M to 8% at 40M and 28% at 60M within specialist allocation. Every Academy birth gets one real step. Distance (180–490 mm), speed (0.25–0.50 m/s) and requested clearance (12/36/60 mm) vary independently. One eighth sample the full ladder through 80 mm throughout. For the rest the ceiling grows from 28 to 80 mm over 30–80M steps independently of the old promotion counter.
+The first 20M steps build ordinary locomotion. As specialists join, 20% of eligible non-athletic CONTROL births practise zero-command balance 180–260 mm from an actual 32–80 mm rise. These receive no Academy ascent credit. Academy allocation ramps from zero at 25M to 8% at 40M and 28% at 60M within specialist allocation. Every Academy birth gets one real step. Distance (180–490 mm), speed (0.25–0.50 m/s) and requested clearance (12/36/60 mm) vary independently. One eighth sample the full ladder through 80 mm throughout. For the remaining random lessons the ceiling grows from 28 to 80 mm over 30–80M steps independently of the old promotion counter.
 
 Academy replaces the cumulative survival and gait rewards. The robot earns signed progress for moving its torso and feet relative to the lip. Retreat costs progress. Each foot pays once on its third supported top sample. The finish needs both feet confirmed, ten upright aligned frames at least 320 mm past the edge and fresh contact with forward motion. A fall costs 22 points. The six-second deadline ends the return. No footfall sequence is required. Other lessons retain their original rewards.
+
+## Recovering the successful sequences
+
+The original Specialist Lab V2 archive has 64 search-assisted climbs at 40/48/60/80/100 mm (20/20/14/9/1 windows). They are teaching examples, never independent passes. The source archive has no reverse-trained rows. Each of the 7,944 observation/action pairs was checked against the matching seed, world and selected frame of its original trace. [Contact windows](research/gen2/contacts.csv) give zero-based indices into the teaching file. Lead and transfer use the first and second feet's five-sample confirmations from the original contact trace. End is exclusive. The learner checks the boundaries independently by comparing the overlapping three frames of each adjacent pair of four-frame histories.
+
+| Age | Practice |
+|---|---|
+| 0–20M | Ordinary PPO foundation with zero imitation weight |
+| 20–35M | Ramp imitation to 0.30 by 25M. Sample departures after both feet have supported the robot. |
+| 35–50M | Mix departures with first-foot to second-foot transfer |
+| 50M onward | Equal sampling of approach, transfer, departure and whole windows across trajectories. Fade imitation from 65M to zero at 100M. |
+| 25–80M | Half of Academy births eligible for a brief upward and speed-limited forward force. Start fading at 45M. The other half always practise solo. |
+| 25–90M | Up to one quarter of Academy births match nine historical height/speed pairs through 80 mm, starting 220 mm out with 12 mm lift. Fade this share from 60M. |
+| 100M to finish | Autonomous practice, no physical aid or imitation loss |
+
+The demonstration curriculum changes sampling order. It does not reset the simulator into historical poses. Live trials start from the ground. Maximum assistance is half the robot weight up and one fifth forward, confined to a region around the seam. It reaches zero by frame 200 or once the body moves 180 mm past the lip. Terrain mass is excluded.
+
+The report splits assigned and solo finishes. An assigned trial may never enter the assistance zone. Force frames track actual nonzero requests. A rollout can straddle a withdrawal point, so audit age uses the start of each update. After recovery the final row per step wins. The independent exams never enable the training environment.
+
+Once the student ZIP is safe, the runner looks for both original B policies and training receipts in the V2 evidence folders. When present and authenticated against the archived hashes they take the same exams. Missing actors are reported in specialists.json. They had a larger budget and provide a same-leg reference, not a causal control. The main verdict remains separate.
 
 ## Decision before training
 

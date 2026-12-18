@@ -202,13 +202,19 @@ def expected_param_shapes(obs_dim: int = OBS_DIM, action_dim: int = ACTION_DIM):
 
 def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, minibatches: int,
                  entropy_cost: float = 0.002, value_cost: float = 0.5,
-                 exploration_floor: float = PPO_STD_MIN, lab_replay=None, retention_anchor=None):
+                 exploration_floor: float = PPO_STD_MIN, lab_replay=None, retention_anchor=None, climb_examples=None):
     import jax
     import jax.numpy as jnp
     import optax
 
     if not PPO_STD_MIN<=exploration_floor<=PPO_STD_MAX:
         raise ValueError('Invalid lab exploration floor')
+    if climb_examples is not None:
+        if not env.gen2 or lab_replay is not None:
+            raise ValueError("Climbing examples require Gen2 alone")
+        obs,actions,bounds=climb_examples
+        climb_bounds=jnp.asarray(bounds,dtype=jnp.int32)
+        lab_replay=(obs,actions,np.ones(len(obs),np.float32))
     replay = None if lab_replay is None else tuple(jnp.asarray(v,dtype=jnp.float32) for v in lab_replay)
     if replay is not None and (len(replay)!=3 or replay[0].ndim!=2 or replay[0].shape[1]!=360 or replay[1].shape!=(len(replay[0]),6) or replay[2].shape!=(len(replay[0]),) or not len(replay[0])):
         raise ValueError('Invalid lab replay arrays')
@@ -507,8 +513,14 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
         ids = jax.lax.dynamic_slice(perm, (mb_idx * mb_size,), (mb_size,))
         batch = {k: v[ids] for k, v in flat.items() if not k.startswith('lab_')}
         if replay is not None:
-            demo_ids=ids[:min(256,mb_size)]%len(replay[0])
-            batch.update(lab_obs=flat['lab_obs'][demo_ids],lab_action=replay[1][demo_ids],lab_weight=replay[2][demo_ids])
+            demo_ids=ids[:min(256,mb_size)]
+            if climb_examples is not None:
+                from .gen2 import lesson_sample
+                demo_ids,weights=lesson_sample(jnp,demo_ids,climb_bounds,flat['lab_age'])
+            else:
+                demo_ids=demo_ids%len(replay[0])
+                weights=replay[2][demo_ids]
+            batch.update(lab_obs=flat['lab_obs'][demo_ids],lab_action=replay[1][demo_ids],lab_weight=weights)
         if anchor is not None:
             anchor_ids=ids[:min(32,mb_size)]%anchor[0].shape[1]
             batch.update(lab_anchor_obs=flat['lab_anchor_obs'][:,anchor_ids],lab_anchor_mean=anchor[1][:,anchor_ids])
@@ -568,6 +580,8 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
         traj = {**traj, 'obs': normalize_obs(traj['obs'], obs_mean, obs_std, obs_norm_mask)}
         flat = flatten_rollout(traj, adv, ret)
         if replay is not None:
+            if climb_examples is not None:
+                flat['lab_age']=curriculum_params[-1]
             flat['lab_obs']=normalize_obs(replay[0],obs_mean,obs_std,obs_norm_mask)
         if anchor is not None:flat['lab_anchor_obs']=normalize_obs(anchor[0],obs_mean,obs_std,obs_norm_mask)
         # explained_variance = 1 - Var[ret-value]/Var[ret], the standard

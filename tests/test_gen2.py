@@ -146,3 +146,42 @@ def test_crossing_retreat_and_contact_cannot_farm_points():
     assert move(1.1,1.1,2)[0]>9 and move(1.1,1.1,3)[0]<0
     assert not move(1.35,1.36,3,8)[3]
     assert move(1.35,1.36,3,9)[3]
+
+
+def test_sequence_sampling_uses_contact_boundaries():
+    from emu.gen2 import lesson_sample
+    windows=np.loadtxt("research/gen2/contacts.csv",delimiter=",",skiprows=1,
+                       usecols=(6,7,8,9),dtype=np.int32)
+    assert windows.shape==(64,4) and windows[-1,-1]==7944
+    np.testing.assert_array_equal(windows[1:,0],windows[:-1,-1])
+    ids=np.arange(4096*32)
+    start,lead,both,end=windows[ids%64].T
+    for age,minimum in ((28,both),(41,lead),(62,start)):
+        idx,weights=lesson_sample(np,ids,windows,age)
+        assert np.all((minimum<=idx)&(idx<end)) and weights.min()>0
+    assert len(np.unique(idx))==7944
+    for age in (0,20,100,120):
+        assert not lesson_sample(np,ids,windows,age)[1].any()
+
+
+def test_assistance_has_physical_limits_and_release():
+    from emu.gen2 import support_force
+    def force(age,frame=50,x=.96):
+        ones=np.ones(2)
+        return support_force(np,np.array([True,False]),age,ones*frame,ones*x,
+                             ones*0,ones*.3,5.)
+    np.testing.assert_allclose(force(40),[[1.,0.,2.5],[0.,0.,0.]])
+    np.testing.assert_allclose(force(62.5),force(40)/2)
+    assert not any(f.any() for f in (force(80),force(40,200),force(40,x=1.19),force(40,x=.6)))
+
+
+def test_lesson_report_checks_retirement(tmp_path):
+    path=tmp_path/"lessons.csv"
+    rows=[dict(step=step,imitation_loss=0,force_frames=0,coached_attempts=0,coached_finishes=0,
+               solo_attempts=1,solo_finishes=1) for step in range(4096*32,gen2.STEPS+1,4096*32)]
+    gen2.write_rows(path,rows)
+    assert "100–120M" in "".join(gen2.lesson_report(path))
+    rows[-1]["force_frames"]=1
+    gen2.write_rows(path,rows)
+    with pytest.raises(ValueError,match="persisted"):
+        gen2.lesson_report(path)

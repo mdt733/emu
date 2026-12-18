@@ -103,6 +103,8 @@ def progress(focus,students,log,active,log_age=None):
             done,count,unit=sum((root/"student"/f"{stage}.json").exists() for stage in ("panel","challenge")),3,"panels"
         else:
             phase,detail="Packaging results","Building comparison and archive"
+            if not (root/"specialists.json").exists():
+                phase,detail="Historical exams","Checking the two earlier B specialists when available"
             try:
                 if json.loads((root/"status.json").read_text()).get("complete") and (root/m["result"]).exists():
                     phase,detail="Complete","Paired results ready"

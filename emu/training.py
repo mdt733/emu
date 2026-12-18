@@ -418,7 +418,11 @@ def train(args: TrainingConfig) -> int:
     write_json(run_dir / 'run_meta.json', meta)
     if env.obs_dim != obs_dim or env.sensor_contract != sensor_contract:
         raise RuntimeError('Observation contract mismatch between trainer and sensor environment')
-    # No registered replay, prior students, or historical experiment dispatch in Gen2.
+    examples=None
+    if args.gen2:
+        from .gen2 import demonstrations
+        from .school import FACULTY_FILENAME
+        examples=demonstrations(run_dir.parent.parent/FACULTY_FILENAME)
     lab_options = lab_replay = retention_anchor = None
     if not args.gen2:
         from scripts.movement_lab_contract import training_options
@@ -453,7 +457,7 @@ def train(args: TrainingConfig) -> int:
             meta['movement_lab']=lab_options
             write_json(run_dir/'run_meta.json',meta)
             print(f'{LOG_PREFIX} MOVEMENT LAB '+str(lab_options),flush=True)
-    trainer = make_trainer(env, seed=args.seed, lr=args.ppo_lr, rollout=ROLLOUT_STEPS, epochs=PPO_EPOCHS, minibatches=ppo_minibatches_for_envs(args.envs),
+    trainer = make_trainer(env, climb_examples=examples, seed=args.seed, lr=args.ppo_lr, rollout=ROLLOUT_STEPS, epochs=PPO_EPOCHS, minibatches=ppo_minibatches_for_envs(args.envs),
                            entropy_cost=args.ppo_entropy_cost, value_cost=args.ppo_value_cost,
                            **({} if lab_options is None else dict(exploration_floor=lab_options['exploration_floor'],lab_replay=lab_replay,retention_anchor=retention_anchor)))
     # A two-update CUDA acceptance verifies PPO, physical telemetry,
@@ -700,6 +704,7 @@ def train(args: TrainingConfig) -> int:
         elif args.skill_uphill_profile in scaffold_profiles:
             d['skill_scaffold_gain']=school_gain(step,args.skill_uphill_profile)
         if args.gen2:
+            d['gen2_age_m']=step/1e6
             # Never let a stalled ascent counter set the practice ceiling.
             d['academy_height_up_m']=.028+.052*min(1.,max(0.,(step-30000000)/50000000))
             d['academy_height_down_m']=min(d['academy_height_up_m'],.040)
@@ -863,6 +868,9 @@ def train(args: TrainingConfig) -> int:
     if observer is not None and getattr(env,'skill_scaffold_school',False):
         observer.header['scaffold_weight_audit']=env.scaffold_weight_audit
     def observe_skills(step):
+        if args.gen2:
+            from .gen2 import lesson_evidence
+            lesson_evidence(run_dir,step,rollout_metrics,aux["lab_replay_loss"])
         if observer is None:
             return
         from .scaffold_school import PROFILES as scaffold_profiles, school_gain

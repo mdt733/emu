@@ -34,4 +34,12 @@ finish() {
     fi
 }
 trap finish EXIT
+# Optional fallback for the original, SHA-pinned 64-climb teaching file.
+if command -v cmd.exe >/dev/null && command -v wslpath >/dev/null; then
+    winhome=$(cmd.exe /d /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r' || true)
+    if [[ -n "$winhome" ]]; then
+        EMU_GEN2_DOWNLOADS=$(wslpath -u "$winhome" 2>/dev/null || true)/Downloads
+        export EMU_GEN2_DOWNLOADS
+    fi
+fi
 "$python" -u -m scripts.gen2 "$@"

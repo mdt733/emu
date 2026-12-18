@@ -1517,7 +1517,7 @@ class EmuMJXEnv(TaskSampler):
         self.foot_bodies = jnp.asarray(self.ids['feet_bodies'], dtype=jnp.int32)
         self.bad_bodies = jnp.asarray(self.ids['bad_bodies'], dtype=jnp.int32)
         self.torso_id = int(self.ids['torso'])
-        if self.skill_scaffold_school:
+        if self.skill_scaffold_school or self.gen2:
             from .robot_weight import robot_weight_audit
             import json
             self.scaffold_weight_audit=robot_weight_audit(self.mj_model,self.torso_id)
@@ -1708,6 +1708,11 @@ class EmuMJXEnv(TaskSampler):
             return jnp.asarray(np.concatenate((packed,pack_table(params.get(KEY)))),dtype=jnp.float32)
         if KEY in params:
             raise ValueError('Adaptive scaffold table outside registered profile')
+        if getattr(self,"gen2",False):
+            age=float(params.get("gen2_age_m",0.))
+            if not np.isfinite(age) or age<0:
+                raise ValueError("Invalid school age")
+            packed=np.append(packed,np.float32(age))
         gain=float(params.get('skill_scaffold_gain',0.))
         if not np.isfinite(gain) or not 0.<=gain<=1.:
             raise ValueError('Invalid scaffold gain')
@@ -1774,7 +1779,16 @@ class EmuMJXEnv(TaskSampler):
         jnp = self.jnp
 
         # 1. The robot moves in the physical world.
-        if getattr(self,'skill_scaffold_school',False):
+        if self.gen2:
+            if diagnostic_force is not None:
+                raise ValueError("Gen2 lessons cannot be exam fixtures")
+            from .gen2 import support_force
+            bw=self.scaffold_weight_audit['nominal_robot_weight_n']
+            coached=state.academy_active & (state.skill_scaffold_birth_code==1)
+            aid=support_force(jnp,coached,params[-1],state.ep_len,state.data.qpos[:,0],
+                              state.data.qvel[:,0],state.cmd_target[:,0],bw)
+            physics=self._simulate_physics(state,action,params,lesson_aid=aid)
+        elif getattr(self,'skill_scaffold_school',False):
             if diagnostic_force is not None:
                 raise ValueError('Cannot combine exam and lesson force')
             from .scaffold_school import lesson_force
@@ -2270,6 +2284,8 @@ class EmuMJXEnv(TaskSampler):
             transition_active=transition_active,
             cmd_resampled=cmd_resampled, fall_payment=fall_payment)
         if self.gen2:
+            out_metrics['gen2_coached']=coached.astype(jnp.float32)
+            out_metrics['gen2_aid_bw']=jnp.linalg.norm(aid,axis=1)/bw
             out_metrics['crossing_deadline']=(state.academy_active & timeout).astype(jnp.float32)
         if self.skill_uphill_profile in ('engagement','discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train','scaffold-adaptive','scaffold-transfer'):
             out_metrics['skill_total_reward']=jnp.nan_to_num(reward)
@@ -2772,7 +2788,7 @@ class EmuMJXEnv(TaskSampler):
                 raise ValueError("Diagnostic force requires exact fixture and [world,3]")
             xfrc=xfrc.at[:,self.torso_id,:3].add(diagnostic_force)
         if lesson_aid is not None:
-            if not self.skill_scaffold_school or self.exam_fixture_steps is not None or lesson_aid.shape!=(self.num_envs,3):
+            if not (self.skill_scaffold_school or self.gen2) or self.exam_fixture_steps is not None or lesson_aid.shape!=(self.num_envs,3):
                 raise ValueError('Lesson force outside registered practice school')
             xfrc=xfrc.at[:,self.torso_id,:3].add(lesson_aid)
         data = data.replace(xfrc_applied=xfrc)
@@ -3437,10 +3453,13 @@ class EmuMJXEnv(TaskSampler):
         if self.skill_reference_recovery_share>0.:
             task=reference_task(jnp,task,T,reference_id,self.vx_hi_max,self.phase_speed_gain)
         if self.gen2:
+            # Randomise once per birth, independently of height and command.
+            draw=jax.vmap(lambda k:jax.random.uniform(jax.random.fold_in(k,62002),()))(keys)
+            scaffold_code=jnp.where(academy_active,((draw<.5)&(params[-1]<80.)).astype(jnp.int32),-1)
             from .gen2 import draw_lesson
             active, height, distance, speed, lift = draw_lesson(jax,jnp,keys,academy_active,
                 specialist_active & (focus_id==CONTROL) & (task[:,T.athletic_rehearsal]<.5),
-                params[P.academy_height_up_m])
+                params[P.academy_height_up_m],params[-1])
             task=uphill_task(jnp,task,T,jnp.where(active,0,-1),self.vx_hi_max,
                              self.phase_speed_gain,speed=speed,lift=lift)
         data = self._birth_physics(

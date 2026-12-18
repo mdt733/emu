@@ -12,7 +12,8 @@ import sys
 import time
 import zipfile
 
-from emu.gen2 import panel
+from emu.gen2 import panel, demonstrations
+from emu.school import HISTORICAL_DEMO, HISTORICAL_STUDY, FACULTY_FILENAME
 from emu import crossing_exam as exam
 
 REPO = Path(__file__).resolve().parents[1]
@@ -217,7 +218,27 @@ def report(root, labels):
             table.append(f"| {key} | {a}/{n} | {b}/{n} | {(b-a)*100/n:+.1f} |")
         lines[2:2] = table + [""]
     decision, headline = exam.compare(root, labels, comparison)
+    if len(labels)>2:
+        headline.extend(["## Same-leg comparison", "",
+                         "Both historical specialists trained for 346.6M steps. The student trained for 120.1M.",
+                         "", "| System | 40–80 mm walkaways | Broad passes | Recovery | Slope |",
+                         "|---|---:|---:|---:|"])
+        for label in labels[1:]:
+            scores=comparison[label]
+            hard=sum(decision[label][str(h)]["dynamic_pass"] for h in (40,60,80))
+            broad=sum(scores[k][0] for k in ("command","control","transition","step","slope","resilience"))
+            headline.append(f"| {label} | {hard}/384 | {broad}/2048 | {scores['resilience'][0]}/256 | "
+                            f"{scores['slope'][0]}/384 |")
+        headline.append("")
     atomic(root/"decision.json", json.dumps(decision, indent=2))
+    lessons=root/"runs/gen2-s735/lessons.csv"
+    if "student" in labels and lessons.exists():
+        headline.extend(lesson_report(lessons))
+    if (root/"specialists.json").exists():
+        headline+=["Historical B specialists on the same spring profile, shown for reference only.",""]
+        for label,status in json.loads((root/"specialists.json").read_text()).items():
+            if label not in labels:
+                headline+=[f"{label} — {status}", ""]
     lines[2:2] = headline
     write_rows(root / "summary.csv", summaries)
     atomic(root / "report.md", "\n".join(lines))
@@ -228,18 +249,80 @@ def pack(root):
     tmp = dest.with_suffix(".part")
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
         for pattern in ("*.json", "*.csv", "*.md", "*.log", "*/pulse.zip", "*/*.csv",
-                        "*/*.npz", "*/*.json", "runs/*/metrics.csv", "runs/*/*.json", "*.emupolicy"):
+                        "*/*.npz", "*/*.json", "runs/*/metrics.csv", "runs/*/lessons.csv", "runs/*/*.json", "*.emupolicy"):
             for p in sorted(root.glob(pattern)):
                 z.write(p, p.relative_to(root))
     tmp.replace(dest)
     print(f"Results {dest}", flush=True)
 
 
+def prepare_examples(root):
+    from scripts.consolidated_school import install_faculty, publish_copy
+    target = root/FACULTY_FILENAME
+    studies = Path.home()/"emu-data/studies"
+    sources = [target, root.parent/"_faculty"/FACULTY_FILENAME,
+               studies/"_faculty"/FACULTY_FILENAME, Path.home()/"Downloads"/FACULTY_FILENAME]
+    if os.environ.get("EMU_GEN2_DOWNLOADS"):
+        sources.append(Path(os.environ["EMU_GEN2_DOWNLOADS"])/FACULTY_FILENAME)
+    source = next((p for p in sources if p.is_file() and digest(p)==HISTORICAL_DEMO), None)
+    if source is None:
+        source = install_faculty(root, studies/HISTORICAL_STUDY)
+    publish_copy(source, target, HISTORICAL_DEMO)
+    demonstrations(target)
+    print("Verified 64 climbs, 7944 frames",flush=True)
+
+
+def lesson_report(path):
+    with path.open() as f:
+        updates={int(r["step"]):r for r in csv.DictReader(f)}
+    interval = 4096*32
+    if set(updates)!=set(range(interval,STEPS+1,interval)):
+        raise ValueError("Incomplete lesson history")
+    lines=["## Practice and withdrawal", "",
+           "Finishes / attempts by assignment. Only independent exams count toward the verdict.", "",
+           "| Training age | Coached | Solo | Frames with aid |", "|---|---:|---:|---:|"]
+    for start,end in ((0,45),(45,80),(80,100),(100,121)):
+        rows=[r for step,r in updates.items() if start*1e6<=step-interval<end*1e6]
+        def total(k):
+            return sum(int(r[k]) for r in rows)
+        if start>=80 and total("force_frames"):
+            raise ValueError("Assistance persisted after withdrawal")
+        if start>=100 and any(float(r["imitation_loss"]) for r in rows):
+            raise ValueError("Imitation persisted in final practice")
+        lines.append(f"| {start}–{min(end,120)}M | {total('coached_finishes')}/{total('coached_attempts')} "
+                     f"| {total('solo_finishes')}/{total('solo_attempts')} | {total('force_frames')} |")
+    return lines+[""]
+
+
+def historical_exams(root):
+    from scripts.climbing_momentum import sources, authenticate
+    pins={"B-s9501":"658a3dbf27b51e5689799dfb9bace71043a03e412ddeaa4abccc0c12d392e9b8",
+          "B-s9502":"83b6b5a3d20583a74d1998ae7c888451f0547a5e9f053dc7ee47e571b1c8df6c"}
+    labels=[]
+    status={}
+    for item in sources(Path.home()/"emu-data/studies"):
+        name,folder=item[:2]
+        if not name.startswith("B-"):
+            continue
+        if not (folder/"actor.emupolicy").exists():
+            status[name]="Local historical actor unavailable"
+            continue
+        try:
+            actor,sha,_=authenticate((*item[:-1],pins[name]))
+            run_exam(root,name,actor)
+            status[name]=sha
+            labels.append(name)
+        except (ValueError, KeyError, RuntimeError, OSError) as error:
+            status[name]=f"Excluded — {error}"
+    atomic(root/"specialists.json",json.dumps(status,indent=2))
+    return labels
+
+
 def batch(root, revision, baseline_only):
     run = root / "runs" / "gen2-s735"
     if digest(BASE) != "178c201af661d3172d701a7d1d8a7711f9b2106e1f7058bc4902aa9c64a37c7a":
         raise ValueError("Frozen main actor changed")
-    spec = dict(main="78a261c22487871137c4c957a136080586842694", baseline_profile="h40",
+    spec = dict(examples_sha256=HISTORICAL_DEMO, main="78a261c22487871137c4c957a136080586842694", baseline_profile="h40",
                 challenge_seeds=exam.SEEDS, trials=[c._asdict() for c in exam.trials()],
                 source=revision, baseline=digest(BASE), steps=STEPS, recipe=RECIPE, profile="h40-spring-only", pulse_seed=62021,
                 seeds=SEEDS, conditions=[c._asdict() for c in panel()])
@@ -249,6 +332,8 @@ def batch(root, revision, baseline_only):
         raise ValueError("Source or experiment changed. Use the original checkout to resume.")
     atomic(registration, text)
     atomic(root/"status.json", json.dumps(dict(complete=False, baseline_only=baseline_only)))
+    if not baseline_only:
+        prepare_examples(root)
     call(root, "preflight", "emu.cli", *train_args(root), "--check-resume-only")
     run_exam(root, "champion", BASE)
     report(root, ["champion"])
@@ -267,6 +352,10 @@ def batch(root, revision, baseline_only):
         raise ValueError("Unexpected trained policy identity")
     run_exam(root, "student", actor)
     report(root, ["champion", "student"])
+    pack(root)
+    print("Looking for historical B specialists", flush=True)
+    references=historical_exams(root)
+    report(root, ["champion", "student", *references])
 
 
 def main():
