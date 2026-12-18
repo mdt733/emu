@@ -1,8 +1,8 @@
-# EMU Gen2 • 18 December 2026
+# EMU Gen2 • 19 December 2026
 
 ## Start one batch
 
-The supported school uses the original SHA-verified `targeted-climbs-v1.npz`. It looks in the study, the shared `~/emu-data/studies/_faculty` cache, Ubuntu Downloads and, with the console launcher, Windows Downloads. The original `specialist-lab-v2-2fe05ec77832` study or its results ZIP in that directory can also supply the file. A missing or altered teaching file stops the batch before expensive work. Keep the verified copy when resuming. The ZIP of Gen2 results omits these teaching arrays.
+The supported school uses the original SHA-verified `targeted-climbs-v1.npz`. It looks in the study, the shared `~/emu-data/studies/_faculty` cache, previous Gen2 study 0c9f64c230a7, Ubuntu Downloads and, with the console launcher, Windows Downloads. The original `specialist-lab-v2-2fe05ec77832` study or its results ZIP in that directory can also supply the file. A missing or altered teaching file stops the batch before expensive work. Keep the verified copy when resuming. The ZIP of Gen2 results omits these teaching arrays.
 
 Windows with the existing WSL Ubuntu installation and CUDA environment at `~/emu/.venv` can run [Run-EMU-Gen2.bat](Run-EMU-Gen2.bat). Keep the console open. It fetches Gen2, leaves the existing branch alone, creates a clean detached worktree and opens the results directory in Explorer on exit. The default WSL distribution must be the one containing EMU.
 
@@ -22,49 +22,30 @@ git fetch --no-tags origin refs/heads/research/emu-gen2
 git show FETCH_HEAD:scripts/start_studio_wsl.sh | bash -s
 ```
 
-Studio runs at [localhost](http://127.0.0.1:8770/). The training ETA excludes the final exams. First compilation can be slow. The console and Studio use the same study directory for a given commit. Running `python -m scripts.gen2 --plan` from a Gen2 checkout prints the exact recipe without touching the GPU. The optional `--baseline-only` ends after all three champion exams.
+Studio runs at [localhost](http://127.0.0.1:8770/). The console ETA covers the current training stage. Each stage has its own subsequent exams. First compilation can be slow. The console and Studio use the same study directory for a given commit. Running `python -m scripts.gen2 --paired --plan` from a Gen2 checkout prints the exact recipe without touching the GPU. The optional `--baseline-only` ends after all three champion exams.
 
-## Read or resume a run
+## Paired school
 
-Find `~/emu-data/studies/emu-gen2-<first 12 commit characters>/results-emu-gen2.zip`. The first copy contains the baseline. A completed run replaces it with both subjects. Check `status.json` for `complete=true` and `baseline_only=false`. An exception also writes a diagnostic ZIP. A hard power loss can leave only the previous copy.
+[Archived A and B evidence](research/gen2/specialist-comparison.csv) comes from Specialist Lab V2 at 2fe05ec7, pulse and stair matrix seed 9890. Both pairs inherited their own 304,611,328-step L parent. In 320 updates, the B treatment with demonstration weight 0.30 finished with 161 and 68 more broad passes than A. On the historical strict 40–80 mm test the gains were 11 and 22 out of 110. These are two training seeds. The 80 mm benefits alone were inconclusive. The newer walkaway exam uses a different test.
 
-- Start with `report.md` for matched deltas, then `summary.csv` for cell counts. Counterfactual cells diagnose perception. Only use honest physical/visual matches for capability claims.
-- Each actor has `worlds.csv`, `challenge.csv`, `review-*.npz`, `pulse.zip` and `first100.npz`. The trace stores the first 100 frames of the first replicate of seed 62011 in panel order. Mask by `live_before`. Each CSV row includes commands, measured speed, first supported top contact, both feet, traversal, survival and torque saturation. Top contact alone cannot establish a climb.
-- `gen2.emupolicy` is the candidate. The original showcase and main branch are unchanged. No automatic promotion.
-- Rerun the same revision to reuse verified panels and resume from the latest valid local checkpoint. Incomplete panels restart. Studio Resume uses the selected job commit. If the branch has moved since a console run, use the saved SHA below in the original detached checkout.
+The question is whether this benefit transfers to a younger school. The new batch trains two random seeds (735, 736) to 120,061,952 steps and measures each. The base-735 result also gets a historical comparison with 0c9f64c2 at the same age and seed. Multiple things changed between these schools. Only the within-seed continuation comparison isolates replay.
+
+- Both foundations use the archived B physical and teaching settings from birth, including the long-stroke springs, ordinary locomotion, protected recovery practice and delayed stair lessons beginning at 60M. They retain the separate fixed climbing reference set and practice heights 28, 30, 32, 34, 38 and 48 mm. Practice varies clearance, run-up, lateral position and yaw. A saved teacher adjusts forward and upward assistance independently by height, including unaided trials. The actor controls the six motors.
+- Each seed supplies its own checkpoint to both continuations. Restore the weights, optimizer, normalizer, curriculum and assistance state. Both start fresh episodes and train another 41,943,040 steps. The solo branch continues ordinary PPO with the adaptive teacher. Demo adds uniform replay of the original 7,944 recorded rows at weight 0.30 throughout the continuation. This replaces the earlier fixed-age withdrawal and phase sampling. Independent exams never apply the teaching force or replay.
+- Each policy gets the same 3,072 evaluation worlds. No checkpoint selection uses those scores. Confirm a repeatable direction only if both demo learners add hard crossings without losing broad passes against their solo siblings. Separately require both learners of an arm to pass the original checks against main for a replicated benchmark win. Each family, effort and 80 mm remain visible. Two training seeds are a screen, not a population estimate.
+
+## Read or resume
+
+Find `~/emu-data/studies/emu-gen2-<first 12 commit characters>/results-emu-gen2.zip`. The archive refreshes after main and each learner. Read report.md and decision.json. Check status.json for complete=true and baseline_only=false. Six policy exports use the run names, for example demo-735.emupolicy. Each has an exam folder and a training metrics CSV. No policy is automatically promoted.
+
+Rerun the same launcher on the same revision. Each completed policy, checkpoint and exam is verified. A partial job resumes its own checkpoint. If the branch has moved, use the original detached checkout with the saved SHA.
 
 ```bash
 cd "$HOME/.local/share/emu-gen2/checkouts/$SHA"
-"$HOME/emu/.venv/bin/python" -m scripts.gen2
+"$HOME/emu/.venv/bin/python" -m scripts.gen2 --paired
 ```
 
-## Teaching design
-
-One cold PPO learner uses seed 735, 4,096 worlds, 32 frames per update and 916 updates. This matches the showcase step budget. The actor still uses 360 inputs and six outputs. The champion was exported for the original H40. The student uses h40-spring-only. Each exam loads the matching XML. This tests the two complete systems. Isolating the effect of the school alone would require an equal-budget old-school learner on the longer springs. The student starts with random weights. A supervised imitation loss uses the historical observations and actions. Only the live policy controls the motors during practice.
-
-The first 20M steps build ordinary locomotion. As specialists join, 20% of eligible non-athletic CONTROL births practise zero-command balance 180–260 mm from an actual 32–80 mm rise. These receive no Academy ascent credit. Academy allocation ramps from zero at 25M to 8% at 40M and 28% at 60M within specialist allocation. Every Academy birth gets one real step. Distance (180–490 mm), speed (0.25–0.50 m/s) and requested clearance (12/36/60 mm) vary independently. One eighth sample the full ladder through 80 mm throughout. For the remaining random lessons the ceiling grows from 28 to 80 mm over 30–80M steps independently of the old promotion counter.
-
-Academy replaces the cumulative survival and gait rewards. The robot earns signed progress for moving its torso and feet relative to the lip. Retreat costs progress. Each foot pays once on its third supported top sample. The finish needs both feet confirmed, ten upright aligned frames at least 320 mm past the edge and fresh contact with forward motion. A fall costs 22 points. The six-second deadline ends the return. No footfall sequence is required. Other lessons retain their original rewards.
-
-## Recovering the successful sequences
-
-The original Specialist Lab V2 archive has 64 search-assisted climbs at 40/48/60/80/100 mm (20/20/14/9/1 windows). They are teaching examples, never independent passes. The source archive has no reverse-trained rows. Each of the 7,944 observation/action pairs was checked against the matching seed, world and selected frame of its original trace. [Contact windows](research/gen2/contacts.csv) give zero-based indices into the teaching file. Lead and transfer use the first and second feet's five-sample confirmations from the original contact trace. End is exclusive. The learner checks the boundaries independently by comparing the overlapping three frames of each adjacent pair of four-frame histories.
-
-| Age | Practice |
-|---|---|
-| 0–20M | Ordinary PPO foundation with zero imitation weight |
-| 20–35M | Ramp imitation to 0.30 by 25M. Sample departures after both feet have supported the robot. |
-| 35–50M | Mix departures with first-foot to second-foot transfer |
-| 50M onward | Equal sampling of approach, transfer, departure and whole windows across trajectories. Fade imitation from 65M to zero at 100M. |
-| 25–80M | Half of Academy births eligible for a brief upward and speed-limited forward force. Start fading at 45M. The other half always practise solo. |
-| 25–90M | Up to one quarter of Academy births match nine historical height/speed pairs through 80 mm, starting 220 mm out with 12 mm lift. Fade this share from 60M. |
-| 100M to finish | Autonomous practice, no physical aid or imitation loss |
-
-The demonstration curriculum changes sampling order. It does not reset the simulator into historical poses. Live trials start from the ground. Maximum assistance is half the robot weight up and one fifth forward, confined to a region around the seam. It reaches zero by frame 200 or once the body moves 180 mm past the lip. Terrain mass is excluded.
-
-The report splits assigned and solo finishes. An assigned trial may never enter the assistance zone. Force frames track actual nonzero requests. A rollout can straddle a withdrawal point, so audit age uses the start of each update. After recovery the final row per step wins. The independent exams never enable the training environment.
-
-Once the student ZIP is safe, the runner looks for both original B policies and training receipts in the V2 evidence folders. When present and authenticated against the archived hashes they take the same exams. Missing actors are reported in specialists.json. They had a larger budget and provide a same-leg reference, not a causal control. The main verdict remains separate.
+The single-student experiment remains available using the previous [handover](https://github.com/mdt733/emu/blob/0c9f64c230a7b2420133eea6b0c5c04490c2cff9/handover.md). Keep separate output directories.
 
 ## Decision before training
 

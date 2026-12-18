@@ -62,7 +62,7 @@ def compare(root, labels, comparison):
     expected = set(product(SEEDS, range(2), trials()))
     data, results = {}, {}
     lines = ["## Continuous crossing", "",
-             "Main uses H40. The student uses H40 with the longer springs. This compares complete systems.",
+             "Main uses H40. Learners use H40 with the longer springs. This compares complete systems.",
              "", "| System | Lip | Fell before lip | Survived short | Both supported | Old strict | Walked away |",
              "|---|---:|---:|---:|---:|---:|---:|"]
     for label in labels:
@@ -101,15 +101,15 @@ def compare(root, labels, comparison):
         lines += [f"{label} · heading {r['heading']}/64 · positive servo work per metre of peak progress "
                   f"{format(r['work_per_m'],'.2f') if r['work_per_m'] is not None else 'undefined'} J/m "
                   f"· flat torque saturation {r['saturation']:.1%}", ""]
-    if "student" in data:
-        a,b = results["champion"],results["student"]
+    def contrast(reference, candidate):
+        a,b = results[reference],results[candidate]
         def won(label,key):
             return int(data[label][key]["dynamic_pass"])
         hard = [k for k in expected if k[2].physical_mm>=40]
-        delta = {k:won("student",k)-won("champion",k) for k in hard}
+        delta = {k:won(candidate,k)-won(reference,k) for k in hard}
         blocks = [sum(d for k,d in delta.items() if k[0]==s) for s in SEEDS]
-        tall = [sum(won("student",k) for k in hard if k[0]==s and k[2].physical_mm==80) for s in SEEDS]
-        gains = {k:comparison["student"][k][0]-comparison["champion"][k][0] for k in families}
+        tall = [sum(won(candidate,k) for k in hard if k[0]==s and k[2].physical_mm==80) for s in SEEDS]
+        gains = {k:comparison[candidate][k][0]-comparison[reference][k][0] for k in families}
         gates = dict(hard_gain=sum(blocks)>=.10*len(hard), consistent=sum(v>0 for v in blocks)>=3,
                      easy_retained=b["28"]["dynamic_pass"]-a["28"]["dynamic_pass"]>=-.05*128,
                      broad_gain=sum(gains.values())>0,
@@ -119,9 +119,69 @@ def compare(root, labels, comparison):
         gates.update({k:gains[k]>=-.03*n for k,n in families.items() if k!="step"})
         decision = "Benchmark win" if all(gates.values()) else "Improvement unproven"
         target = min(tall)>0 and sum(tall)>=64
-        results.update(gates=gates, decision=decision, target80=target, net_per_seed=blocks, passes80=tall)
+        return dict(gates=gates, decision=decision, target80=target, net_per_seed=blocks,
+                    passes80=tall, broad_delta=sum(gains.values()), family_delta=gains,
+                    wins=list(delta.values()).count(1), losses=list(delta.values()).count(-1))
+
+    if "student" in data:
+        d=contrast("champion","student")
+        results.update(d)
+        decision,target,tall,blocks,gates=(d[k] for k in ("decision","target80","passes80","net_per_seed","gates"))
         lines += [f"**{decision}** · 80 mm target met = {target}. Passes per 32 trials by seed {tall}.", "",
-                  f"40–80 mm paired wins {list(delta.values()).count(1)}, losses {list(delta.values()).count(-1)}. "
+                  f"40–80 mm paired wins {d['wins']}, losses {d['losses']}. "
                   f"Net crossings by seed {blocks}.", "",
                   "Failed checks — "+(", ".join(k for k,v in gates.items() if not v) or "none"), ""]
+    if any(name.startswith("base-") for name in labels):
+        from .paired_school import SEEDS as training_seeds
+        headline=["## School results","",
+                  "| Learner | Broad /2048 | Hard /384 | 80 mm /128 | Checks missed vs main |",
+                  "|---|---:|---:|---:|---|"]
+        contrasts={}
+        # Prior run used the same exam, seed, world count, physics and budget.
+        # It is a historical reference. The two live forks isolate late replay.
+        prior=dict(broad=1430,hard=19,slope=179,recovery=247)
+        for label in labels:
+            r=results[label]
+            broad=sum(comparison[label][k][0] for k in families)
+            hard=sum(r[str(h)]["dynamic_pass"] for h in HEIGHTS[1:])
+            missed="—"
+            if label!="champion":
+                d=contrast("champion",label)
+                contrasts[label]=d
+                missed=", ".join(k for k,v in d["gates"].items() if not v) or "none"
+            headline.append(f"| {label} | {broad} | {hard} | {r['80']['dynamic_pass']} | {missed} |")
+        headline+=["","### Effect of adding demonstrations at equal training age",""]
+        base=results.get("base-735")
+        if base:
+            pulse=comparison["base-735"]
+            changes=dict(broad=sum(pulse[k][0] for k in families)-prior["broad"],
+                         hard=sum(base[str(h)]["dynamic_pass"] for h in HEIGHTS[1:])-prior["hard"],
+                         slope=pulse["slope"][0]-prior["slope"],recovery=pulse["resilience"][0]-prior["recovery"])
+            results["vs_previous_gen2_735"]=changes
+            headline[2:2]=["At 120M, base-735 versus the previous Gen2 seed 735 (0c9f64c2), change in passes · "
+                           + " · ".join(f"{k} {v:+d}" for k,v in changes.items()), ""]
+        pairs={}
+        for seed in training_seeds:
+            control,treatment=f"solo-{seed}",f"demo-{seed}"
+            if control in data and treatment in data:
+                d=contrast(control,treatment)
+                pairs[str(seed)]=d
+                headline+=[f"Seed {seed} · {d['wins']} hard wins, {d['losses']} losses · "
+                           f"{d['broad_delta']:+d} broad passes · net hard gains by exam seed {d['net_per_seed']}", ""]
+        results.update(versus_main=contrasts,replay_pairs=pairs)
+        if len(pairs)==len(training_seeds):
+            for arm in ("solo","demo"):
+                outcomes=[contrasts[f"{arm}-{s}"] for s in training_seeds]
+                wins=sum(all(d["gates"].values()) for d in outcomes)
+                tall=sum(d["target80"] for d in outcomes)
+                results[arm+"_replicated"]=wins==len(outcomes)
+                headline+=[f"{arm} · {wins}/{len(outcomes)} learners passed all main checks · "
+                           f"{tall}/{len(outcomes)} met the separate 80 mm target.", ""]
+            better=all(d["wins"]>d["losses"] and d["broad_delta"]>=0 for d in pairs.values())
+            results["replay_direction_repeated"]=better
+            headline+=["Hard gains with no broad loss repeated in both pairs." if better else
+                       "Hard gains with no broad loss did not repeat in both pairs.", ""]
+        else:
+            headline+=["Incomplete cohort. No school conclusion yet.", ""]
+        lines=headline+lines
     return results, lines

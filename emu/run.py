@@ -429,6 +429,9 @@ def inspect_run(config: TrainingConfig, *, provenance: dict, resume: str,
     if not provenance.get('available') or not provenance.get('commit') or provenance.get('dirty'):
         raise RuntimeError('A clean Git source commit is required for reproducible training')
 
+    from . import paired_school
+    if paired_school.registered(config):
+        paired_school.validate(config,provenance["commit"],resume)
     if config.gen2 and (resume not in ("", "auto") or research_parent_source):
         raise ValueError("Gen2 starts cold or resumes its own run")
     from .school import registered as registered_school, identify as identify_school, validate_recipe as validate_school_recipe

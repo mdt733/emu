@@ -1,15 +1,26 @@
 {
   "schema": "emu.launch.v1",
   "id": "emu-gen2",
-  "title": "EMU Gen2 · continuous crossings",
-  "description": "A frozen H40 baseline, one cold start and matching exams. Compare 128 conditions and six broad skills in one report.",
+  "title": "EMU Gen2 \u00b7 paired school",
+  "description": "Two independent foundations. Each continues with and without climbing demonstrations. Compare all six policies against main.",
   "module": "scripts.gen2",
-  "args": ["--root", "{study_root}"],
+  "args": [
+    "--paired",
+    "--root",
+    "{study_root}"
+  ],
   "parent_study": "none",
   "result": "results-emu-gen2.zip",
   "worlds": 4096,
-  "students": ["gen2-s735"],
+  "students": [
+    "base-735",
+    "solo-735",
+    "demo-735",
+    "base-736",
+    "solo-736",
+    "demo-736"
+  ],
   "parent_step": 0,
-  "target_step": 120061952,
+  "target_step": 162004992,
   "profile": "h40-spring-only"
 }

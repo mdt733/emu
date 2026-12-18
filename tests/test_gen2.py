@@ -52,7 +52,9 @@ def test_shadow_is_separate_and_follows_slot_recycling():
 def test_real_cli_and_studio(tmp_path):
     m = manifest(Path("launch.json").read_text())
     assert m["module"] == "scripts.gen2" and m["profile"] == "h40-spring-only"
-    assert m["target_step"] == gen2.STEPS == 916*4096*32
+    from emu import paired_school
+    assert m["target_step"] == paired_school.FINAL and gen2.STEPS == 916*4096*32
+    assert m["students"]==list(paired_school.RUNS) and "--paired" in m["args"]
     out = subprocess.check_output([sys.executable, "-m", "scripts.gen2", "--plan",
                                    "--root", str(tmp_path)], text=True)
     assert '"gen2": true' in out and '"physical_profile": "h40-spring-only"' in out

@@ -45,6 +45,6 @@ if command -v cmd.exe >/dev/null && command -v wslpath >/dev/null; then
         export EMU_GEN2_DOWNLOADS
     fi
 fi
-echo "Starting Python. Champion exams run before the 120,061,952-step training phase."
-"$python" -u -m scripts.gen2 "$@"
+echo "Starting Python. Champion exams run before the 407,896,064-step paired school."
+"$python" -u -m scripts.gen2 --paired "$@"
 } </dev/null

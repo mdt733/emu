@@ -418,6 +418,8 @@ def train(args: TrainingConfig) -> int:
     write_json(run_dir / 'run_meta.json', meta)
     if env.obs_dim != obs_dim or env.sensor_contract != sensor_contract:
         raise RuntimeError('Observation contract mismatch between trainer and sensor environment')
+    from . import paired_school
+    paired=paired_school.registered(args)
     examples=None
     if args.gen2:
         from .gen2 import demonstrations
@@ -437,6 +439,7 @@ def train(args: TrainingConfig) -> int:
         from .outcome_school import options as outcome_options,SCHEMA as outcome_schema
         from .outcome_teacher import allocation as outcome_allocation
         retention_anchor=None
+        if paired:lab_options,lab_replay=paired_school.options(args,resumed_step,parent_meta)
         if lab_options is None:lab_options,lab_replay,retention_anchor=outcome_options(args,resumed_step,parent_meta)
         if lab_options is None:lab_options,lab_replay,retention_anchor=frontier_options(args,resumed_step,parent_meta)
         if lab_options is None:lab_options,lab_replay,retention_anchor=cold_learning_options(args,resumed_step,parent_meta)
@@ -445,7 +448,7 @@ def train(args: TrainingConfig) -> int:
         if lab_options is None:lab_options,lab_replay=specialist_options(args)
         if lab_options is None:lab_options,lab_replay=training_options(args)
         if lab_options is not None:
-            if lab_options.get('schema') not in (school_schema,cold_learning_schema,outcome_schema) and resumed_payload is not None and not continuation and parent_meta.get('movement_lab')!=lab_options:
+            if lab_options.get('schema') not in (school_schema,cold_learning_schema,outcome_schema) and resumed_payload is not None and not continuation and not (paired and resumed_step==paired_school.BASE) and parent_meta.get('movement_lab')!=lab_options:
                 raise RuntimeError('Movement lab replay/treatment differs from saved checkpoint')
             obs_meta['movement_lab']=lab_options
             env.movement_lab_lift=lab_options['vary_lift']
@@ -495,7 +498,7 @@ def train(args: TrainingConfig) -> int:
     # treating a path as a forbidden warm start would BREAK crash recovery.
     parent_is_external = (
         resumed_payload is not None and
-        is_external_research_checkpoint(args.resume, run_dir) and not continuation)
+        is_external_research_checkpoint(args.resume, run_dir) and not continuation and not paired)
     governor = RegimeGovernor(fall_target=args.fall_target,
                               difficulty_base_step=args.difficulty_base_step,
                               regime_command_frac=args.regime_command_frac,
@@ -574,7 +577,7 @@ def train(args: TrainingConfig) -> int:
     if continuation and scaffold_teacher is not None:
         scaffold_teacher=continued_teacher
         print(f'{LOG_PREFIX} V6: restored registered adaptive scaffold teacher at {resumed_step:,}',flush=True)
-    elif scaffold_teacher is not None and same_run_resume and resumed_payload is not None:
+    elif scaffold_teacher is not None and (same_run_resume or paired) and resumed_payload is not None:
         scaffold_teacher=AdaptiveScaffold.from_state_dict(parent_meta.get('adaptive_scaffold_teacher'),resumed_step)
         if lab_options and lab_options.get('schema') in (school_schema,cold_learning_schema):
             old=parent_meta.get('movement_lab',{}).get('practice_heights_mm')
@@ -884,7 +887,7 @@ def train(args: TrainingConfig) -> int:
             from .scaffold_school import ZERO_STEP
             from .scaffold_guard import catastrophic_lesson_failure
             failure=catastrophic_lesson_failure(observer.counts,scaffold_teacher is not None or step<ZERO_STEP)
-            if lab_options and lab_options.get('schema') in (school_schema,cold_learning_schema) and step<MATURE_GUARD_START:
+            if lab_options and lab_options.get('schema') in (school_schema,cold_learning_schema,paired_school.SCHEMA) and step<MATURE_GUARD_START:
                 # This was a mature-actor abort, not a cold learning test.
                 # Preserve all evidence while novices discover balance.
                 failure=None

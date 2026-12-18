@@ -168,6 +168,8 @@ def student_data(root,name,parent,target):
                                        "reference_uphill/","practice_uphill/","practice_uphill_speed_",
                                        "reference_uphill_before_approach_frame/"))}
     endpoint=(root/"evidence"/name/"endpoint.json").is_file() or (root/"cases"/name/"receipt.json").is_file()
+    if (root/"paired-school.json").exists():
+        endpoint=(root/name/"pulse.json").is_file()
     if name=="gen2-s735":
         endpoint=(root/"student/pulse.json").is_file()
     spec={}

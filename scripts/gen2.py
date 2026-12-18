@@ -124,6 +124,7 @@ def probe(actor_path, folder, cpu=False, challenge=False):
 
 def call(root, name, module, *args):
     print(f"\n>>> {name}", flush=True)
+    target=int(args[args.index("--steps")+1]) if "--steps" in args else STEPS
     first = None
     start = time.monotonic()
     with (root / (name + ".log")).open("a") as log:
@@ -140,8 +141,8 @@ def call(root, name, module, *args):
                     if first is None:
                         first, t0 = step, time.monotonic()
                     if step > first:
-                        eta = (time.monotonic()-t0)*(STEPS-step)/(step-first)
-                        line = f"Gen2 {step:,}/{STEPS:,}  ETA {eta/60:.1f} min\n"
+                        eta = (time.monotonic()-t0)*(target-step)/(step-first)
+                        line = f"Gen2 {name} {step:,}/{target:,}  ETA {eta/60:.1f} min\n"
                 print(line, end="", flush=True)
         if proc.returncode:
             raise RuntimeError(f"{name} exited {proc.returncode}. See {log.name}")
@@ -218,7 +219,7 @@ def report(root, labels):
             table.append(f"| {key} | {a}/{n} | {b}/{n} | {(b-a)*100/n:+.1f} |")
         lines[2:2] = table + [""]
     decision, headline = exam.compare(root, labels, comparison)
-    if len(labels)>2:
+    if len(labels)>2 and "student" in labels:
         headline.extend(["## Same-leg comparison", "",
                          "Both historical specialists trained for 346.6M steps. The student trained for 120.1M.",
                          "", "| System | 40–80 mm walkaways | Broad passes | Recovery | Slope |",
@@ -261,7 +262,7 @@ def prepare_examples(root):
     target = root/FACULTY_FILENAME
     studies = Path.home()/"emu-data/studies"
     sources = [target, root.parent/"_faculty"/FACULTY_FILENAME,
-               studies/"_faculty"/FACULTY_FILENAME, Path.home()/"Downloads"/FACULTY_FILENAME]
+               studies/"_faculty"/FACULTY_FILENAME, studies/"emu-gen2-0c9f64c230a7"/FACULTY_FILENAME, Path.home()/"Downloads"/FACULTY_FILENAME]
     if os.environ.get("EMU_GEN2_DOWNLOADS"):
         sources.append(Path(os.environ["EMU_GEN2_DOWNLOADS"])/FACULTY_FILENAME)
     source = next((p for p in sources if p.is_file() and digest(p)==HISTORICAL_DEMO), None)
@@ -358,6 +359,79 @@ def batch(root, revision, baseline_only):
     report(root, ["champion", "student", *references])
 
 
+def paired_batch(root, revision, baseline_only):
+    from emu import paired_school as school
+    from emu.policy_export import build_bundle, write_bundle, load_exported_actor_for_exam
+    if digest(BASE)!="178c201af661d3172d701a7d1d8a7711f9b2106e1f7058bc4902aa9c64a37c7a":
+        raise ValueError("Frozen main actor changed")
+    spec=dict(schema=school.SCHEMA, source=revision, runs=school.RUNS, recipe=school.RECIPE,
+              training_seeds=school.SEEDS, examples=HISTORICAL_DEMO, total=school.TOTAL,
+              baseline=digest(BASE), pulse_seed=62021, challenge_seeds=exam.SEEDS, seeds=SEEDS,
+              trials=[c._asdict() for c in exam.trials()], conditions=[c._asdict() for c in panel()])
+    text=json.dumps(spec,indent=2)
+    for name in ("experiment.json","paired-school.json"):
+        registration=root/name
+        if registration.exists() and registration.read_text()!=text:
+            raise ValueError("Experiment changed. Resume from the original revision.")
+        atomic(registration,text)
+    atomic(root/"status.json",json.dumps(dict(complete=False,baseline_only=baseline_only)))
+    if not baseline_only:
+        prepare_examples(root)
+        for seed in school.SEEDS:
+            call(root,f"preflight-{seed}","emu.cli",*school.args_for(root,f"base-{seed}"),"--check-resume-only")
+    run_exam(root,"champion",BASE)
+    labels=["champion"]
+    report(root,labels)
+    pack(root)
+    if baseline_only:
+        return
+    for name,target in school.RUNS.items():
+        run=root/"runs"/name
+        checkpoint=run/"checkpoints/final.pkl"
+        actor=root/f"{name}.emupolicy"
+        receipt=root/f"{name}.json"
+        if not receipt.exists():
+            call(root,"train-"+name,"emu.cli",*school.args_for(root,name))
+            tmp=root/"candidate.tmp"
+            write_bundle(build_bundle(checkpoint),tmp)
+            tmp.replace(actor)
+            atomic(receipt,json.dumps(dict(checkpoint=digest(checkpoint),actor=digest(actor))))
+        if json.loads(receipt.read_text())!=dict(checkpoint=digest(checkpoint),actor=digest(actor)):
+            raise ValueError(f"Changed {name} checkpoint or policy")
+        source=load_exported_actor_for_exam(actor)[2]["source"]
+        if source["git_commit"]!=revision or source["step"]!=target or source["run_name"]!=name:
+            raise ValueError(f"Wrong {name} identity")
+        run_exam(root,name,actor)
+        labels.append(name)
+        report(root,labels)
+        pack(root)
+
+
+def verify_cohort(z):
+    from emu import paired_school as school
+    decision=json.loads(z.read("decision.json"))
+    if set(decision["replay_pairs"])!={str(s) for s in school.SEEDS}:
+        raise ValueError("Missing matched pair")
+    for name,target in school.RUNS.items():
+        prefix=f"runs/{name}/"
+        with z.open(prefix+"metrics.csv") as f:
+            rows=list(csv.DictReader(io.TextIOWrapper(f)))
+        if not rows or int(rows[-1]["step"])!=target:
+            raise ValueError(f"Training incomplete for {name}")
+        if name.startswith("demo-") and not any(float(r["lab_replay_loss"])>0 for r in rows):
+            raise ValueError(f"Missing replay loss for {name}")
+        if not name.startswith("demo-") and any(float(r.get("lab_replay_loss") or 0)!=0 for r in rows):
+            raise ValueError(f"Unexpected replay for {name}")
+        if hashlib.sha256(z.read(f"{name}.emupolicy")).hexdigest()!=json.loads(z.read(f"{name}.json"))["actor"]:
+            raise ValueError(f"Wrong policy in archive for {name}")
+        for item in ("pulse.zip","challenge.csv","worlds.csv"):
+            if not z.getinfo(f"{name}/{item}").file_size:
+                raise ValueError(f"Missing {name} exam")
+    if z.testzip() is not None:
+        raise RuntimeError("Gen2 archive failed CRC check")
+    print(f"Verified both training pairs, six policies and {school.TOTAL:,} world steps",flush=True)
+
+
 def verify_archive(root, revision, baseline_only):
     with zipfile.ZipFile(root/"results-emu-gen2.zip") as z:
         if (json.loads(z.read("experiment.json"))["source"] != revision or
@@ -366,6 +440,8 @@ def verify_archive(root, revision, baseline_only):
         if baseline_only:
             print("Champion exams only. No training requested.", flush=True)
             return
+        if "paired-school.json" in z.namelist():
+            return verify_cohort(z)
         prefix = "runs/gen2-s735/"
         metrics = list(csv.DictReader(io.StringIO(z.read(prefix+"metrics.csv").decode())))
         if not metrics or int(metrics[-1]["step"]) != STEPS:
@@ -382,6 +458,7 @@ def verify_archive(root, revision, baseline_only):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root", type=Path)
+    p.add_argument("--paired",action="store_true")
     p.add_argument("--plan", action="store_true")
     p.add_argument("--baseline-only", action="store_true")
     p.add_argument("--challenge", action="store_true", help=argparse.SUPPRESS)
@@ -399,6 +476,12 @@ def main():
         return probe(args.probe, args.root, challenge=args.challenge)
     revision = subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
     root = (args.root or Path.home()/"emu-data/studies"/("emu-gen2-"+revision[:12])).expanduser().resolve()
+    if args.plan and args.paired:
+        from emu import paired_school as school
+        print(f"Two paired foundations, {school.TOTAL:,} world steps total. Output {root}")
+        for name in school.RUNS:
+            print(*school.args_for(root,name))
+        return
     if args.plan:
         print(f"{len(panel())+len(exam.trials())} conditions × 8 births + 2048 pulse worlds per actor. Output {root}")
         return subprocess.check_call([sys.executable, "-m", "emu.cli", *train_args(root), "--plan"])
@@ -412,10 +495,10 @@ def main():
         if not (root/"experiment.json").exists() and any(
                 p.name!="batch.lock" for p in root.iterdir()):
             p.error("The selected output directory already contains unrelated files")
-        if args.baseline_only and (root/"student").exists():
+        if args.baseline_only and ((root/"student").exists() or (root/"runs").exists()):
             p.error("This run already contains student results")
         try:
-            batch(root, revision, args.baseline_only)
+            (paired_batch if args.paired else batch)(root, revision, args.baseline_only)
             atomic(root/"status.json",json.dumps(dict(complete=True,baseline_only=args.baseline_only)))
             pack(root)
             verify_archive(root, revision, args.baseline_only)

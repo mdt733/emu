@@ -6,11 +6,11 @@ EMU uses PPO reinforcement learning in MuJoCo/MJX to discover balancing, walking
 
 [Browser playground](https://mdt733.github.io/emu/) · [Current handover](handover.md) · [Core skeleton](docs/CORE_SKELETON.md) · [Installation](docs/INSTALL.md) · [Forward roadmap](https://github.com/mdt733/emu/issues/62)
 
-## Gen2 research branch
+## Gen2 paired school
 
-Run [Run-EMU-Gen2.bat](Run-EMU-Gen2.bat) on Windows with the existing Ubuntu WSL installation at `~/emu`. The launcher uses a separate Git worktree. In a clean Gen2 checkout, use `python -m scripts.gen2`. The previous Studio channel remains separate. [Read the new handover](handover.md) for the launch, evidence and recovery procedure.
+Launch [Run-EMU-Gen2.bat](Run-EMU-Gen2.bat) on Windows with the existing WSL installation at `~/emu`. From a clean checkout run `python -m scripts.gen2 --paired`. Add `--plan` to inspect the six jobs. [Read the handover](handover.md) for the teaching file, resume procedure and scoring.
 
-One batch tests the bundled H40, trains one new policy from scratch for 120,061,952 steps and repeats the same exams. The student uses the long-stroke H40 spring profile and 64 recorded climbing sequences. Physical help ends at 80M and imitation ends at 100M. See the handover for automatic teaching-file discovery and optional specialist comparisons. Each system faces 512 matched crossing trials, 512 diagnostic trials and a 2,048-world broad exam. The report separates a benchmark win from the 80 mm checkpoint. [The CPU pilot data](research/gen2/champion-cpu.csv) cover the champion panel only.
+Two cold foundations get 120M steps each. Each foundation then splits into two matched 42M continuations. Only one per pair uses the 64 climbing demonstrations. The report compares all six policies against main and measures the effect of replay separately within each seed. No previous policy supplies weights. The complete budget is 407,896,064 training steps.
 
 ## Frozen showcase: H40 120M
 
