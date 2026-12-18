@@ -202,6 +202,7 @@ class TrainingConfig:
     # v5052 stair task: separate destination-style progress from velocity tracking.
     science_step_goal_weight: float = 0.0  # bounded real forward motion, Academy only
     science_step_velocity_relief: float = 0.0  # Academy-only speed-tracking relief [0,1]
+    gen2: bool = False
     science_step_approach_m: float = 0.0  # Academy birth metres before next physical 1m lip; 0=legacy
     science_step_finish_on_transfer: bool = False  # v5054: absorbing success + reset after real two-foot climb
     force_program: str = 'aggressive'  # matched gentle vs high-push experiments
@@ -331,6 +332,7 @@ class TrainingConfig:
         historical=(*historical,*(x|old_uphill_profile for x in historical))
         # Explicit ancestor forks only. Strict same-run loading is unchanged.
         historical=(*historical,*(x|{'skill_novice_fall_relief'} for x in historical))
+        historical=(*historical,*(x|{'gen2'} for x in historical))
         if not (keys-expected) and missing in historical:
             data={**data,**{k:getattr(cls,k) for k in missing}}
         elif keys != expected:

@@ -28,9 +28,9 @@ from scripts.studio_progress import progress, partial_archive
 from scripts.studio_eta import forecast
 from scripts.studio_scaffold_curve import read_curve
 
-BRANCH = "research/ks150-live-skill-school-v1"
+BRANCH = "research/emu-gen2"
 UI_REV = "studio-dashboard-v2"
-UI_FEATURES = "outcome-driven recovery school"
+UI_FEATURES = "Gen2 paired terrain exams"
 ORIGINS = {"https://github.com/mdt733/emu", "https://github.com/mdt733/emu.git",
            "git@github.com:mdt733/emu.git", "ssh://git@github.com/mdt733/emu.git"}
 SLUG = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}\Z")
@@ -59,12 +59,12 @@ def manifest(raw):
             any(not isinstance(a,str) or len(a)>250 or "\x00" in a or
                 ("{" in a or "}" in a) and a not in ("{study_root}","{parent_root}")
                 for a in m["args"]) or m["args"].count("{study_root}")!=1
-                or m["args"].count("{parent_root}")!=(0 if m["module"]=="scripts.cold_learning_school" else 1)):
+                or m["args"].count("{parent_root}")!=(0 if m["module"] in ("scripts.cold_learning_school","scripts.gen2") else 1)):
         raise ValueError("Invalid launch argument array")
     if (type(m["worlds"]) is not int or not 1<=m["worlds"]<=16384 or
             type(m["parent_step"]) is not int or type(m["target_step"]) is not int
             or not 0<=m["parent_step"]<m["target_step"] or
-            m["profile"]!="h40-spring-only"):
+            m["profile"]!=("h40" if m["module"]=="scripts.gen2" else "h40-spring-only")):
         raise ValueError("Invalid launch physics or budget")
     students=m["students"]
     if (not isinstance(students,list) or not 1<=len(students)<=48 or
@@ -168,6 +168,8 @@ def student_data(root,name,parent,target):
                                        "reference_uphill/","practice_uphill/","practice_uphill_speed_",
                                        "reference_uphill_before_approach_frame/"))}
     endpoint=(root/"evidence"/name/"endpoint.json").is_file() or (root/"cases"/name/"receipt.json").is_file()
+    if name=="gen2-s735":
+        endpoint=(root/"student/pulse.json").is_file()
     spec={}
     if (root/"study.json").is_file():
         try:
@@ -278,7 +280,7 @@ class Studio:
             raise RuntimeError("This bounded lab cannot resume; preserve or rename the existing output directory before rerunning")
         args=[selected["root"] if a=="{study_root}" else
               selected["parent"] if a=="{parent_root}" else a for a in m["args"]]
-        if m["module"] not in ("scripts.consolidated_school","scripts.cold_learning_school","scripts.frontier_school","scripts.outcome_school") and not Path(selected["parent"]).is_dir():
+        if m["module"] not in ("scripts.gen2","scripts.consolidated_school","scripts.cold_learning_school","scripts.frontier_school","scripts.outcome_school") and not Path(selected["parent"]).is_dir():
             raise RuntimeError("Registered parent study is missing: "+selected["parent"])
         env=os.environ.copy()
         for k in ("JAX_PLATFORMS","EMU_UNIFIED_ACCEPTANCE","EMU_MISSION_REFRESHER_SHA256"):

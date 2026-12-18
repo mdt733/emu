@@ -6,11 +6,11 @@ EMU uses PPO reinforcement learning in MuJoCo/MJX to discover balancing, walking
 
 [Browser playground](https://mdt733.github.io/emu/) · [Current handover](handover.md) · [Core skeleton](docs/CORE_SKELETON.md) · [Installation](docs/INSTALL.md) · [Forward roadmap](https://github.com/mdt733/emu/issues/62)
 
-## Consolidated school — release candidate
+## Gen2 research branch
 
-The default Studio launch trains one randomly initialized learner using the consolidated teaching recipe and verified historical movement library, with two refreshes from its own mature actor and a graduated 100mm practice classroom. The qualification target is 260M steps, not a comparison tournament. See [current handover](handover.md) and [Studio](docs/STUDIO.md). Use `bash scripts/run_h40_school_wsl.sh plan` for the registered budget and `all` to run it on the local GPU. The original main/showcase actor remains frozen until independent qualification and manual review.
+Run [Run-EMU-Gen2.bat](Run-EMU-Gen2.bat) on Windows with the existing Ubuntu WSL installation at `~/emu`. The launcher uses a separate Git worktree. In a clean Gen2 checkout, use `python -m scripts.gen2`. The previous Studio channel remains separate. [Read the new handover](handover.md) for the launch, evidence and recovery procedure.
 
-Recorded MJX clips are available from Studio's **Recorded MJX climbs** page. These are not the CPU playground.
+One batch tests the bundled H40, trains one new policy from scratch for 120,061,952 steps and repeats the same exams. Both actors face 64 paired conditions and a 2,048-world broad exam each. [The CPU pilot data](research/gen2/champion-cpu.csv) cover the champion panel only.
 
 ## Frozen showcase: H40 120M
 
@@ -52,34 +52,14 @@ bash scripts/start_sensor_lab_wsl.sh
 
 This uses the current generated H40 model but deliberately contains **no neural policy**. It can be useful for checking ray occlusion, mounting and contact before buying hardware.
 
-## Train, inspect, export
-
-```text
-physical robot + 4×4 ToF + four-tile MJX world
-                    ↓
-              4096 GPU worlds
-                    ↓
-         shared 360→256→256→6 PPO
-                    ↓
-         checkpoints + independent exams
-                    ↓
-         export-policy → browser viewer
-```
-
-Training defaults to a fresh learner. Explicit research warm starts are supported for compatible actor/robot/sensor contracts, with the source commit and complete ancestor checkpoint hash authenticated when changing source. No incompatible sensor/model migration is implicit. Use `emu train --help`, `emu prism-exam --help`, and [the core skeleton](docs/CORE_SKELETON.md) for supported interfaces. Keep training and policy evaluation pinned to the exact source SHA, generated robot XML and observation contract.
-
-### Default local training
-
-Use EMU Studio **Get update & run** or the same pinned registration through the CLI wrapper:
+## Train and inspect Gen2
 
 ```bash
-bash scripts/run_h40_school_wsl.sh plan
-bash scripts/run_h40_school_wsl.sh preflight
-bash scripts/run_h40_school_wsl.sh gpu-smoke
-bash scripts/run_h40_school_wsl.sh all
+python -m scripts.gen2 --plan
+python -m scripts.gen2
 ```
 
-The learner begins at zero. At 20M it starts using the preserved historical teaching library; at 120M it refreshes that library from its own actor, retaining every original teaching frame. At 160M it takes the independent final exams. Only the authenticated teaching arrays are reused, not the trained checkpoints. The library is cached independently of previous studies. Older standalone 120M/180M launch recipes and warm-start studies remain reproducible at their source commits, not as competing defaults. See [handover](handover.md).
+The production command requires CUDA. After the run, open `report.md` and `summary.csv` in the study directory. The results ZIP contains the exported student and diagnostic evidence. Training checkpoints remain local. Older experiment recipes are recorded in [the previous handover](https://github.com/mdt733/emu/blob/78700c27158592b1948c1997ff81c7dd9f4ee523/handover.md).
 
 **Release is separate from source promotion.** GitHub Pages deployment is manual and requires `showcase/release_approval.json` matching the exact actor and the original checkpoint SHA-256; `python scripts/verify_showcase_release.py` must pass before the public build can deploy. A merge alone does not update GitHub Pages.
 

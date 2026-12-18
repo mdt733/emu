@@ -240,7 +240,9 @@ def one_run_config(args) -> TrainingConfig:
     approach=science_args['science_step_approach_m']
     if 0. < approach < .15:
         raise ValueError('science-step-approach-m must be zero or >=0.15m')
-    return replace(cfg, steps=args.steps, attitude_profile='v5015',
+    if getattr(args,'gen2',False) and (uphill_ref or approach or not survival_school or height_cap < .08):
+        raise ValueError('Gen2 requires survival school, cap >=80 mm and no competing approach/uphill overrides')
+    return replace(cfg, gen2=getattr(args,'gen2',False), steps=args.steps, attitude_profile='v5015',
                    physical_profile=selected_profile(),
                    solver_iterations=solver_iterations,
                    solver_ls_iterations=solver_ls_iterations,
@@ -427,6 +429,8 @@ def inspect_run(config: TrainingConfig, *, provenance: dict, resume: str,
     if not provenance.get('available') or not provenance.get('commit') or provenance.get('dirty'):
         raise RuntimeError('A clean Git source commit is required for reproducible training')
 
+    if config.gen2 and (resume not in ("", "auto") or research_parent_source):
+        raise ValueError("Gen2 starts cold or resumes its own run")
     from .school import registered as registered_school, identify as identify_school, validate_recipe as validate_school_recipe
     if registered_school(config):
         _,_,spec=identify_school(config)

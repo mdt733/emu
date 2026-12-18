@@ -1,0 +1,293 @@
+"""Single-command, restartable Gen2 research batch. Run from a clean Git checkout."""
+import argparse
+import csv
+import fcntl
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+import zipfile
+
+from emu.gen2 import panel
+
+REPO = Path(__file__).resolve().parents[1]
+BASE = REPO / "showcase/champion.emupolicy"
+SEEDS = (62011, 62012, 62013, 62014)
+STEPS = 120061952
+RECIPE = """
+--gen2 --profile sim2real --envs 4096 --device cuda --pitch-deg 8
+--terrain-actor --terrain-step-max-m .08 --unified-capabilities
+--terrain-carpet --carpet-prisms --carpet-transition-cap-deg 3
+--academy-stream --stair-survival-curriculum --terrain-lesson coherent-careful
+--foundation-steps 20000000 --foundation-mix main --growth-recipe main-mature
+--teaching-schedule terrain-early --force-program gentle --athletic-rehearsal-share .15
+--retention-share .30 --academy-intro-steps 25000000 --academy-start-steps 40000000
+--academy-ramp-steps 20000000 --academy-intro-share .08 --academy-max-share .28
+--academy-height-cap-m .08 --academy-course-episode-frames 1200
+--fixed-eval-every-steps 0 --live-skill-observer --science-step-goal-weight .12
+--science-step-velocity-relief .55 --science-bilateral-support-bonus 6
+--science-followthrough-bonus 7 --seed 735
+""".split()
+
+
+def train_args(root):
+    run = root / "runs" / "gen2-s735"
+    resume = ["--resume", "auto"] if any((run / "checkpoints").glob("*.pkl")) else []
+    return ["train", *RECIPE, "--steps", str(STEPS), "--run-dir", str(run), *resume]
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def atomic(path, text):
+    tmp = path.with_suffix(path.suffix + ".part")
+    tmp.write_text(text, encoding="utf8")
+    tmp.replace(path)
+
+
+def write_rows(path, rows):
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=list(rows[0]))
+    writer.writeheader()
+    writer.writerows(rows)
+    atomic(path, buf.getvalue())
+
+
+def probe(actor_path, folder, cpu=False):
+    from emu.ppo import configure_jax, require_backend
+    configure_jax("cpu" if cpu else "cuda")
+    require_backend(cpu)
+    import numpy as np
+    from emu.policy_export import load_exported_actor_for_exam
+    from scripts.movement_lab_search import evaluator, outcome, trace_safe
+    from scripts.climbing_momentum import approach_metrics
+
+    cells = panel() * 2
+    n = len(cells)
+    params, norm, actor = load_exported_actor_for_exam(actor_path)
+    evaluate = evaluator(params, norm, actor,
+        np.array([c.physical_mm / 1000 for c in cells]),
+        np.array([[c.speed, 0., 0.] for c in cells], np.float32),
+        grades=np.array([c.grade for c in cells], np.float32),
+        kicks=np.array([c.kick for c in cells], np.float32), gen2_probe=cells)
+    rows = []
+    for seed in SEEDS:
+        print(f"Paired exam {seed} · {n} worlds", flush=True)
+        result = evaluate(np.zeros((n, 9, 6)), np.repeat([0, 1], n//2),
+                          [c.lift_mm / 1000 for c in cells], seed, trace=True)
+        tr = result.pop("mechanical_trace")
+        for i, c in enumerate(cells):
+            live = tr["live_before"][:, i].astype(bool)
+            torque = np.abs(tr["torque_nm"][live, i])
+            limit = tr["torque_limit_nm"][live, i]
+            vx = tr["pre_qvel"][live, i, 0]
+            if not np.isfinite(vx).all() or not np.isfinite(torque).all():
+                raise ValueError("Nonfinite physical trace")
+            row = dict(seed=seed, rep=i//64, **c._asdict(), **outcome(result, i),
+                       **approach_metrics(tr, i), trace_safe=int(trace_safe(tr, i)),
+                       frames=len(vx), min_vx=float(vx.min()),
+                       saturation=float(np.mean(torque >= .99*limit)),
+                       min_gravity=float(tr["gravity_z"][live, i].min()),
+                       tail_speed=float(result["final2s_horizontal_speed_mps"][i]))
+            row["safe_cross"] = int(row["trace_safe"] and row["traversed_5frame"])
+            row["early_failure"] = int(not row["survived"] and row["frames"] <= 61
+                                       and row["best_forward_progress_m"] < .02)
+            rows.append(row)
+        if seed == SEEDS[0]:
+            # First pair per cell, including time before the first supported top contact.
+            np.savez_compressed(folder / "first100.npz", **{
+                key: tr[key][:100, :64] for key in (
+                    "live_before", "pre_qpos", "pre_qvel", "target_contact",
+                    "tof_range_m", "tof_valid", "actor_action", "torque_nm", "gravity_z")})
+    write_rows(folder / "worlds.csv", rows)
+
+
+def call(root, name, module, *args):
+    print(f"\n>>> {name}", flush=True)
+    first = None
+    start = time.monotonic()
+    with (root / (name + ".log")).open("a") as log:
+        with subprocess.Popen([sys.executable, "-u", "-m", module, *map(str, args)],
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as proc:
+            for line in proc.stdout:
+                log.write(line)
+                log.flush()
+                if line.startswith("STUDIO TRAIN "):
+                    print(line, end="", flush=True)
+                    step = int(line.split()[-1])
+                    if first is None:
+                        first, t0 = step, time.monotonic()
+                    if step > first:
+                        eta = (time.monotonic()-t0)*(STEPS-step)/(step-first)
+                        line = f"Gen2 {step:,}/{STEPS:,}  ETA {eta/60:.1f} min\n"
+                print(line, end="", flush=True)
+        if proc.returncode:
+            raise RuntimeError(f"{name} exited {proc.returncode}. See {log.name}")
+    print(f"{name} finished in {time.monotonic()-start:.1f}s", flush=True)
+
+
+def run_exam(root, label, actor):
+    folder = root / label
+    folder.mkdir(exist_ok=True)
+    for stage, files, module, args in [
+        ("panel", ["worlds.csv", "first100.npz"], "scripts.gen2",
+         ["--probe", actor, "--root", folder]),
+        ("pulse", ["pulse.zip"], "scripts.examine_h40_specialties",
+         ["--policy", actor, "--output", folder / "pulse.zip", "--seed", 62021]),
+    ]:
+        seal = folder / (stage + ".json")
+        if not seal.exists():
+            for f in files:
+                if (folder / f).exists():
+                    (folder / f).rename(folder / f"{f}.interrupted-{time.time_ns()}")
+            call(root, label+"-"+stage, module, *args)
+            atomic(seal, json.dumps({f:digest(folder/f) for f in files} | {"actor":digest(actor)}))
+        if json.loads(seal.read_text()) != {f:digest(folder/f) for f in files} | {"actor":digest(actor)}:
+            raise ValueError(f"Changed {label} {stage} evidence")
+
+
+def report(root, labels):
+    lines = ["# EMU Gen2", "", "Each cell has eight paired births. Treat small differences as exploratory.",
+             "Only matching physical and visual heights are autonomous capability tests.",
+             "The 470 mm start gives room to accelerate. Check measured speed in worlds.csv.",
+             "Safe crossing requires a full trace and five aligned frames 600 mm past the edge.",
+             "Early failure means less than 20 mm progress and a fall within 61 frames.", ""]
+    summaries = []
+    comparison = {}
+    for label in labels:
+        folder = root / label
+        with zipfile.ZipFile(folder/"pulse.zip") as z:
+            pulse = json.loads(z.read("summary.json"))["headlines"]
+        comparison[label] = {p["specialty"]: (p["passed"], p["attempted"]) for p in pulse}
+        lines += [f"## {label}", "", " · ".join(f"{p['specialty']} {p['passed']}/{p['attempted']}" for p in pulse), ""]
+        with (folder/"worlds.csv").open() as f:
+            rows = list(csv.DictReader(f))
+        lines += ["| Actual / seen (mm) | Start (mm) | Command | Early falls | Lead | Both | Safe crossing |",
+                  "|---|---|---|---|---|---|---|"]
+        for c in panel():
+            group = [r for r in rows if all(float(r[k]) == v for k,v in c._asdict().items())]
+            if {(int(r["seed"]), int(r["rep"])) for r in group} != {(s,j) for s in SEEDS for j in range(2)} or len(group)!=8:
+                raise ValueError("Incomplete paired panel")
+            counts = {k:sum(int(r[k]) for r in group) for k in
+                      ("early_failure","lead_foot_top","both_feet_top_five","safe_cross","survived","lab_near_traversal")}
+            summaries.append(dict(actor=label, **c._asdict(), trials=len(group), **counts))
+            if c.lift_mm==12 and not c.kick and not c.grade:
+                cross = counts["safe_cross"] if c.physical_mm==c.visual_mm and c.physical_mm else "—"
+                lines.append(f"| {c.physical_mm} / {c.visual_mm} | {c.approach_mm} | {c.speed} | "
+                             f"{counts['early_failure']} | {counts['lead_foot_top']} | {counts['both_feet_top_five']} | {cross} |")
+        lines += ["", "The clearance sweep, gradients and recovery kicks are included in summary.csv and worlds.csv.", ""]
+        for name, condition, metric in (
+            ("Flat ground with false 100 mm return, 220 mm start", lambda r: r["physical_mm"]==0 and r["visual_mm"]==100 and r["approach_mm"]==220, "early_failure"),
+            ("Real 100 mm step, 220 mm start", lambda r: r["physical_mm"]==r["visual_mm"]==100 and r["approach_mm"]==220, "early_failure"),
+            ("Real 40 mm step, 12 mm lift", lambda r: r["physical_mm"]==r["visual_mm"]==40 and r["lift_mm"]==12, "safe_cross"),
+            ("Real 48–100 mm steps, increased lift", lambda r: r["physical_mm"]==r["visual_mm"]>=48 and r["lift_mm"]>12, "safe_cross"),
+        ):
+            selected = [r for r in summaries if r["actor"]==label and condition(r)]
+            comparison[label][name+" ("+metric+")"] = (sum(r[metric] for r in selected), sum(r["trials"] for r in selected))
+    if "student" in labels:
+        table = ["## Matched comparison", "", "Lower early failure is better. Higher pass and crossing counts are better.", "",
+                 "| Measure | Champion | Student | Change (pp) |", "|---|---:|---:|---:|"]
+        for key, (a, n) in comparison["champion"].items():
+            b, m = comparison["student"][key]
+            if m!=n or not n:
+                raise ValueError("Unmatched denominator")
+            table.append(f"| {key} | {a}/{n} | {b}/{n} | {(b-a)*100/n:+.1f} |")
+        lines[2:2] = table + [""]
+    write_rows(root / "summary.csv", summaries)
+    atomic(root / "report.md", "\n".join(lines))
+
+
+def pack(root):
+    dest = root / "results-emu-gen2.zip"
+    tmp = dest.with_suffix(".part")
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+        for pattern in ("*.json", "*.csv", "*.md", "*.log", "*/pulse.zip", "*/*.csv",
+                        "*/*.npz", "*/*.json", "runs/*/metrics.csv", "runs/*/*.json", "*.emupolicy"):
+            for p in sorted(root.glob(pattern)):
+                z.write(p, p.relative_to(root))
+    tmp.replace(dest)
+    print(f"Results {dest}", flush=True)
+
+
+def batch(root, revision, baseline_only):
+    run = root / "runs" / "gen2-s735"
+    spec = dict(source=revision, baseline=digest(BASE), steps=STEPS, recipe=RECIPE, profile="h40", pulse_seed=62021,
+                seeds=SEEDS, conditions=[c._asdict() for c in panel()])
+    registration = root / "experiment.json"
+    text = json.dumps(spec, indent=2)
+    if registration.exists() and registration.read_text()!=text:
+        raise ValueError("Source or experiment changed. Use the original checkout to resume.")
+    atomic(registration, text)
+    atomic(root/"status.json", json.dumps(dict(complete=False, baseline_only=baseline_only)))
+    call(root, "preflight", "emu.cli", *train_args(root), "--check-resume-only")
+    run_exam(root, "champion", BASE)
+    report(root, ["champion"])
+    pack(root)
+    if baseline_only:
+        return
+    call(root, "train", "emu.cli", *train_args(root))
+    from emu.policy_export import build_bundle, write_bundle, load_exported_actor_for_exam
+    actor = root / "gen2.emupolicy"
+    if not actor.exists():
+        tmp = root / "candidate.tmp"
+        write_bundle(build_bundle(run / "checkpoints/final.pkl"), tmp)
+        tmp.replace(actor)
+    source = load_exported_actor_for_exam(actor)[2]["source"]
+    if source["git_commit"]!=revision or source["step"]!=STEPS or source["run_name"]!=run.name:
+        raise ValueError("Unexpected trained policy identity")
+    run_exam(root, "student", actor)
+    report(root, ["champion", "student"])
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--root", type=Path)
+    p.add_argument("--plan", action="store_true")
+    p.add_argument("--baseline-only", action="store_true")
+    p.add_argument("--probe", type=Path, help=argparse.SUPPRESS)
+    args = p.parse_args()
+    os.chdir(REPO)
+    os.environ.update(EMU_PHYSICAL_PROFILE="h40", EMU_UNIFIED_CONTINUOUS="cold-growth-approved",
+                      XLA_PYTHON_CLIENT_PREALLOCATE="false")
+    for name in ("EMU_UNIFIED_ACCEPTANCE", "EMU_COLD_SCHOOL_MILESTONES",
+                 "EMU_INITIAL_AUDIT", "EMU_MISSION_REFRESHER_SHA256"):
+        os.environ.pop(name, None)
+    os.environ.setdefault("JAX_COMPILATION_CACHE_DIR",str(Path.home()/".cache/emu/gen2"))
+    if args.probe:
+        return probe(args.probe, args.root)
+    revision = subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+    root = (args.root or Path.home()/"emu-data/studies"/("emu-gen2-"+revision[:12])).expanduser().resolve()
+    if args.plan:
+        print(f"{len(panel())} conditions × 8 births + 2048 pulse worlds per actor. Output {root}")
+        return subprocess.check_call([sys.executable, "-m", "emu.cli", *train_args(root), "--plan"])
+    if root==REPO or REPO in root.parents or root==Path.home():
+        p.error("Use a dedicated study directory outside the checkout")
+    if subprocess.check_output(["git","status","--porcelain"]):
+        p.error("Launch from the clean source-pinned checkout")
+    root.mkdir(parents=True,exist_ok=True)
+    with (root/"batch.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if not (root/"experiment.json").exists() and any(
+                p.name!="batch.lock" for p in root.iterdir()):
+            p.error("The selected output directory already contains unrelated files")
+        if args.baseline_only and (root/"student").exists():
+            p.error("This run already contains student results")
+        try:
+            batch(root, revision, args.baseline_only)
+        except BaseException:
+            import traceback
+            atomic(root/"status.json",json.dumps(dict(complete=False,error=traceback.format_exc())))
+            raise
+        else:
+            atomic(root/"status.json",json.dumps(dict(complete=True,baseline_only=args.baseline_only)))
+        finally:
+            pack(root)
+
+
+if __name__ == "__main__":
+    main()

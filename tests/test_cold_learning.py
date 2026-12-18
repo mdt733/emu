@@ -8,7 +8,7 @@ from scripts.cold_learning_progress import school_progress
 
 def test_cold_manifest_and_registration():
     from pathlib import Path
-    m=manifest((Path(__file__).resolve().parents[1]/"launch.json").read_text())
+    m=manifest((Path(__file__).resolve().parent/"fixtures"/"cold-learning.json").read_text())
     assert m["parent_step"]==0 and m["args"]==["--root","{study_root}"]
     assert m["target_step"]==TARGET and len(m["students"])==3
     assert registration("a"*40)["external_assets"] is False

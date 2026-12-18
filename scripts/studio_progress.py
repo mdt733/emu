@@ -90,7 +90,26 @@ def progress(focus,students,log,active,log_age=None):
     done=0
     count=0
     unit=""
-    if (root/m["result"]).is_file():
+    if m.get("module")=="scripts.gen2":
+        current=m["students"][0]
+        if not (root/"champion/pulse.json").exists():
+            phase,detail="Champion exams","Paired depth interventions and broad physical exam"
+            done,count,unit=int((root/"champion/panel.json").exists()),2,"panels"
+        elif completed<total:
+            phase,detail="Student training","Mixed terrain and balance practice"
+            done,count,unit=completed,total,"world steps"
+        elif not (root/"student/pulse.json").exists():
+            phase,detail="Student exams","Repeating the frozen champion conditions"
+            done,count,unit=int((root/"student/panel.json").exists()),2,"panels"
+        else:
+            phase,detail="Packaging results","Building comparison and archive"
+            try:
+                if json.loads((root/"status.json").read_text()).get("complete") and (root/m["result"]).exists():
+                    phase,detail="Complete","Paired results ready"
+            except (OSError,ValueError):
+                pass
+            done,count,unit=int(phase=="Complete"),1,"archive"
+    elif (root/m["result"]).is_file():
         phase,detail="Complete","Registered results archive exists"
         done,count,unit=1,1,"archive"
     elif not smoke_done:

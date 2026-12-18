@@ -208,7 +208,7 @@ def test_scaffold_manifest_real_cli_config(tmp_path, monkeypatch):
     from emu import checkpoint_io, run
     from emu.cli import main
     plan=p.continuation_plan()
-    manifest=json.loads((Path(__file__).resolve().parents[1]/"launch.json").read_text())
+    manifest=json.loads((Path(__file__).resolve().parent/"fixtures"/"scaffold-v6.json").read_text())
     assert manifest["id"]=="ks150-live-skill-scaffold-v6"
     assert manifest["parent_step"]==plan.parent_step and manifest["target_step"]==plan.target
     assert manifest["result"]==plan.result

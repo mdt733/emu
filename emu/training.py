@@ -144,6 +144,7 @@ def clamp_external_research_frontiers(
 def env_kwargs_from_args(args) -> dict:
     """One source of truth for the physical/sensor envelope used by training."""
     return dict(
+        gen2=getattr(args,"gen2",False),
         push_max_force_n=args.push_max_force_n,
         vx_hi_max=args.vx_hi_max, vx_lo_min=args.vx_lo_min,
         vy_max_mps=args.vy_max_mps, yaw_max_rad_s=args.yaw_max_rad_s,
@@ -417,38 +418,41 @@ def train(args: TrainingConfig) -> int:
     write_json(run_dir / 'run_meta.json', meta)
     if env.obs_dim != obs_dim or env.sensor_contract != sensor_contract:
         raise RuntimeError('Observation contract mismatch between trainer and sensor environment')
-    from scripts.movement_lab_contract import training_options
-    from scripts.specialist_lab_contract import training_options as specialist_options
-    from .school import options as school_options, SCHEMA as school_schema, validate_recipe as validate_school_recipe, MATURE_GUARD_START
-    lab_options,lab_replay=school_options(args,resumed_step,parent_meta)
-    if lab_options is not None:validate_school_recipe(args)
-    from .momentum_school import options as momentum_options, SCHEMA as momentum_schema
-    from .skill_retention import options as retention_options, SCHEMA as retention_schema
-    from .cold_learning import options as cold_learning_options,SCHEMA as cold_learning_schema
-    from .frontier_school import options as frontier_options,SCHEMA as frontier_schema,is_parent as frontier_parent
-    from .outcome_school import options as outcome_options,SCHEMA as outcome_schema
-    from .outcome_teacher import allocation as outcome_allocation
-    retention_anchor=None
-    if lab_options is None:lab_options,lab_replay,retention_anchor=outcome_options(args,resumed_step,parent_meta)
-    if lab_options is None:lab_options,lab_replay,retention_anchor=frontier_options(args,resumed_step,parent_meta)
-    if lab_options is None:lab_options,lab_replay,retention_anchor=cold_learning_options(args,resumed_step,parent_meta)
-    if lab_options is None:lab_options,lab_replay,retention_anchor=retention_options(args,resumed_step,parent_meta)
-    if lab_options is None:lab_options,lab_replay=momentum_options(args,resumed_step,parent_meta)
-    if lab_options is None:lab_options,lab_replay=specialist_options(args)
-    if lab_options is None:lab_options,lab_replay=training_options(args)
-    if lab_options is not None:
-        if lab_options.get('schema') not in (school_schema,cold_learning_schema,outcome_schema) and resumed_payload is not None and not continuation and parent_meta.get('movement_lab')!=lab_options:
-            raise RuntimeError('Movement lab replay/treatment differs from saved checkpoint')
-        obs_meta['movement_lab']=lab_options
-        env.movement_lab_lift=lab_options['vary_lift']
-        if lab_options.get("schema") in (school_schema,momentum_schema,retention_schema,cold_learning_schema,frontier_schema,outcome_schema):
-            env.skill_uphill_practice_heights=tuple(h/1000 for h in lab_options["practice_heights_mm"])
-        if lab_options.get("schema") in (momentum_schema,retention_schema,cold_learning_schema,frontier_schema,outcome_schema):
-            env.skill_uphill_practice_speeds=tuple(lab_options["practice_speeds_mps"])
-            env.skill_transfer_approaches=tuple(lab_options["approach_m"])
-        meta['movement_lab']=lab_options
-        write_json(run_dir/'run_meta.json',meta)
-        print(f'{LOG_PREFIX} MOVEMENT LAB '+str(lab_options),flush=True)
+    # No registered replay, prior students, or historical experiment dispatch in Gen2.
+    lab_options = lab_replay = retention_anchor = None
+    if not args.gen2:
+        from scripts.movement_lab_contract import training_options
+        from scripts.specialist_lab_contract import training_options as specialist_options
+        from .school import options as school_options, SCHEMA as school_schema, validate_recipe as validate_school_recipe, MATURE_GUARD_START
+        lab_options,lab_replay=school_options(args,resumed_step,parent_meta)
+        if lab_options is not None:validate_school_recipe(args)
+        from .momentum_school import options as momentum_options, SCHEMA as momentum_schema
+        from .skill_retention import options as retention_options, SCHEMA as retention_schema
+        from .cold_learning import options as cold_learning_options,SCHEMA as cold_learning_schema
+        from .frontier_school import options as frontier_options,SCHEMA as frontier_schema,is_parent as frontier_parent
+        from .outcome_school import options as outcome_options,SCHEMA as outcome_schema
+        from .outcome_teacher import allocation as outcome_allocation
+        retention_anchor=None
+        if lab_options is None:lab_options,lab_replay,retention_anchor=outcome_options(args,resumed_step,parent_meta)
+        if lab_options is None:lab_options,lab_replay,retention_anchor=frontier_options(args,resumed_step,parent_meta)
+        if lab_options is None:lab_options,lab_replay,retention_anchor=cold_learning_options(args,resumed_step,parent_meta)
+        if lab_options is None:lab_options,lab_replay,retention_anchor=retention_options(args,resumed_step,parent_meta)
+        if lab_options is None:lab_options,lab_replay=momentum_options(args,resumed_step,parent_meta)
+        if lab_options is None:lab_options,lab_replay=specialist_options(args)
+        if lab_options is None:lab_options,lab_replay=training_options(args)
+        if lab_options is not None:
+            if lab_options.get('schema') not in (school_schema,cold_learning_schema,outcome_schema) and resumed_payload is not None and not continuation and parent_meta.get('movement_lab')!=lab_options:
+                raise RuntimeError('Movement lab replay/treatment differs from saved checkpoint')
+            obs_meta['movement_lab']=lab_options
+            env.movement_lab_lift=lab_options['vary_lift']
+            if lab_options.get("schema") in (school_schema,momentum_schema,retention_schema,cold_learning_schema,frontier_schema,outcome_schema):
+                env.skill_uphill_practice_heights=tuple(h/1000 for h in lab_options["practice_heights_mm"])
+            if lab_options.get("schema") in (momentum_schema,retention_schema,cold_learning_schema,frontier_schema,outcome_schema):
+                env.skill_uphill_practice_speeds=tuple(lab_options["practice_speeds_mps"])
+                env.skill_transfer_approaches=tuple(lab_options["approach_m"])
+            meta['movement_lab']=lab_options
+            write_json(run_dir/'run_meta.json',meta)
+            print(f'{LOG_PREFIX} MOVEMENT LAB '+str(lab_options),flush=True)
     trainer = make_trainer(env, seed=args.seed, lr=args.ppo_lr, rollout=ROLLOUT_STEPS, epochs=PPO_EPOCHS, minibatches=ppo_minibatches_for_envs(args.envs),
                            entropy_cost=args.ppo_entropy_cost, value_cost=args.ppo_value_cost,
                            **({} if lab_options is None else dict(exploration_floor=lab_options['exploration_floor'],lab_replay=lab_replay,retention_anchor=retention_anchor)))
@@ -558,7 +562,7 @@ def train(args: TrainingConfig) -> int:
     same_run_resume=bool(args.resume and (args.resume=='auto' or
         Path(args.resume).resolve().parent==(run_dir/'checkpoints').resolve()))
     from .cold_learning import is_shared_parent
-    shared_foundation=bool(resumed_payload is not None and (is_shared_parent(args,parent_meta) or frontier_parent(args,parent_meta)))
+    shared_foundation=bool(not args.gen2 and resumed_payload is not None and (is_shared_parent(args,parent_meta) or frontier_parent(args,parent_meta)))
     if teacher is not None and (same_run_resume or shared_foundation) and resumed_payload is not None:
         teacher=RecoveryTeacher.from_state_dict(parent_meta.get('live_recovery_teacher'),resumed_step)
     if uphill_teacher is not None and (same_run_resume or shared_foundation) and resumed_payload is not None:

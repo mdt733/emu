@@ -125,6 +125,20 @@ def forecast(focus,students,status,log,state,now=None):
                     finish_unix=None,current_seconds=0,rate=None,components=[],timeline=[],
                     note="Results archive complete",sample_counts={},stale=False)
     if not active: return None
+    if m.get("module")=="scripts.gen2":
+        if phase!="Student training" or not students:
+            return None
+        rates=recent_rates(students[0].get("history", []))
+        if not rates:
+            return None
+        remaining=status["training_total"]-status["training_done"]
+        seconds=remaining/median(rates)
+        return dict(remaining_seconds=seconds,low_seconds=remaining/max(rates),
+                    high_seconds=remaining/min(rates),finish_unix=now+seconds,
+                    current_seconds=seconds,rate=median(rates),timeline=[],
+                    components=[dict(kind="Training",seconds=seconds)],
+                    note="PPO finish only. Frozen exams follow.",
+                    sample_counts={"rate":len(rates)},stale=False)
     if m.get("module")=="scripts.cold_learning_school":
         from scripts.cold_learning_progress import school_eta
         return school_eta(focus,students,status,now)

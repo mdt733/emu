@@ -1,24 +1,15 @@
 {
   "schema": "emu.launch.v1",
-  "id": "outcome-school-v1",
-  "title": "EMU · outcome school — repair forgetting during learning",
-  "description": "Three matched 20.97M continuations in four 5.24M lessons. Exact 6,008-row faculty. Ordinary focus, fixed extra recovery, or outcome feedback from a 512-world stationary-recovery developmental probe, separate from final holdouts.",
-  "module": "scripts.outcome_school",
-  "args": [
-    "--root",
-    "{study_root}",
-    "--parent-root",
-    "{parent_root}"
-  ],
-  "parent_study": "frontier-school-v1-d8286f82d38b",
-  "result": "results-outcome-school-v1.zip",
+  "id": "emu-gen2",
+  "title": "EMU Gen2 · one learner and paired terrain exams",
+  "description": "A frozen H40 baseline, one cold start and matching exams. Compare 64 conditions and six broad skills in one report.",
+  "module": "scripts.gen2",
+  "args": ["--root", "{study_root}"],
+  "parent_study": "none",
+  "result": "results-emu-gen2.zip",
   "worlds": 4096,
-  "students": [
-    "N-s9801",
-    "S-s9801",
-    "R-s9801"
-  ],
-  "parent_step": 120061952,
-  "target_step": 141033472,
-  "profile": "h40-spring-only"
+  "students": ["gen2-s735"],
+  "parent_step": 0,
+  "target_step": 120061952,
+  "profile": "h40"
 }

@@ -1079,7 +1079,7 @@ class EmuMJXEnv(TaskSampler):
                  solver_ls_iterations: int | None = None,
                  exam_fixture_steps_m=None,
                  exam_fixture_grades_deg=None,
-                 exam_fixture_kicks_mps=None, movement_lab_fixture=False):
+                 exam_fixture_kicks_mps=None, movement_lab_fixture=False, gen2=False, gen2_probe=None):
         import jax
         import jax.numpy as jnp
         import mujoco
@@ -1093,6 +1093,15 @@ class EmuMJXEnv(TaskSampler):
 
         self.jax = jax
         self.jnp = jnp
+        self.gen2 = gen2
+        self.gen2_probe = gen2_probe
+        if gen2 and exam_fixture_steps_m is not None:
+            raise ValueError("Training lessons cannot enter frozen exams")
+        if gen2_probe is not None:
+            if not movement_lab_fixture or gen2 or len(gen2_probe)!=num_envs:
+                raise ValueError("Paired sensor interventions require a lab fixture")
+            self.probe_distance = jnp.asarray([c.approach_mm/1000 for c in gen2_probe])
+            self.probe_delta = jnp.asarray([(c.visual_mm-c.physical_mm)/1000 for c in gen2_probe])
         self.mujoco = mujoco
         self.mjx = mjx
         # Read-only heterogeneous physical examination, not a trainable
@@ -3103,7 +3112,8 @@ class EmuMJXEnv(TaskSampler):
         return model
 
     def _carpet_birth(self,data,keys,params,focus_id,specialist_active,
-                      task,birth_root_z,academy_active,reference_id=None,uphill_id=None):
+                      task,birth_root_z,academy_active,reference_id=None,uphill_id=None,
+                      gen2_terrain=None):
         """The same four real triangle-pair tiles for ALL six roles.
 
         A foundation episode has zero terrain difficulty. Every specialist
@@ -3166,6 +3176,12 @@ class EmuMJXEnv(TaskSampler):
             from .live_skill_uphill import assigned_height
             exact=uphill_id>=0
             xp,yp=carpet_exam_lip_profiles(jnp,assigned_height(jnp,uphill_id,self.skill_uphill_heights,self.skill_uphill_practice_heights))
+            xprof=jnp.where(exact[:,None],xp,xprof)
+            yprof=jnp.where(exact[:,None],yp,yprof)
+            slope,up,down=(jnp.where(exact,0.,v) for v in (slope,up,down))
+        if gen2_terrain is not None:
+            exact, height = gen2_terrain
+            xp,yp=carpet_exam_lip_profiles(jnp,height)
             xprof=jnp.where(exact[:,None],xp,xprof)
             yprof=jnp.where(exact[:,None],yp,yprof)
             slope,up,down=(jnp.where(exact,0.,v) for v in (slope,up,down))
@@ -3386,6 +3402,12 @@ class EmuMJXEnv(TaskSampler):
                 lift=assigned_lift(jax,jnp,keys,uphill_id,'lift-discovery' if getattr(self,'movement_lab_lift',False) else self.skill_uphill_profile))
         if self.skill_reference_recovery_share>0.:
             task=reference_task(jnp,task,T,reference_id,self.vx_hi_max,self.phase_speed_gain)
+        if self.gen2:
+            from .gen2 import draw_lesson
+            active, height, distance, speed, lift = draw_lesson(jax,jnp,keys,academy_active,
+                specialist_active & (focus_id==CONTROL) & (task[:,T.athletic_rehearsal]<.5))
+            task=uphill_task(jnp,task,T,jnp.where(active,0,-1),self.vx_hi_max,
+                             self.phase_speed_gain,speed=speed,lift=lift)
         data = self._birth_physics(
             data, task, params,
             (noise_keys, vnoise_keys, tilt_keys, pos_keys, angvel_keys,
@@ -3395,10 +3417,11 @@ class EmuMJXEnv(TaskSampler):
         if self.skill_reference_recovery_share>0.:
             data=data.replace(qvel=reference_velocity(jnp,data.qvel,reference_id))
         if self.exam_fixture_steps is not None:
-            # Every frozen trial begins 22cm before the first real seam,
+            # Standard trials start 22cm before the seam. Gen2 varies the run-up,
             # centred in Y. Kicks are velocity initial conditions, not
             # phantom impulses/reward flags. Non-exam births unaffected.
-            qpos=data.qpos.at[:,0].set(CARPET_TILE_M-.22).at[:,1].set(.5*CARPET_TILE_M)
+            distance_m=.22 if self.gen2_probe is None else self.probe_distance
+            qpos=data.qpos.at[:,0].set(CARPET_TILE_M-distance_m).at[:,1].set(.5*CARPET_TILE_M)
             qvel=data.qvel.at[:,0].add(self.exam_fixture_kicks)
             data=data.replace(qpos=qpos,qvel=qvel)
         # One episode-local collision course. The standard flat path above
@@ -3434,10 +3457,15 @@ class EmuMJXEnv(TaskSampler):
                 qyaw=jnp.stack((jnp.cos(half),jnp.zeros_like(half),jnp.zeros_like(half),jnp.sin(half)),axis=-1)
                 qpos=qpos.at[:,3:7].set(jnp.where(varied[:,None],self._quat_mul(qyaw,qpos[:,3:7]),qpos[:,3:7]))
             data=data.replace(qpos=qpos)
+        if self.gen2:
+            q=data.qpos
+            q=q.at[:,0].set(jnp.where(active,CARPET_TILE_M-distance,q[:,0]))
+            data=data.replace(qpos=q.at[:,1].set(jnp.where(active,.5,q[:,1])))
         birth_root_z=data.qpos[:,2]
         data,carpet=self._carpet_birth(
             data,keys,params,focus_id,specialist_active,task,
-            birth_root_z,academy_active,reference_id,uphill_id)
+            birth_root_z,academy_active,reference_id,uphill_id,
+            gen2_terrain=(active,height) if self.gen2 else None)
         ctrl = data.ctrl
         ctrl = ctrl.at[:, :ACTION_DIM].set(self.home_target)
         data = data.replace(ctrl=ctrl)
@@ -3607,6 +3635,14 @@ class EmuMJXEnv(TaskSampler):
             jnp,data,self.carpet_mocap_ids,carpet_heights,
             origin,surface_rays,prism_bottom_depth_m=PRISM_DEPTH_M)
         terrain_t=all_t[:,:16] if include_downward_depth else all_t
+        if self.gen2_probe is not None:
+            from .gen2 import shadow_positions
+            pos=shadow_positions(jnp,data.mocap_pos,self.carpet_mocap_ids,self.probe_delta)
+            # Recast from this world's own live pose. Never move physical contacts,
+            # borrow another robot's pose, or alter ray 17 (optical flow).
+            shadow=carpet_ray_surface(jnp,data.replace(mocap_pos=pos),self.carpet_mocap_ids,
+                carpet_heights,origin,ray,prism_bottom_depth_m=PRISM_DEPTH_M)
+            terrain_t=jnp.where(self.probe_delta[:,None]!=0.,shadow,terrain_t)
         foot_ids = jnp.asarray(self.ids['foot_geoms'],dtype=jnp.int32)
         foot_centres = data.geom_xpos[:,foot_ids,:]
         diff = origin[:,None,:]-foot_centres
