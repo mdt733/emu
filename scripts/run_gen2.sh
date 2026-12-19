@@ -18,7 +18,9 @@ base="$HOME/.local/share/emu-gen2"
 mkdir -p "$base/checkouts" "$HOME/.local/share/emu-studio"
 exec 9>>"$HOME/.local/share/emu-studio/gpu.lock"
 flock -n 9 || { echo "Another EMU study is running." >&2; exit 1; }
-git -C "$repo" fetch --no-tags origin refs/heads/research/emu-gen2
+branch=research/emu-gen2
+if [[ "${1:-}" == --qualify ]]; then branch=research/emu-gen2-qualification; fi
+git -C "$repo" fetch --no-tags origin "refs/heads/$branch"
 sha=$(git -C "$repo" rev-parse 'FETCH_HEAD^{commit}')
 dir="$base/checkouts/$sha"
 if [[ ! -d "$dir" ]]; then git -C "$repo" worktree add --detach "$dir" "$sha"; fi
@@ -29,6 +31,9 @@ cd "$dir"
 }
 export PYTHONPATH="$dir"
 out="$HOME/emu-data/studies/emu-gen2-${sha:0:12}"
+if [[ "$branch" == research/emu-gen2-qualification ]]; then
+    out="$HOME/emu-data/studies/qualification-${sha:0:12}"
+fi
 echo "Running Gen2 $sha"
 echo "Results in $out"
 finish() {
@@ -37,6 +42,11 @@ finish() {
     fi
 }
 trap finish EXIT
+if [[ "$branch" == research/emu-gen2-qualification ]]; then
+    echo "Frozen main vs coach-735. Evaluation only, no training."
+    "$python" -u -m scripts.qualify --run "$out"
+    exit 0
+fi
 # Optional fallback for the original, SHA-pinned 64-climb teaching file.
 if command -v cmd.exe >/dev/null && command -v wslpath >/dev/null; then
     winhome=$(cmd.exe /d /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r' || true)

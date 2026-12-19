@@ -1,3 +1,53 @@
+# Gen2 qualification • 20 December 2026
+
+Run **Qualify-EMU-Gen2.bat** once for a frozen comparison without PPO. Keep
+`~/emu-data/studies/emu-gen2-a060594d8f36/coach-735.emupolicy` or the original
+`results-emu-gen2.zip` in that directory. No checkpoints or teaching files are needed.
+The existing training launcher below still runs the training branch.
+
+```bash
+cd ~/emu
+git fetch --no-tags origin refs/heads/research/emu-gen2-qualification
+git show FETCH_HEAD:scripts/run_gen2.sh | bash -s -- --qualify
+```
+
+The new study writes report.md, decision.json and results-emu-gen2.zip under
+`~/emu-data/studies/qualification-<revision>`. Retry with the same launcher to reuse verified stages.
+
+## Selection evidence from a060594d8f36
+
+The main policy matches 78a261c22487. Each system uses its own springs.
+This comparison cannot isolate the contribution of training.
+
+| Test | Main | coach-735 | coach-736 |
+|---|---:|---:|---:|
+| Broad missions /2048 | 1392 | 1705 | 1567 |
+| Trail finishes /384 | 69 | 125 | 113 |
+| All three push conditions /128 | 8 | 17 | 10 |
+| In lane 40 mm /128 | 0 | 84 | 100 |
+| In lane 60 mm /128 | 0 | 15 | 38 |
+| In lane 80 mm /128 | 0 | 0 | 2 |
+
+I selected coach-735 for its gains across all six families and the existing
+work and saturation checks. Coach-736 missed the saturation limit. Neither
+met the stair target. Both training pairs missed at least one school check.
+
+## Held-out review
+
+Use fresh reset blocks and four unseen combinations of signed seams and grades.
+Keep the original broad, control, work and crossing checks. For this review I
+also require higher controlled finish, pushed finish and triple counts than main
+with at least as many survivors. Inspect each route separately. These are
+screening criteria and small changes can be noise. The 80 mm gate remains
+64/128 in lane with at least one pass in each of four blocks. Only passing both
+screens warrants review. A repeat of the same seeds adds no evidence.
+
+No automatic promotion. A release would need the matching spring profile across
+training, viewer and export, a new release record and a separate decision on
+whether the school reproduces its gains across independent training seeds.
+
+---
+
 # EMU Gen2 • 19 December 2026
 
 ## Start one batch

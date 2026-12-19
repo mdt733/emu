@@ -19,6 +19,7 @@ from emu import crossing_exam as exam
 REPO = Path(__file__).resolve().parents[1]
 BASE = REPO / "showcase/champion.emupolicy"
 SEEDS = (62011, 62012, 62013, 62014)
+PULSE_SEED = 97221  # Frozen qualification only
 STEPS = 120061952
 RECIPE = """
 --gen2 --profile sim2real --envs 4096 --device cuda --pitch-deg 8
@@ -150,18 +151,19 @@ def call(root, name, module, *args):
     print(f"{name} finished in {time.monotonic()-start:.1f}s", flush=True)
 
 
-def run_exam(root, label, actor, *, trails_only=False):
+def run_exam(root, label, actor, *, trails_only=False, qualification=False):
     folder = root / label
     folder.mkdir(exist_ok=True)
+    worker = "scripts.qualify" if qualification else "scripts.gen2"
     for stage, files, module, args in [
-        ("panel", ["worlds.csv", "first100.npz"], "scripts.gen2",
+        ("panel", ["worlds.csv", "first100.npz"], worker,
          ["--probe", actor, "--root", folder]),
         ("challenge", ["challenge.csv", *[f"review-{s}.npz" for s in exam.SEEDS]],
-         "scripts.gen2", ["--probe", actor, "--root", folder, "--challenge"]),
-        *([("trails", ["trails.csv"], "emu.trails", [actor,folder])]
-          if (root/"paired-school.json").is_file() else []),
+         worker, ["--probe", actor, "--root", folder, "--challenge"]),
+        *([("trails", ["trails.csv"], worker if qualification else "emu.trails", [actor,folder])]
+          if qualification or (root/"paired-school.json").is_file() else []),
         ("pulse", ["pulse.zip"], "scripts.examine_h40_specialties",
-         ["--policy", actor, "--output", folder / "pulse.zip", "--seed", 62021]),
+         ["--policy", actor, "--output", folder / "pulse.zip", "--seed", PULSE_SEED if qualification else 62021]),
     ]:
         if trails_only and stage!="trails":
             continue
