@@ -18,8 +18,8 @@ base="$HOME/.local/share/emu-gen2"
 mkdir -p "$base/checkouts" "$HOME/.local/share/emu-studio"
 exec 9>>"$HOME/.local/share/emu-studio/gpu.lock"
 flock -n 9 || { echo "Another EMU study is running." >&2; exit 1; }
-branch=research/emu-gen2
-if [[ "${1:-}" == --qualify ]]; then branch=research/emu-gen2-qualification; fi
+echo "EMU QUALIFICATION ONLY | main vs coach-735 | NO TRAINING"
+branch=research/emu-gen2-qualification
 git -C "$repo" fetch --no-tags origin "refs/heads/$branch"
 sha=$(git -C "$repo" rev-parse 'FETCH_HEAD^{commit}')
 dir="$base/checkouts/$sha"
@@ -30,31 +30,13 @@ cd "$dir"
     exit 1
 }
 export PYTHONPATH="$dir"
-out="$HOME/emu-data/studies/emu-gen2-${sha:0:12}"
-if [[ "$branch" == research/emu-gen2-qualification ]]; then
-    out="$HOME/emu-data/studies/qualification-${sha:0:12}"
+# Keep the original exam directory across packaging-only changes.
+out="$HOME/emu-data/studies/qualification-448d542df72e"
+echo "Exam directory $out"
+"$python" -u -m scripts.qualify --run "$out"
+share="$out/SEND-THIS"
+test -s "$share/EMU-qualification-summary.zip"
+if command -v explorer.exe >/dev/null && command -v wslpath >/dev/null; then
+    explorer.exe "$(wslpath -w "$share")" || true
 fi
-echo "Running Gen2 $sha"
-echo "Results in $out"
-finish() {
-    if [[ -f "$out/results-emu-gen2.zip" ]] && command -v explorer.exe >/dev/null; then
-        explorer.exe "$(wslpath -w "$out")" || true
-    fi
-}
-trap finish EXIT
-if [[ "$branch" == research/emu-gen2-qualification ]]; then
-    echo "Frozen main vs coach-735. Evaluation only, no training."
-    "$python" -u -m scripts.qualify --run "$out"
-    exit 0
-fi
-# Optional fallback for the original, SHA-pinned 64-climb teaching file.
-if command -v cmd.exe >/dev/null && command -v wslpath >/dev/null; then
-    winhome=$(cmd.exe /d /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r' || true)
-    if [[ -n "$winhome" ]]; then
-        EMU_GEN2_DOWNLOADS=$(wslpath -u "$winhome" 2>/dev/null || true)/Downloads
-        export EMU_GEN2_DOWNLOADS
-    fi
-fi
-echo "Starting Python. Main and two parent exams precede four uneven-terrain study PPO runs (125,829,120 new steps)."
-"$python" -u -m scripts.gen2 --paired "$@"
 } </dev/null

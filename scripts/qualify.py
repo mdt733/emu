@@ -84,6 +84,27 @@ def review(root, pulse_seed):
     print("\n".join(lines))
 
 
+def share_summary(root):
+    folder = root/"SEND-THIS"
+    folder.mkdir(exist_ok=True)
+    target = folder/"EMU-qualification-summary.zip"
+    temp = target.with_suffix(".part")
+    with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED) as out:
+        for file in ("qualification.json", "decision.json", "report.md", "summary.csv"):
+            out.write(root/file, file)
+        for label in ACTORS:
+            for file in ("challenge.csv", "trails.csv", "worlds.csv"):
+                out.write(root/label/file, label+"/"+file)
+            with zipfile.ZipFile(root/label/"pulse.zip") as pulse:
+                for file in ("manifest.json", "summary.json", "worlds.csv"):
+                    out.writestr(label+"/pulse/"+file, pulse.read(file))
+    with zipfile.ZipFile(temp) as z:
+        if z.testzip() or z.read("decision.json") != (root/"decision.json").read_bytes():
+            raise ValueError("Invalid upload summary")
+    temp.replace(target)
+    return target
+
+
 def run(root):
     root.mkdir(parents=True, exist_ok=True)
     actor = root/"coach-735.emupolicy"
@@ -96,6 +117,9 @@ def run(root):
     if manifest.exists() and manifest.read_text() != json.dumps(spec, indent=2):
         raise ValueError("Different qualification in output directory")
     gen2.atomic(manifest, json.dumps(spec, indent=2))
+    stages = ("panel", "challenge", "trails", "pulse")
+    cached = sum((root/name/(stage+".json")).is_file() for name in ACTORS for stage in stages)
+    print(f"Found {cached}/8 saved exam stages. Verifying before reuse.")
     for label, path in (("champion", gen2.BASE), ("student", actor)):
         gen2.run_exam(root, label, path, qualification=True)
     review(root, spec["pulse"])
@@ -103,6 +127,14 @@ def run(root):
     with zipfile.ZipFile(root/"results-emu-gen2.zip") as z:
         if z.testzip() or z.read("decision.json") != (root/"decision.json").read_bytes():
             raise ValueError("Invalid qualification archive")
+    target = share_summary(root)
+    d = json.loads((root/"decision.json").read_text())
+    print("\nEMU QUALIFICATION COMPLETE | 8/8 verified | "
+          f"{8-cached} new | {cached} reused")
+    print("General checks", "PASS" if all(d["general_checks"].values()) else "FAIL",
+          "| 80 mm", "PASS" if d["target80"] else "FAIL",
+          "|", "REVIEW" if d["review_for_main"] else "HOLD MAIN")
+    print(f"UPLOAD ONLY  {target}  ({target.stat().st_size/1024:.0f} KiB)")
 
 
 if __name__ == "__main__":

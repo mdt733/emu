@@ -12,7 +12,8 @@ git show FETCH_HEAD:scripts/run_gen2.sh | bash -s -- --qualify
 ```
 
 The new study writes report.md, decision.json and results-emu-gen2.zip under
-`~/emu-data/studies/qualification-<revision>`. Retry with the same launcher to reuse verified stages.
+`~/emu-data/studies/qualification-448d542df72e`. Only upload
+`SEND-THIS/EMU-qualification-summary.zip`. The full archive stays local. Retry with the same launcher to reuse verified stages.
 
 ## Selection evidence from a060594d8f36
 

@@ -51,3 +51,23 @@ def test_workers_use_fresh_blocks(tmp_path, monkeypatch):
     assert len(calls) == 4
     assert all(module == "scripts.qualify" for _,module,_ in calls[:3])
     assert calls[-1][2][-1] == q.gen2.PULSE_SEED
+
+
+def test_summary_keeps_scores_and_omits_weights_and_traces(tmp_path):
+    for file in ("qualification.json", "decision.json", "report.md", "summary.csv",
+                 "coach-735.emupolicy"):
+        (tmp_path/file).write_text(file)
+    for name in q.ACTORS:
+        folder = tmp_path/name
+        folder.mkdir()
+        for file in ("challenge.csv", "trails.csv", "worlds.csv", "first100.npz"):
+            (folder/file).write_text(name)
+        with zipfile.ZipFile(folder/"pulse.zip", "w") as pulse:
+            for file in ("manifest.json", "summary.json", "worlds.csv"):
+                pulse.writestr(file, name)
+    target = q.share_summary(tmp_path)
+    with zipfile.ZipFile(target) as z:
+        assert z.read("student/pulse/worlds.csv") == b"student"
+        assert z.read("champion/trails.csv") == b"champion"
+        assert all(n.endswith((".json", ".md", ".csv")) for n in z.namelist())
+    assert (tmp_path/"coach-735.emupolicy").exists()
