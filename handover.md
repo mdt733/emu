@@ -2,6 +2,8 @@
 
 ## Start one batch
 
+Keep the previous paired study at `~/emu-data/studies/emu-gen2-a69961630b06`. Both demo policy exports, each run’s training_config.json and checkpoints/final.pkl must remain there. The results ZIP alone cannot restore optimizer state. The launcher checks both checkpoint and actor hashes and also looks here for the teaching file.
+
 The supported school uses the original SHA-verified `targeted-climbs-v1.npz`. It looks in the study, the shared `~/emu-data/studies/_faculty` cache, previous Gen2 study 0c9f64c230a7, Ubuntu Downloads and, with the console launcher, Windows Downloads. The original `specialist-lab-v2-2fe05ec77832` study or its results ZIP in that directory can also supply the file. A missing or altered teaching file stops the batch before expensive work. Keep the verified copy when resuming. The ZIP of Gen2 results omits these teaching arrays.
 
 Windows with the existing WSL Ubuntu installation and CUDA environment at `~/emu/.venv` can run [Run-EMU-Gen2.bat](Run-EMU-Gen2.bat). Keep the console open. It fetches Gen2, leaves the existing branch alone, creates a clean detached worktree and opens the results directory in Explorer on exit. The default WSL distribution must be the one containing EMU.
@@ -24,19 +26,19 @@ git show FETCH_HEAD:scripts/start_studio_wsl.sh | bash -s
 
 Studio runs at [localhost](http://127.0.0.1:8770/). The console ETA covers the current training stage. Each stage has its own subsequent exams. First compilation can be slow. The console and Studio use the same study directory for a given commit. Running `python -m scripts.gen2 --paired --plan` from a Gen2 checkout prints the exact recipe without touching the GPU. The optional `--baseline-only` ends after all three champion exams.
 
-## Paired school
+## Uphill pace experiment
 
-[Archived A and B evidence](research/gen2/specialist-comparison.csv) comes from Specialist Lab V2 at 2fe05ec7, pulse and stair matrix seed 9890. Both pairs inherited their own 304,611,328-step L parent. In 320 updates, the B treatment with demonstration weight 0.30 finished with 161 and 68 more broad passes than A. On the historical strict 40–80 mm test the gains were 11 and 22 out of 110. These are two training seeds. The 80 mm benefits alone were inconclusive. The newer walkaway exam uses a different test.
+In the [previous paired run](https://github.com/mdt733/emu/tree/a69961630b0676ec7077cda38ba6b3df3818bb38), all nine demo successes at 60 and 80 mm used a 0.425 m/s command with 12 mm lift. This association motivated a controlled change to practice. Measured approach velocity can differ from the command.
 
-The question is whether this benefit transfers to a younger school. The new batch trains two random seeds (735, 736) to 120,061,952 steps and measures each. The base-735 result also gets a historical comparison with 0c9f64c2 at the same age and seed. Multiple things changed between these schools. Only the within-seed continuation comparison isolates replay.
-
-- Both foundations use the archived B physical and teaching settings from birth, including the long-stroke springs, ordinary locomotion, protected recovery practice and delayed stair lessons beginning at 60M. They retain the separate fixed climbing reference set and practice heights 28, 30, 32, 34, 38 and 48 mm. Practice varies clearance, run-up, lateral position and yaw. A saved teacher adjusts forward and upward assistance independently by height, including unaided trials. The actor controls the six motors.
-- Each seed supplies its own checkpoint to both continuations. Restore the weights, optimizer, normalizer, curriculum and assistance state. Both start fresh episodes and train another 41,943,040 steps. The solo branch continues ordinary PPO with the adaptive teacher. Demo adds uniform replay of the original 7,944 recorded rows at weight 0.30 throughout the continuation. This replaces the earlier fixed-age withdrawal and phase sampling. Independent exams never apply the teaching force or replay.
-- Each policy gets the same 3,072 evaluation worlds. No checkpoint selection uses those scores. Confirm a repeatable direction only if both demo learners add hard crossings without losing broad passes against their solo siblings. Separately require both learners of an arm to pass the original checks against main for a replicated benchmark win. Each family, effort and 80 mm remain visible. Two training seeds are a screen, not a population estimate.
+- Each of demo-735 and demo-736 supplies its own 162,004,992-step checkpoint to two continuations. Each receives 160 updates of 4,096 worlds × 32 frames to reach 182,976,512 steps. Total new work is 83,886,080 steps.
+- Steady samples 0.10, 0.16 and 0.25 m/s uniformly in uphill practice. Pace samples the same grid plus 0.40 and 0.45 uniformly, reducing the share of slower commands. Both keep the fixed 0.16 reference, adaptive assistance, practice heights through 48 mm, variable lift, longer springs and replay weight 0.30. practice.csv records commanded frames at every update.
+- Main and both parents take their exams first. Each trainee is tested after training. Each actor gets 512 diagnostic, 512 crossing and 2,048 broad trials. Crossing distances are now 205, 295, 390 and 465 mm with fresh reset seeds. No teaching forces are used. Compare within this batch.
+- For each pair, pace must gain at least 13/256 at 60 + 80 mm over steady, improve in three of four blocks and beat the parent on that combined count. Allow up to six losses per height at 28, 40 and 80 mm against each reference, up to 40 fewer strict broad passes overall and three percentage points per family. Heading, effort and saturation limits below also apply. Only two passing pairs justify a cold-start study. This screen cannot establish cold-start performance.
+- The secondary slope and step audit uses the same broad trials. It checks survival, no reversal, two cumulative supported samples per foot and a further 75 mm of travel in a clean, upright one-second window starting at least 450 mm beyond the seam. At least 21 of 51 samples must show support. Unlike the crossing exam it uses non-overlapping windows and omits actuator trace checks. The strict score still decides quality.
 
 ## Read or resume
 
-Find `~/emu-data/studies/emu-gen2-<first 12 commit characters>/results-emu-gen2.zip`. The archive refreshes after main and each learner. Read report.md and decision.json. Check status.json for complete=true and baseline_only=false. Six policy exports use the run names, for example demo-735.emupolicy. Each has an exam folder and a training metrics CSV. No policy is automatically promoted.
+Find `~/emu-data/studies/emu-gen2-<first 12 commit characters>/results-emu-gen2.zip`. The archive refreshes after main and each learner. Read report.md and decision.json. Check status.json for complete=true and baseline_only=false. Four new policy exports use the run names, for example pace-735.emupolicy. Each has an exam folder and a training metrics CSV. No policy is automatically promoted.
 
 Rerun the same launcher on the same revision. Each completed policy, checkpoint and exam is verified. A partial job resumes its own checkpoint. If the branch has moved, use the original detached checkout with the saved SHA.
 
@@ -51,7 +53,7 @@ The single-student experiment remains available using the previous [handover](ht
 
 [The independent exam](emu/crossing_exam.py) pairs four start distances, two speeds, two lift requests and eight births per condition at 28, 40, 60 and 80 mm. Each seed shares two reset draws across the conditions, so 512 rows are correlated. The seven-second trial requires survival, a clean actuator trace, no reversal, two supported upper samples on each foot and a further 75 mm over one second after reaching 450 mm beyond the edge. That second must remain upright, within 350 mm of the lane centre, free of bad contact and supported for at least 40% of samples. The old strict score is reported separately. Review files identify example worlds by zero-based row within the seed.
 
-The following are engineering choices for this batch. They are recorded in source before seeing the student. Read decision.json alongside the raw scores.
+The separate versus_main comparisons use these thresholds. They are recorded in source before seeing the student. Read decision.json alongside the raw scores.
 
 - Require a gain of at least 10 percentage points across 40–80 mm and positive net crossings in at least three of four seed blocks. Allow at most five points lost at 28 mm.
 - Require more broad passes in total, with no non-step family losing more than three percentage points and no more than five points lost in forward heading.

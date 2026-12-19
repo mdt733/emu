@@ -250,7 +250,7 @@ def pack(root):
     tmp = dest.with_suffix(".part")
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
         for pattern in ("*.json", "*.csv", "*.md", "*.log", "*/pulse.zip", "*/*.csv",
-                        "*/*.npz", "*/*.json", "runs/*/metrics.csv", "runs/*/lessons.csv", "runs/*/*.json", "*.emupolicy"):
+                        "*/*.npz", "*/*.json", "runs/*/practice.csv", "runs/*/metrics.csv", "runs/*/lessons.csv", "runs/*/*.json", "*.emupolicy"):
             for p in sorted(root.glob(pattern)):
                 z.write(p, p.relative_to(root))
     tmp.replace(dest)
@@ -261,7 +261,8 @@ def prepare_examples(root):
     from scripts.consolidated_school import install_faculty, publish_copy
     target = root/FACULTY_FILENAME
     studies = Path.home()/"emu-data/studies"
-    sources = [target, root.parent/"_faculty"/FACULTY_FILENAME,
+    from emu.paired_school import STUDY
+    sources = [target, root.parent/STUDY/FACULTY_FILENAME, root.parent/"_faculty"/FACULTY_FILENAME,
                studies/"_faculty"/FACULTY_FILENAME, studies/"emu-gen2-0c9f64c230a7"/FACULTY_FILENAME, Path.home()/"Downloads"/FACULTY_FILENAME]
     if os.environ.get("EMU_GEN2_DOWNLOADS"):
         sources.append(Path(os.environ["EMU_GEN2_DOWNLOADS"])/FACULTY_FILENAME)
@@ -365,7 +366,8 @@ def paired_batch(root, revision, baseline_only):
     if digest(BASE)!="178c201af661d3172d701a7d1d8a7711f9b2106e1f7058bc4902aa9c64a37c7a":
         raise ValueError("Frozen main actor changed")
     spec=dict(schema=school.SCHEMA, source=revision, runs=school.RUNS, recipe=school.RECIPE,
-              training_seeds=school.SEEDS, examples=HISTORICAL_DEMO, total=school.TOTAL,
+              training_seeds=school.SEEDS, parent_source=school.SOURCE, checkpoints=school.CHECKPOINTS,
+              parent_actors=school.ACTORS, practice_speeds=school.SPEEDS, examples=HISTORICAL_DEMO, total=school.TOTAL,
               baseline=digest(BASE), pulse_seed=62021, challenge_seeds=exam.SEEDS, seeds=SEEDS,
               trials=[c._asdict() for c in exam.trials()], conditions=[c._asdict() for c in panel()])
     text=json.dumps(spec,indent=2)
@@ -376,15 +378,21 @@ def paired_batch(root, revision, baseline_only):
         atomic(registration,text)
     atomic(root/"status.json",json.dumps(dict(complete=False,baseline_only=baseline_only)))
     if not baseline_only:
+        school.check_parents(root)
         prepare_examples(root)
-        for seed in school.SEEDS:
-            call(root,f"preflight-{seed}","emu.cli",*school.args_for(root,f"base-{seed}"),"--check-resume-only")
+        for name in school.RUNS:
+            call(root,f"preflight-{name}","emu.cli",*school.args_for(root,name),"--check-resume-only")
     run_exam(root,"champion",BASE)
     labels=["champion"]
     report(root,labels)
     pack(root)
     if baseline_only:
         return
+    for name in school.ACTORS:
+        run_exam(root,name,root.parent/school.STUDY/f"{name}.emupolicy")
+        labels.append(name)
+        report(root,labels)
+        pack(root)
     for name,target in school.RUNS.items():
         run=root/"runs"/name
         checkpoint=run/"checkpoints/final.pkl"
@@ -410,7 +418,7 @@ def paired_batch(root, revision, baseline_only):
 def verify_cohort(z):
     from emu import paired_school as school
     decision=json.loads(z.read("decision.json"))
-    if set(decision["replay_pairs"])!={str(s) for s in school.SEEDS}:
+    if set(decision["speed_pairs"])!={str(s) for s in school.SEEDS}:
         raise ValueError("Missing matched pair")
     for name,target in school.RUNS.items():
         prefix=f"runs/{name}/"
@@ -418,10 +426,16 @@ def verify_cohort(z):
             rows=list(csv.DictReader(io.TextIOWrapper(f)))
         if not rows or int(rows[-1]["step"])!=target:
             raise ValueError(f"Training incomplete for {name}")
-        if name.startswith("demo-") and not any(float(r["lab_replay_loss"])>0 for r in rows):
+        if not any(float(r["lab_replay_loss"])>0 for r in rows):
             raise ValueError(f"Missing replay loss for {name}")
-        if not name.startswith("demo-") and any(float(r.get("lab_replay_loss") or 0)!=0 for r in rows):
-            raise ValueError(f"Unexpected replay for {name}")
+        practice=list(csv.DictReader(io.StringIO(z.read(prefix+"practice.csv").decode())))
+        delivered={int(r["step"]):r for r in practice}
+        if set(delivered)!=set(range(school.BASE+school.BATCH,target+1,school.BATCH)):
+            raise ValueError(f"Incomplete practice log for {name}")
+        for key in ("v10","v16","v25","v40","v45"):
+            seen=any(int(r[key])>0 for r in delivered.values())
+            if seen!=(int(key[1:])/100 in school.SPEEDS[name.split("-")[0]]):
+                raise ValueError(f"Wrong practice exposure for {name} at {key}")
         if hashlib.sha256(z.read(f"{name}.emupolicy")).hexdigest()!=json.loads(z.read(f"{name}.json"))["actor"]:
             raise ValueError(f"Wrong policy in archive for {name}")
         for item in ("pulse.zip","challenge.csv","worlds.csv"):
@@ -429,7 +443,7 @@ def verify_cohort(z):
                 raise ValueError(f"Missing {name} exam")
     if z.testzip() is not None:
         raise RuntimeError("Gen2 archive failed CRC check")
-    print(f"Verified both training pairs, six policies and {school.TOTAL:,} world steps",flush=True)
+    print(f"Verified both training pairs, four continuations and {school.TOTAL:,} world steps",flush=True)
 
 
 def verify_archive(root, revision, baseline_only):
@@ -478,7 +492,7 @@ def main():
     root = (args.root or Path.home()/"emu-data/studies"/("emu-gen2-"+revision[:12])).expanduser().resolve()
     if args.plan and args.paired:
         from emu import paired_school as school
-        print(f"Two paired foundations, {school.TOTAL:,} world steps total. Output {root}")
+        print(f"Two demo parents, four continuations, {school.TOTAL:,} world steps total. Output {root}")
         for name in school.RUNS:
             print(*school.args_for(root,name))
         return

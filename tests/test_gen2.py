@@ -70,6 +70,10 @@ def test_real_cli_and_studio(tmp_path):
     assert progress(focus, students, "", True)["phase"] == "Champion exams"
     (tmp_path/"champion").mkdir()
     (tmp_path/"champion/pulse.json").touch()
+    assert progress(focus, students, "", True)["phase"] == "Student exams"
+    for name in paired_school.ACTORS:
+        (tmp_path/name).mkdir()
+        (tmp_path/name/"pulse.json").touch()
     assert progress(focus, students, "", True)["phase"] == "Student training"
 
 
@@ -83,14 +87,16 @@ def test_evidence_and_resume(tmp_path, monkeypatch):
                 z.writestr("summary.json", json.dumps({"headlines":[
                     dict(specialty=k,attempted=n,passed=n) for k,n in
                     dict(command=384, control=256, transition=256, slope=384, step=512, resilience=256).items()]}))
-                z.writestr("worlds.csv", "kind,physical_mission_pass,best_forward_progress_m,positive_servo_shaft_work_j\n"
-                           + "forward_heading,True,1,2\n"*64)
+                z.writestr("worlds.csv", "kind,physical_mission_pass,best_forward_progress_m,positive_servo_shaft_work_j,specialty,walkaway_supported\n"
+                           + "forward_heading,True,1,2,command,0\n"*64
+                           + "grade,False,1,2,slope,1\n"*384
+                           + "lip,True,1,2,step,0\n"*512)
         elif "challenge" in name:
             for seed in gen2.exam.SEEDS:
                 (folder/f"review-{seed}.npz").touch()
             gen2.write_rows(folder/"challenge.csv", [
                 dict(**c._asdict(), seed=seed, rep=rep, fell_short=0,
-                     supported_both=1, safe_cross=0, dynamic_pass=1, survived=1, before_edge=0)
+                     approach_tail_vx=.23, supported_both=1, safe_cross=0, dynamic_pass=1, survived=1, before_edge=0)
                 for seed in gen2.exam.SEEDS for rep in range(2) for c in gen2.exam.trials()])
         else:
             (folder/"first100.npz").touch()
@@ -109,6 +115,19 @@ def test_evidence_and_resume(tmp_path, monkeypatch):
     assert decision["target80"] and decision["decision"]=="Improvement unproven"
     with (tmp_path/"summary.csv").open() as f:
         assert len(list(csv.DictReader(f)))==128
+    import shutil
+    from emu import paired_school
+    labels=["champion",*paired_school.ACTORS,*paired_school.RUNS]
+    for name in labels[1:]:
+        shutil.copytree(tmp_path/"student",tmp_path/name)
+    gen2.report(tmp_path,labels[:-1])
+    assert "advance_pace" not in json.loads((tmp_path/"decision.json").read_text())
+    gen2.report(tmp_path,labels)
+    cohort=json.loads((tmp_path/"decision.json").read_text())
+    assert cohort["demo-735"]["audit"]["slope"]["walking_only"]==384
+    assert cohort["demo-736"]["audit"]["step"]["strict_only"]==512
+    assert not cohort["advance_pace"]
+    assert cohort["speed_pairs"]["735"]["tall_delta"]==0
     (tmp_path/"checkpoints").mkdir()
     (tmp_path/"checkpoints/final.pkl").touch()
     gen2.pack(tmp_path)

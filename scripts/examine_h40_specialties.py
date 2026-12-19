@@ -155,6 +155,8 @@ def score(trials: list[Trial], physical: dict, horizon: int) -> list[dict]:
         "transition_initial_vx_mps", "transition_stop_speed_mps",
         "transition_final_vx_mps",
     )
+    if "walkaway_supported" in physical:
+        needed += ("walkaway_supported",)
     arrays = {}
     for field in needed:
         if field not in physical:

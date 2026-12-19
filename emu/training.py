@@ -452,6 +452,8 @@ def train(args: TrainingConfig) -> int:
                 raise RuntimeError('Movement lab replay/treatment differs from saved checkpoint')
             obs_meta['movement_lab']=lab_options
             env.movement_lab_lift=lab_options['vary_lift']
+            if paired:
+                env.skill_uphill_practice_speeds=tuple(lab_options["practice_speeds_mps"])
             if lab_options.get("schema") in (school_schema,momentum_schema,retention_schema,cold_learning_schema,frontier_schema,outcome_schema):
                 env.skill_uphill_practice_heights=tuple(h/1000 for h in lab_options["practice_heights_mm"])
             if lab_options.get("schema") in (momentum_schema,retention_schema,cold_learning_schema,frontier_schema,outcome_schema):
@@ -871,6 +873,8 @@ def train(args: TrainingConfig) -> int:
     if observer is not None and getattr(env,'skill_scaffold_school',False):
         observer.header['scaffold_weight_audit']=env.scaffold_weight_audit
     def observe_skills(step):
+        if paired:
+            paired_school.record_practice(run_dir,step,rollout_metrics)
         if args.gen2:
             from .gen2 import lesson_evidence
             lesson_evidence(run_dir,step,rollout_metrics,aux["lab_replay_loss"])

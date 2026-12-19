@@ -5,13 +5,13 @@ import numpy as np
 
 from .gen2 import Cell
 
-SEEDS = (84131, 84137, 84143, 84151)
+SEEDS = (89121, 89137, 89149, 89161)
 HEIGHTS = (28, 40, 60, 80)
 
 
 def trials():
     return [Cell(h, h, d, v, lift) for h, d, v, lift in
-            product(HEIGHTS, (195, 265, 365, 485), (.275, .425), (12, 48))]
+            product(HEIGHTS, (205, 295, 390, 465), (.275, .425), (12, 48))]
 
 
 def score(trace, i, safe):
@@ -84,8 +84,26 @@ def compare(root, labels, comparison):
             result[str(h)] = dict(n=len(group), **counts)
             lines.append(f"| {label} | {h} mm | " + " | ".join(f"{n}/{len(group)}" for n in counts.values())+" |")
         with zipfile.ZipFile(folder/"pulse.zip") as z:
-            flat = [r for r in csv.DictReader(io.StringIO(z.read("worlds.csv").decode()))
-                    if r["kind"]=="forward_heading"]
+            pulse = list(csv.DictReader(io.StringIO(z.read("worlds.csv").decode())))
+        flat = [r for r in pulse if r["kind"]=="forward_heading"]
+        result["audit"] = {}
+        for family in ("slope","step"):
+            group = [r for r in pulse if r["specialty"]==family]
+            if len(group)!=families[family]:
+                raise ValueError("Missing pulse trials")
+            pairs = [(r["physical_mission_pass"]=="True",bool(float(r["walkaway_supported"])))
+                     for r in group]
+            result["audit"][family] = dict(both=pairs.count((True,True)),
+                strict_only=pairs.count((True,False)), walking_only=pairs.count((False,True)),
+                neither=pairs.count((False,False)))
+        result["approach"] = []
+        for speed,lift in sorted({(c.speed,c.lift_mm) for c in trials()}):
+            group = [r for (_,_,c),r in indexed.items()
+                     if c.physical_mm>=60 and c.speed==speed and c.lift_mm==lift]
+            vx = [float(r["approach_tail_vx"]) for r in group if r["approach_tail_vx"]]
+            result["approach"].append(dict(command=speed,lift=lift,measured=len(vx),
+                mean_vx=float(np.mean(vx)) if vx else None, n=len(group),
+                passes=sum(int(r["dynamic_pass"]) for r in group)))
         if len(flat)!=64 or any(comparison[label][k][1]!=v for k,v in families.items()):
             raise ValueError("Incomplete broad exam")
         metres = sum(max(0.,float(r["best_forward_progress_m"])) for r in flat)
@@ -131,57 +149,58 @@ def compare(root, labels, comparison):
                   f"40–80 mm paired wins {d['wins']}, losses {d['losses']}. "
                   f"Net crossings by seed {blocks}.", "",
                   "Failed checks — "+(", ".join(k for k,v in gates.items() if not v) or "none"), ""]
-    if any(name.startswith("base-") for name in labels):
-        from .paired_school import SEEDS as training_seeds
-        headline=["## School results","",
-                  "| Learner | Broad /2048 | Hard /384 | 80 mm /128 | Checks missed vs main |",
-                  "|---|---:|---:|---:|---|"]
-        contrasts={}
-        # Prior run used the same exam, seed, world count, physics and budget.
-        # It is a historical reference. The two live forks isolate late replay.
-        prior=dict(broad=1430,hard=19,slope=179,recovery=247)
-        for label in labels:
-            r=results[label]
-            broad=sum(comparison[label][k][0] for k in families)
-            hard=sum(r[str(h)]["dynamic_pass"] for h in HEIGHTS[1:])
-            missed="—"
-            if label!="champion":
-                d=contrast("champion",label)
-                contrasts[label]=d
-                missed=", ".join(k for k,v in d["gates"].items() if not v) or "none"
-            headline.append(f"| {label} | {broad} | {hard} | {r['80']['dynamic_pass']} | {missed} |")
-        headline+=["","### Effect of adding demonstrations at equal training age",""]
-        base=results.get("base-735")
-        if base:
-            pulse=comparison["base-735"]
-            changes=dict(broad=sum(pulse[k][0] for k in families)-prior["broad"],
-                         hard=sum(base[str(h)]["dynamic_pass"] for h in HEIGHTS[1:])-prior["hard"],
-                         slope=pulse["slope"][0]-prior["slope"],recovery=pulse["resilience"][0]-prior["recovery"])
-            results["vs_previous_gen2_735"]=changes
-            headline[2:2]=["At 120M, base-735 versus the previous Gen2 seed 735 (0c9f64c2), change in passes · "
-                           + " · ".join(f"{k} {v:+d}" for k,v in changes.items()), ""]
-        pairs={}
+    from .paired_school import SEEDS as training_seeds
+    if any(name.startswith("demo-") for name in labels):
+        pairs = {}
+        results["versus_main"] = {n:contrast("champion",n) for n in labels if n!="champion"}
+        results["versus_parent"] = {}
+        results["speed_pairs"] = pairs
+        headline = ["## Does faster practice transfer to 60 and 80 mm?", ""]
         for seed in training_seeds:
-            control,treatment=f"solo-{seed}",f"demo-{seed}"
-            if control in data and treatment in data:
-                d=contrast(control,treatment)
-                pairs[str(seed)]=d
-                headline+=[f"Seed {seed} · {d['wins']} hard wins, {d['losses']} losses · "
-                           f"{d['broad_delta']:+d} broad passes · net hard gains by exam seed {d['net_per_seed']}", ""]
-        results.update(versus_main=contrasts,replay_pairs=pairs)
+            parent,control,treatment = (f"{arm}-{seed}" for arm in ("demo","steady","pace"))
+            for name in (control,treatment):
+                if name in data:
+                    results["versus_parent"][name] = contrast(parent,name)
+            if treatment not in data or control not in data:
+                continue
+            d = pairs[str(seed)] = contrast(control,treatment)
+            def change(ref,h):
+                return results[treatment][str(h)]["dynamic_pass"]-results[ref][str(h)]["dynamic_pass"]
+            d["height_delta"] = {str(h):change(control,h) for h in HEIGHTS}
+            d["tall_delta"] = change(control,60)+change(control,80)
+            d["tall_vs_parent"] = change(parent,60)+change(parent,80)
+            d["tall_blocks"] = [sum(int(data[treatment][k]["dynamic_pass"])-int(data[control][k]["dynamic_pass"])
+                                     for k in expected if k[0]==s and k[2].physical_mm>=60) for s in SEEDS]
+            def retained(check):
+                return (check["broad_delta"]>=-40 and
+                        all(check["gates"][k] for k in ("heading","effort","saturation")) and
+                        all(v>=-.03*families[k] for k,v in check["family_delta"].items()))
+            d["advance"] = (d["tall_delta"]>=13 and d["tall_vs_parent"]>0 and
+                            sum(v>0 for v in d["tall_blocks"])>=3 and
+                            all(change(ref,h)>=-6 for ref in (control,parent) for h in (28,40,80)) and
+                            retained(d) and retained(results["versus_parent"][treatment]))
+            headline += [f"Seed {seed} · pace vs steady at 60 + 80 mm {d['tall_delta']:+d}/256 "
+                         f"· vs parent {d['tall_vs_parent']:+d}/256 · strict pulse vs steady {d['broad_delta']:+d}/2048 "
+                         f"· 80 mm target met {d['target80']} · advance {d['advance']}", ""]
         if len(pairs)==len(training_seeds):
-            for arm in ("solo","demo"):
-                outcomes=[contrasts[f"{arm}-{s}"] for s in training_seeds]
-                wins=sum(all(d["gates"].values()) for d in outcomes)
-                tall=sum(d["target80"] for d in outcomes)
-                results[arm+"_replicated"]=wins==len(outcomes)
-                headline+=[f"{arm} · {wins}/{len(outcomes)} learners passed all main checks · "
-                           f"{tall}/{len(outcomes)} met the separate 80 mm target.", ""]
-            better=all(d["wins"]>d["losses"] and d["broad_delta"]>=0 for d in pairs.values())
-            results["replay_direction_repeated"]=better
-            headline+=["Hard gains with no broad loss repeated in both pairs." if better else
-                       "Hard gains with no broad loss did not repeat in both pairs.", ""]
+            results["advance_pace"] = all(d["advance"] for d in pairs.values())
+            headline += ["Advance faster practice to a cold-start test." if results["advance_pace"]
+                         else "Faster practice did not clear both pairs. Keep the current recipe.", ""]
         else:
-            headline+=["Incomplete cohort. No school conclusion yet.", ""]
+            headline += ["Incomplete cohort. No school conclusion yet.", ""]
         lines=headline+lines
+    lines += ["## Same slope and step trials under two rules", "",
+              "Strict scores stand. Walking requires two samples per foot and a clean supported exit without reversal.",
+              "", "| Actor | Terrain | Both | Strict only | Walking only | Neither |","|---|---|---:|---:|---:|---:|"]
+    for name in labels:
+        for family,audit in results[name]["audit"].items():
+            lines.append(f"| {name} | {family} | " + " | ".join(map(str,audit.values()))+" |")
+    lines += ["", "## Unassisted 60 and 80 mm approaches", "",
+              "| Actor | Command (m/s) | Lift (mm) | Mean approach (m/s) | Measured | Crossings |",
+              "|---|---:|---:|---:|---:|---:|"]
+    for name in labels:
+        for a in results[name]["approach"]:
+            speed = "—" if a["mean_vx"] is None else format(a["mean_vx"],".3f")
+            lines.append(f"| {name} | {a['command']} | {a['lift']} | {speed} | "
+                         f"{a['measured']}/{a['n']} | {a['passes']}/{a['n']} |")
     return results, lines

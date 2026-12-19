@@ -1168,7 +1168,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
              motion_sum,abs_yaw_sum,bad_sum,min_gravity,
              slip_sum,energy_sum,tail_motion,tail_yaw,tail_frames,
              quiet_streak,quiet_max,transition_a,transition_b,
-             transition_c,near_streak,near_pass,relaxed_streak,relaxed_pass,max_goal_streak)=carry
+             transition_c,near_streak,near_pass,relaxed_streak,relaxed_pass,max_goal_streak,walk)=carry
             # Each world can run its own signed forward / stop / reverse
             # command without a separate GPU compile or long trace.
             cmd_now=jnp.where(
@@ -1267,6 +1267,19 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             supported=(m['support']>=.5)
             low_slip=(m['exam_stance_slip_proxy']<=.08)
             feet_ready=healthy & target_mask & jnp.all(feet_seen,axis=1)
+            # Secondary diagnostic only. Keep strict mission logic independent.
+            counts,turned,age,start_x,support_count,passed=walk
+            counts=counts+valid_feet.astype(jnp.int32)
+            turned=turned | (healthy & (jnp.cos(m['physical_heading_rad_after_step'])<=0))
+            eligible=(healthy & target_mask & jnp.all(counts>=2,axis=1) &
+                      (xy[:,0]>=TILE_M+.45) & (jnp.abs(xy[:,1]-.5*TILE_M)<=.35) &
+                      (m['gravity_z']>=.85) & clean_contact)
+            # Non-overlapping 51-sample windows bound memory on the broad panel.
+            start_x=jnp.where(age==0,xy[:,0],start_x)
+            support_count=jnp.where(age==0,0,support_count)+supported.astype(jnp.int32)
+            passed=passed | (eligible & (age==50) & (xy[:,0]-start_x>=.075) & (support_count>=21))
+            age=jnp.where(eligible & (age<50),age+1,0)
+            walk=(counts,turned,age,start_x,support_count,passed)
             # Is failure caused by a late trailing foot or by leaving
             # the lane? Keep x-only and x+y evidence independent.
             x_in_window=jnp.abs(xy[:,0]-(TILE_M+.60))<=.07
@@ -1367,7 +1380,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                     motion_sum,abs_yaw_sum,bad_sum,min_gravity,
                     slip_sum,energy_sum,tail_motion,tail_yaw,tail_frames,
                     quiet_streak,quiet_max,transition_a,transition_b,
-                    transition_c,near_streak,near_pass,relaxed_streak,relaxed_pass,max_goal_streak)
+                    transition_c,near_streak,near_pass,relaxed_streak,relaxed_pass,max_goal_streak,walk)
             if lab_capture_frames is not None: return next_carry,current
             if not mechanical_trace: return next_carry
             # Record the actual post-integration state only on healthy
@@ -1409,7 +1422,8 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             zero_i,zero_i,false,false,
             zero,zero,zero,jnp.ones((n,),jnp.float32),
             zero,zero,zero,zero,zero,zero_i,zero_i,
-            zero,zero,zero,zero_i,false,zero_i,false,zero_i)
+            zero,zero,zero,zero_i,false,zero_i,false,zero_i,
+            (zeros_feet,false,zero_i,zero,zero_i,false))
         snapshot=None
         trace=None
         captured=None
@@ -1447,11 +1461,12 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
          motion_sum,abs_yaw_sum,bad_sum,min_gravity,
          slip_sum,energy_sum,tail_motion,tail_yaw,tail_frames,
          quiet_streak,quiet_max,transition_a,transition_b,
-         transition_c,near_streak,near_pass,relaxed_streak,relaxed_pass,max_goal_streak)=finished
+         transition_c,near_streak,near_pass,relaxed_streak,relaxed_pass,max_goal_streak,walk)=finished
         denom=jnp.maximum(frames,1).astype(jnp.float32)
         result=dict(
             actual_lip_m=measured_lip,actual_grade_deg=measured_grade,
             fall_frame=fall,first_life_frames=frames,
+            walkaway_supported=live & ~walk[1] & walk[5],
             survived=live,lead_foot_top=lead,
             foot0_top_five=seen[:,0],foot1_top_five=seen[:,1],
             both_feet_top_five=jnp.all(seen,axis=1),

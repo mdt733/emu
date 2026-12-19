@@ -8,9 +8,9 @@ EMU uses PPO reinforcement learning in MuJoCo/MJX to discover balancing, walking
 
 ## Gen2 paired school
 
-Launch [Run-EMU-Gen2.bat](Run-EMU-Gen2.bat) on Windows with the existing WSL installation at `~/emu`. From a clean checkout run `python -m scripts.gen2 --paired`. Add `--plan` to inspect the six jobs. [Read the handover](handover.md) for the teaching file, resume procedure and scoring.
+Launch [Run-EMU-Gen2.bat](Run-EMU-Gen2.bat) on Windows with the existing WSL installation at `~/emu`. From a clean checkout run `python -m scripts.gen2 --paired`. Add `--plan` to inspect the four jobs. [Read the handover](handover.md) for the teaching file, resume procedure and scoring.
 
-Two cold foundations get 120M steps each. Each foundation then splits into two matched 42M continuations. Only one per pair uses the 64 climbing demonstrations. The report compares all six policies against main and measures the effect of replay separately within each seed. No previous policy supplies weights. The complete budget is 407,896,064 training steps.
+Keep the completed WSL study `~/emu-data/studies/emu-gen2-a69961630b06`. Each of its two demo students continues twice. Steady keeps the existing practice speeds. Pace adds 0.40 and 0.45 m/s uphill requests. Both retain the demonstrations and adaptive support. The 83,886,080 new training steps are followed by matched tests against each sibling, its parent and frozen main.
 
 ## Frozen showcase: H40 120M
 

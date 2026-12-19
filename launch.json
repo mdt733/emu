@@ -1,26 +1,24 @@
 {
   "schema": "emu.launch.v1",
   "id": "emu-gen2",
-  "title": "EMU Gen2 \u00b7 paired school",
-  "description": "Two independent foundations. Each continues with and without climbing demonstrations. Compare all six policies against main.",
+  "title": "EMU Gen2 \u00b7 uphill pace",
+  "description": "Four matched continuations across two demo students test faster uphill practice.",
   "module": "scripts.gen2",
   "args": [
     "--paired",
     "--root",
     "{study_root}"
   ],
-  "parent_study": "none",
+  "parent_study": "emu-gen2-a69961630b06",
   "result": "results-emu-gen2.zip",
   "worlds": 4096,
   "students": [
-    "base-735",
-    "solo-735",
-    "demo-735",
-    "base-736",
-    "solo-736",
-    "demo-736"
+    "steady-735",
+    "pace-735",
+    "steady-736",
+    "pace-736"
   ],
-  "parent_step": 0,
-  "target_step": 162004992,
+  "parent_step": 162004992,
+  "target_step": 182976512,
   "profile": "h40-spring-only"
 }

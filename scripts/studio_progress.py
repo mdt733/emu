@@ -91,13 +91,13 @@ def progress(focus,students,log,active,log_age=None):
     count=0
     unit=""
     if m.get("module")=="scripts.gen2" and "--paired" in m["args"]:
-        from emu.paired_school import RUNS, TOTAL, BASE, FINAL
+        from emu.paired_school import RUNS, TOTAL, BASE, FINAL, ACTORS
         total=TOTAL
         sealed=sum((root/n/"pulse.json").is_file() for n in RUNS)
         completed=sum(max(0,min(limit,steps.get(n,0))-(BASE if limit==FINAL else 0))
                       for n,limit in RUNS.items())
-        current=next((n for n in ("champion",*RUNS) if not (root/n/"pulse.json").exists()),None)
-        if current and (current=="champion" or (root/f"{current}.json").is_file()):
+        current=next((n for n in ("champion",*ACTORS,*RUNS) if not (root/n/"pulse.json").exists()),None)
+        if current and (current=="champion" or current in ACTORS or (root/f"{current}.json").is_file()):
             phase="Champion exams" if current=="champion" else "Student exams"
             detail=f"Independent exams for {current}"
             done,count,unit=sum((root/current/f"{stage}.json").exists() for stage in ("panel","challenge")),3,"panels"
