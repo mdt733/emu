@@ -1,33 +1,31 @@
-# EMU maintenance contract
+# Maintaining EMU
 
-The [core skeleton](CORE_SKELETON.md) owns architecture; the [H40 handover](../handover.md) owns the current baseline and release boundary.
+Use a separate branch for each research question. Keep model changes, teacher decisions and scoring rules distinguishable in review. Include a regression test for the behaviour you change.
 
-## One authority per concept
+## Checks
 
-- **Hardware:** `robot.xml` defines six powered joints, two passive shins, springs and motor limits; `physical_variants.py` deterministically generates only the default H40. The retired height/spring profile sweep lives in Git history.
-- **Physics:** `environment.py` steps one true-prism MJX world; `terrain_carpet_mjx.py` and `carpet_prism_mjx.py` own terrain; `domain_randomization.py` owns manufacturing spread.
-- **Actor:** `contracts.py` fixes the 360-field observation and six actions; `ppo.py` owns the single actor/critic and optimiser.
-- **Teacher:** `rewards.py` pays, `curriculum.py` selects challenge, `capability_focus.py` allocates six cohorts, `capability_field.py` aggregates evidence. There are not six independent networks.
-- **Run and evidence:** `run.py`, `training.py`, `checkpoint_io.py`, `evaluation.py`, `prism_exam.py`, `results.py` retain source identity and distinguish learning from held-out physical exams.
-- **Viewer:** `policy_export.py`, `viewer_server.py`, and `viewer_src/` deliver inference. The illustrative browser carpet is **not** an exact MJX terrain replay.
+From an activated development environment with Node 24 installed, run these from the repository root.
 
-## Cleanup rules
+```bash
+python -m pip install -e '.[dev]'
+npm ci --prefix emu/viewer_src
+bash scripts/check.sh --full
+JAX_PLATFORMS=cpu PYTHONPATH="$PWD" python scripts/probe_carpet_prism_mjx.py --worlds 4 --frames 2
+```
 
-1. **One implementation.** Do not leave alternate simulator geometries, duplicate learner paths or experimental flags after an experiment is resolved. Git is the historical archive.
-2. **One run identity.** Full checkpoints include optimiser, normalization, teacher/health and source/model/observation identity. A different XML or sensor geometry requires a genuinely new run.
-3. **Freeze trained lineage.** H40 120M is the `main` baseline. Preserve its exact source commit `301d18b7b1cd1b165e6578fc53f9f8cda94fb680`, full `final.pkl`, training logs and actor export. Historical v5058/v5059 experiments remain in Git. A new robot/sensor/actuator variant requires a distinct cold start and matched exams, never silent checkpoint reuse.
-4. **Tests prove boundaries.** At most 24 core pytest cases, plus real MJX prism checks, GPU PPO/checkpoint smoke and browser tests. Keep tests for failure modes; retire superseded per-version test scaffolding.
-5. **Evidence before capability claims.** Owner approval made H40 the software mainline despite unresolved steps. Training reward, curriculum frontiers and viewer animation are not held-out capability. For future improvements, measure physically supported motion, command tracking, torque saturation, solver parity, falls and recovery.
-6. **No stale roadmap or documentation sprawl.** The eight canonical pages in `docs/` are maintained by `scripts/audit_core_dependencies.py`. `README.md` and `handover.md` sit at the root. New experiments add concise measured findings to `docs/RESEARCH_FINDINGS.md` and preserve full original reports at source-pinned Git commits, **not** as permanent versioned runbooks. Expanding the eight-page allowlist requires an explicit reviewed ownership decision.
+The [source audit](../scripts/audit_core_dependencies.py) checks Python module ownership, local imports and documentation links. The [school tests](../tests/test_school.py) exercise the real CLI, checkpoint ancestry, demonstration arrays and the match between the released robot and viewer. Full training requires CUDA.
 
-Quick validation: `bash scripts/check.sh --quick`; full Python/browser checks: `bash scripts/check.sh --full`. Both always validate the checked-in H40 actor. The separate GitHub Pages approval is verified only when `showcase/release_approval.json` exists, and Pages itself **always** requires it. Real CPU/MJX contact CI and operator-side GPU acceptance are separate; a passing unit test is not proof of CUDA or real hardware.
+## Before a browser release
 
-### Current hardware placement contract
+```bash
+python scripts/verify_showcase_release.py
+python scripts/prepare_showcase.py --policy showcase/champion.emupolicy --source-commit "$(git rev-parse HEAD)"
+npm run build --prefix emu/viewer_src
+python scripts/verify_showcase_release.py --verify-dist --expect-source-commit "$(git rev-parse HEAD)"
+```
 
-**All six servo motors are mounted in the chassis.** The two knee drives
-act through an unmodelled transmission. No explicit knee-mounted motors,
-motor masses, fake viewer braces or height-dependent chassis translations.
-A source change to `robot.xml` changes the generated H40 physical model
-and demands new checkpoint ancestry. Retain 24 tests plus physical CPU/GPU
-acceptance. Nominal h40 ~506g is a measured-value TODO, not a certified
-parts BOM.
+Inspect the built viewer manually. Check the selected policy, reset, steering, depth overlay and a step-up scene. Changing the controller or sensor model requires new parity checks. Never edit a policy's embedded XML to force an examination to accept it.
+
+## Repository boundaries
+
+The demonstration library is a deliberate exception to the raw-output ignore rules. Do not commit optimizer state, local paths, logs or movement recordings. The [research snapshot](https://github.com/mdt733/emu/tree/8781b550084fe9509d0d3e85649dfea071a6a5e7) retains the old Studio experiments, specialist studies, paired training and their launchers. Use the matching revision to inspect or resume an old study.

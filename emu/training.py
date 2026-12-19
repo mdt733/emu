@@ -10,11 +10,17 @@ Read this file in order:
 5. Durable logs and checkpoints preserve the policy and its learning state.
 6. The final checkpoint and report are published only after validation.
 
-Training DOES NOT define the reward mathematics (see rewards.py) or choose the
-stable cold-start training followed by evidence-driven capability growth.
+Training DOES NOT define reward mathematics (see rewards.py), choose a
+showcase champion, or publish the actor. The run is source-pinned.
 
-KNOWN DEBT: most of these stages still inhabit a long `train` body.
-Keep extraction local to existing modules; avoid new wrapper mazes.
+This deliberately remains one cohesive orchestration file. Within train():
+  - open an authenticated run and construct the physical MJX/PPO world;
+  - restore complete teacher, network, normalizer and health state;
+  - collect PPO rollouts, record their source-consistent evidence;
+  - update next-birth teaching, checkpoint and periodically examine;
+  - finish the last rollout, write a validated full checkpoint and report.
+The periodic and terminal next-birth reports share one in-file helper.
+Avoid splitting stateful training into tiny wrapper modules.
 """
 from __future__ import annotations
 
@@ -34,14 +40,17 @@ from .checkpoint_io import (
 )
 from .environment import EmuMJXEnv
 from .domain_randomization import DomainRandomizationConfig, doctrine_dict as domain_doctrine_dict
-from .capability_field import CapabilityField
+from .capability_field import CapabilityField, RECOVERY_BINS, EDGE_DIRS
+from .live_skill_observer import LiveSkillObserver
+from .live_skill_teacher import UNIFORM, RecoveryTeacher
+from .live_skill_uphill_teacher import UphillTeacher
 from .contracts import ACTION_DIM, OBS_SCHEMA_TERRAIN, TERRAIN_OBS_DIM, CONTROL_DT, FIELD_NODE_ANCHORS, FIELD_EDGE_ANCHORS
 from .training_config import (
-    TrainingConfig, doctrine_dict, training_sensor_contract,
+    TrainingConfig, doctrine_dict, training_sensor_contract, ppo_minibatches_for_envs,
     ROLLOUT_STEPS, PPO_EPOCHS, PPO_MINIBATCHES, PPO_LR, PPO_ENTROPY_COST, PPO_VALUE_COST,
     LOG_EVERY_UPDATES, CHECKPOINT_EVERY_UPDATES, SNAPSHOT_EVERY_STEPS, SNAPSHOT_KEEP,
     PROFILE_PERFORMANCE, MAX_EPISODE_STEPS,
-    OBS_NORM_MODE, PPO_TARGET_KL, PPO_LR_SCALE_MIN, PPO_LR_SCALE_INIT, PPO_LR_SCALE_MAX, PPO_LR_ADJUST, FOUNDATION_STEPS,
+    OBS_NORM_MODE, PPO_TARGET_KL, PPO_LR_SCALE_MIN, PPO_LR_SCALE_INIT, PPO_LR_SCALE_MAX, PPO_LR_ADJUST, FOUNDATION_STEPS, SCHOOL_ORDINARY_STEP_CAP_M,
     EVAL_EVERY_STEPS, EVAL_SEED, EVAL_COHORTS, FINAL_EVAL_COHORTS,
     FIELD_HALF_LIFE_STEPS, SENSOR_NOISE_SCALE,
     RECOVERY_TILT_MAX_DEG, RECOVERY_POSITION_MAX_M, RECOVERY_LINVEL_MAX_MPS,
@@ -49,9 +58,10 @@ from .training_config import (
 )
 from .curriculum import RegimeGovernor
 from .training_health import TrainingHealth
-from .capability_focus import (teaching_profile, attention_weights, FOCUS_NAMES,
-                               academy_birth_allocation, academy_focus_mix,
-                               academy_conditional_birth_share)
+from .capability_focus import (teaching_profile, birth_lesson_weights,
+                               FOCUS_NAMES)
+from .developmental_school import (cross_stair_exposure_blend, cross_stair_plan,
+    bind_refresher_receipt, refresher_recipe_sha256, replay_refresher_schedule)
 from .ppo import (make_trainer, update_running_stats, build_obs_norm_mask,
                   PerfBook, configure_jax, require_backend)
 from .results import (
@@ -84,31 +94,57 @@ TRAIN_PERF_TIMER_NAMES = (
 # Utilities / artifacts.
 # ---------------------------------------------------------------------------
 
-def compatible_academy_evidence_recipe(parent: TrainingConfig,
-                                       current: TrainingConfig) -> bool:
-    """Same measured stair-success semantics and physical lesson distribution.
+def is_external_research_checkpoint(resume: str, run_dir: Path) -> bool:
+    """Classify a RESOLVED checkpoint by ancestry, not CLI word spelling.
 
-    A new *source SHA alone* is not evidence of a changed episode objective:
-    a logging-only fork must preserve its completed near/easy evidence.
-    This check is necessary but cannot prove code equivalence; a deliberate
-    new success-definition implementation must explicitly reset evidence.
+    The public CLI resolves '--resume auto' into checkpoints/latest.pkl
+    BEFORE calling this trainer. A path in the SAME run is recovery,
+    whereas a full, authenticated checkpoint in another run is a research
+    fork. The latter may migrate optional *teacher evidence only*.
     """
-    if not parent.science_step_finish_on_transfer:
+    if not resume or resume == 'auto':
         return False
-    return all(getattr(parent, name) == getattr(current, name)
-               for name in (
-                   'science_step_finish_on_transfer',
-                   'science_step_goal_weight', 'science_step_approach_m',
-                   'academy_stream', 'academy_height_cap_m',
-                   'academy_course_episode_frames',
-                   'terrain_carpet', 'terrain_carpet_prisms',
-                   'terrain_step_max_m', 'terrain_lesson',
-                   'solver_iterations', 'solver_ls_iterations'))
+    parent=Path(resume).expanduser().resolve()
+    return parent.parent != (Path(run_dir).expanduser().resolve() /
+                             'checkpoints')
+
+
+def clamp_external_research_frontiers(
+        governor, *, terrain_cap_m: float, academy_cap_m: float,
+        ordinary_school_cap_m: float | None = None) -> dict:
+    """Respect the NEW fork's actual limits, not old checkpoint claims.
+
+    Only call on a distinct new run. Same-run recovery must restore the
+    exact governor and its partially observed school windows. On a fork,
+    an older learned stair frontier may be higher than the newly selected
+    lesson cap; cap its state and invalidate stale physical evidence.
+    """
+    terrain_cap=(min(terrain_cap_m,ordinary_school_cap_m)
+                 if ordinary_school_cap_m is not None else terrain_cap_m)
+    caps=(
+        ('terrain_height_m',terrain_cap),
+        ('academy_height_up_m',academy_cap_m),
+        ('academy_height_down_m',academy_cap_m),
+    )
+    changes={}
+    for name,cap in caps:
+        previous=float(getattr(governor.params,name))
+        if previous>cap:
+            setattr(governor.params,name,float(cap))
+            changes[name]=(previous,float(cap))
+    if changes:
+        governor.terrain_evidence=governor._empty_terrain_evidence()
+        governor.academy_evidence=governor._empty_academy_evidence()
+        if governor.safe_ascent_enabled:
+            governor.safe_ascent_evidence=(
+                governor._empty_safe_ascent_evidence())
+    return changes
 
 
 def env_kwargs_from_args(args) -> dict:
     """One source of truth for the physical/sensor envelope used by training."""
     return dict(
+
         push_max_force_n=args.push_max_force_n,
         vx_hi_max=args.vx_hi_max, vx_lo_min=args.vx_lo_min,
         vy_max_mps=args.vy_max_mps, yaw_max_rad_s=args.yaw_max_rad_s,
@@ -122,6 +158,15 @@ def env_kwargs_from_args(args) -> dict:
         terrain_lesson=args.terrain_lesson,
         temporal_vx_reward_share=args.temporal_vx_reward_share,
         stillness_birth_frac=args.stillness_birth_frac,
+        live_skill_observer=args.live_skill_observer,
+        skill_reference_recovery_share=args.skill_reference_recovery_share,
+        skill_practice_recovery_share=args.skill_practice_recovery_share,
+        skill_uphill_reference_share=args.skill_uphill_reference_share,
+        skill_uphill_practice_share=args.skill_uphill_practice_share,
+        skill_uphill_stage=args.skill_uphill_stage,
+        skill_adaptive_uphill=args.skill_adaptive_uphill,
+        skill_uphill_profile=args.skill_uphill_profile,
+        skill_novice_fall_relief=getattr(args,'skill_novice_fall_relief',False),
         science_gate_mode=args.science_gate_mode,
         science_phase_lowcmd_scale=args.science_phase_lowcmd_scale,
         science_phase_sync_strength=args.science_phase_sync_strength,
@@ -137,6 +182,9 @@ def env_kwargs_from_args(args) -> dict:
         science_step_approach_m=args.science_step_approach_m,
         science_step_finish_on_transfer=args.science_step_finish_on_transfer,
         academy_stream=args.academy_stream,
+        stair_survival_curriculum=args.stair_survival_curriculum,
+        ordinary_step_cap_m=(SCHOOL_ORDINARY_STEP_CAP_M
+                             if args.stair_survival_curriculum else None),
         terrain_carpet=args.terrain_carpet,
         terrain_carpet_prisms=args.terrain_carpet_prisms,
         solver_iterations=args.solver_iterations,
@@ -164,8 +212,44 @@ def env_kwargs_from_args(args) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Run modes.
+# Run modes and one next-birth reporting path.
 # ---------------------------------------------------------------------------
+
+def _annotate_teaching_report(
+    report: dict[str, Any], params: dict[str, Any], *,
+    step: int, args: TrainingConfig, steady_difficulty: float,
+) -> None:
+    """Record the *actual next-birth* allocation in both periodic and final reports.
+
+    The host birth planner can override the governor's default regime mix.
+    Use the same resolved packet for periodic and terminal evidence instead
+    of maintaining two nearly identical report formulas. This is reporting
+    only: no task sampling, learning, reward or governor state is modified.
+    """
+    if not args.unified_capability_focus:
+        return
+    for name in ('steady', 'transition', 'resilience'):
+        key = 'regime_frac_' + name
+        report[key] = float(params[key])
+    report['foundation_control_mix'] = float(params['foundation_control_mix'])
+    report['academy_expected_birth_fraction'] = float(
+        (1. - params['athletic_rehearsal_frac']) *
+        params['specialist_mix'] * params['focus_weight_step'] *
+        params['academy_episode_probability'])
+    for name in FOCUS_NAMES:
+        report['focus_alloc_' + name] = float(params['focus_weight_' + name])
+        report['clean_refresher_prob_' + name] = float(params.get('clean_refresher_prob_' + name,0.))
+    # Historical synthetic report fixtures do not carry the new packet.
+    # The actual learner always supplies it; missing means legacy OFF.
+    blend=float(params.get('cross_stair_blend',0.))
+    report['cross_stair_blend'] = blend
+    for name,prob in cross_stair_plan(blend).items():
+        report['cross_stair_extra_birth_prob_' + name] = prob
+    report['teaching_profile'] = teaching_profile(
+        step=step, foundation_steps=args.foundation_steps,
+        foundation_mix=args.foundation_mix,
+        steady_difficulty=steady_difficulty).name
+
 
 def unified_launch_mode(args: TrainingConfig) -> str:
     """Explicit authorisation boundary; deliberately independent of JAX/GPU.
@@ -186,7 +270,7 @@ def unified_launch_mode(args: TrainingConfig) -> str:
             and args.terrain_step_max_m >= .001
             and args.open_frontier)
     if (core and os.environ.get('EMU_UNIFIED_ACCEPTANCE') == 'bounded-ppo-lifecycle'
-            and args.envs in (8, 12, 2048)
+            and args.envs in (8, 12, 2048, 4096)
             and 0 < args.steps <= 2 * args.envs * ROLLOUT_STEPS):
         return 'bounded'
     # One cold run across 20M, 40M, 100M, and beyond. No checkpoint-era
@@ -257,8 +341,35 @@ def train(args: TrainingConfig) -> int:
         expected_sensor_contract=sensor_contract)
     if already_complete:
         return 0
-
     parent_meta = ((resumed_payload or {}).get('meta') or {})
+    # Approval is opt-in at cold registration; only a trusted explicit hash
+    # may activate it on a later process restart at a frozen checkpoint.
+    expected_refresher_base=None
+    if args.mission_refreshers:
+        expected_refresher_base=birth_lesson_weights(
+            schedule=args.teaching_schedule,step=resumed_step,
+            foundation_steps=args.foundation_steps,retention_share=args.retention_share,
+            academy_enabled=args.academy_stream,
+            athletic_share=args.athletic_rehearsal_frac,
+            academy_intro_steps=args.academy_intro_steps,
+            academy_start_steps=args.academy_start_steps,
+            academy_ramp_steps=args.academy_ramp_steps,
+            academy_intro_share=args.academy_intro_share,
+            academy_max_share=args.academy_max_share)
+    refresher_pin,refresher_data=bind_refresher_receipt(
+        enabled=args.mission_refreshers,run_dir=run_dir,
+        receipt_sha256=os.environ.get('EMU_MISSION_REFRESHER_SHA256',''),
+        config_sha256=(refresher_recipe_sha256(args) if args.mission_refreshers else ''),
+        source_commit=source_provenance_from_env().get('git_commit',''),
+        training_seed=args.seed,resumed_meta=parent_meta,
+        resumed_checkpoint=args.resume or None,
+        mature_step=max(args.foundation_steps+40_000_000,
+                        args.academy_start_steps+args.academy_ramp_steps),
+        expected_base=expected_refresher_base)
+    if refresher_pin is not None:
+        obs_meta['mission_refresher_pin']=refresher_pin
+        print(f'{LOG_PREFIX} pinned mission refresher schedule: '
+              f'{refresher_pin["start_step"]:,} to {refresher_pin["until_step"]:,} (exclusive)',flush=True)
     meta = {'version': version, 'source_provenance': source_provenance_from_env(),
             'ancestor_checkpoint_source': ((parent_meta.get('source_provenance') or {}).get('git_commit')),
             'ancestor_checkpoint_step': parent_meta.get('step'),
@@ -275,6 +386,7 @@ def train(args: TrainingConfig) -> int:
     # Record the actual compiled model so resumed policies and physical
     # fixed-evaluation reports cannot silently confuse the old torso-contact
     # world with the new two-ball-foot-only world.
+    meta['effective_ppo_minibatches'] = ppo_minibatches_for_envs(args.envs)
     meta['mjx_physics'] = {
         'feet_only_contacts': env.feet_only_contacts,
         'reset_forward_capacity': env.reset_forward_capacity,
@@ -287,8 +399,24 @@ def train(args: TrainingConfig) -> int:
     write_json(run_dir / 'run_meta.json', meta)
     if env.obs_dim != obs_dim or env.sensor_contract != sensor_contract:
         raise RuntimeError('Observation contract mismatch between trainer and sensor environment')
-    trainer = make_trainer(env, seed=args.seed, lr=args.ppo_lr, rollout=ROLLOUT_STEPS, epochs=PPO_EPOCHS, minibatches=PPO_MINIBATCHES,
-                           entropy_cost=args.ppo_entropy_cost, value_cost=args.ppo_value_cost)
+    from . import school as curriculum
+    enrolled = curriculum.registered(args)
+    coaching = False
+    lab_options = lab_replay = None
+    if enrolled:
+        lab_options, lab_replay = curriculum.options(args, resumed_step, parent_meta)
+        coaching = lab_options["arm"] == "coach"
+        obs_meta["movement_lab"] = meta["movement_lab"] = lab_options
+        env.movement_lab_lift = True
+        if coaching:
+            env.transfer_school = env.trail_school = True
+            env.skill_uphill_practice_heights = tuple(h / 1000 for h in curriculum.HEIGHTS)
+            env.skill_uphill_practice_speeds = curriculum.SPEEDS
+        write_json(run_dir / "run_meta.json", meta)
+        print(f"{LOG_PREFIX} School {lab_options}", flush=True)
+    trainer = make_trainer(env, seed=args.seed, lr=args.ppo_lr, rollout=ROLLOUT_STEPS, epochs=PPO_EPOCHS, minibatches=ppo_minibatches_for_envs(args.envs),
+                           entropy_cost=args.ppo_entropy_cost, value_cost=args.ppo_value_cost,
+                           **({} if lab_options is None else dict(exploration_floor=lab_options['exploration_floor'],lab_replay=lab_replay)))
     # A two-update CUDA acceptance verifies PPO, physical telemetry,
     # complete checkpoint state, warm resume and actor export. The full
     # 10-panel/350-frame fixed exam is for measuring trained walking, and
@@ -299,7 +427,10 @@ def train(args: TrainingConfig) -> int:
     # Keep the frozen 10-panel protocol/350-frame horizon/two final cohorts;
     # only independent evaluation batch size is capped for this 20M run.
     eval_args = replace(args, envs=32) if continuous_growth else args
-    fixed_eval_worlds = {} if bounded_acceptance else build_eval_worlds(eval_args)
+    external_live_exams=args.fixed_eval_every_steps==0 and args.live_skill_observer
+    if args.fixed_eval_every_steps==0 and not external_live_exams:
+        raise ValueError('Zero fixed exam cadence requires live observer and external endpoint exams')
+    fixed_eval_worlds = {} if bounded_acceptance or external_live_exams else build_eval_worlds(eval_args)
     if continuous_growth:
         print(f'{LOG_PREFIX} one cold-start PPO lineage to {args.steps:,} steps; '
               f'foundation={args.foundation_mix} until {args.foundation_steps:,} steps; '
@@ -311,7 +442,17 @@ def train(args: TrainingConfig) -> int:
               'walking exams disabled; use independent frozen policy exam '
               'after checkpoint/resume/export verification', flush=True)
 
+    # --- Saved teacher and all-state resume --------------------------------
     # No track-level flags to validate here -- a regime's difficulty is judged directly by RegimeGovernor, with no scheduling layer in between.
+    # The teacher is a SAVED recipe, active from step zero. It is not
+    # inferred from a run name, checkpoint age or a human intervention.
+    school = bool(args.stair_survival_curriculum)
+    # inspect_run has already authorised any explicit parent. At this
+    # point '--resume auto' has been resolved to an actual file path, so
+    # treating a path as a forbidden warm start would BREAK crash recovery.
+    parent_is_external = (
+        resumed_payload is not None and
+        is_external_research_checkpoint(args.resume, run_dir) and not enrolled)
     governor = RegimeGovernor(fall_target=args.fall_target,
                               difficulty_base_step=args.difficulty_base_step,
                               regime_command_frac=args.regime_command_frac,
@@ -324,7 +465,8 @@ def train(args: TrainingConfig) -> int:
                               unified_capability_focus=args.unified_capability_focus,
                               science_step_promotion_mm=args.science_step_promotion_mm,
                               science_step_retreat_mm=args.science_step_retreat_mm,
-                              science_step_min_attempts=args.science_step_min_attempts)
+                              science_step_min_attempts=args.science_step_min_attempts,
+                              safe_ascent_enabled=school)
     # When adaptive physical frontiers are disabled, report the actual fixed
     # command envelope rather than dormant RegimeParams defaults.
     if not args.open_frontier and resumed_payload is None:
@@ -335,46 +477,22 @@ def train(args: TrainingConfig) -> int:
     health = TrainingHealth()
     if resumed_payload is not None:
         try:
-            governor.load_state_dict(resumed_payload['curriculum_state'])
-            # A fork must not spend 260M's partially collected old-threshold
-            # evidence. Preserve heights and all learned weights. Do NOT
-            # erase evidence on later same-source crash recovery.
-            ancestor_sha = ((resumed_payload.get('meta', {}).get('source_provenance') or {})
-                            .get('git_commit'))
-            # Evidence is keyed to the physical lesson's success definition,
-            # NOT merely the Python source SHA. v5054 changed that definition,
-            # so a legacy source fork must discard incomparable evidence.
-            # Conversely a logging-only v5055 research fork from an already
-            # v5054-trained actor must NOT silently empty its curriculum.
-            # Cross-source preservation requires the parent's saved training
-            # recipe to prove matching active step-lesson semantics.
-            if (args.science_step_finish_on_transfer and
-                    ancestor_sha != source_provenance_from_env().get('git_commit')):
-                safe_evidence_fork = False
-                if args.resume and args.resume.lower() != 'auto':
-                    parent_cfg_path = (
-                        Path(args.resume).expanduser().resolve().parent.parent
-                        / 'training_config.json')
-                    if parent_cfg_path.is_file():
-                        try:
-                            parent_cfg = TrainingConfig.load(parent_cfg_path)
-                            safe_evidence_fork = (
-                                compatible_academy_evidence_recipe(
-                                    parent_cfg, args))
-                        except (ValueError, TypeError, OSError) as exc:
-                            print(f'{LOG_PREFIX} parent recipe not verifiable: '
-                                  f'{exc}; clearing incompatible evidence',
-                                  flush=True)
-                if safe_evidence_fork:
-                    print(f'{LOG_PREFIX} source-only diagnostic fork: '
-                          'preserved already-compatible Academy/STEP evidence',
-                          flush=True)
-                else:
-                    governor.academy_evidence = governor._empty_academy_evidence()
-                    governor.terrain_evidence = governor._empty_terrain_evidence()
-                    print(f'{LOG_PREFIX} new or unverified step-success recipe: '
-                          'reset inherited Academy/STEP evidence '
-                          '(height frontiers retained)',flush=True)
+            governor.load_state_dict(
+                resumed_payload['curriculum_state'],
+                allow_teacher_fork=parent_is_external)
+            # Only a deliberately new research run may begin or retire a
+            # survival-evidence window absent from its parent school.
+            # An interrupted SAME run must restore the exact saved window,
+            # not quietly fabricate one on --resume auto.
+            if parent_is_external:
+                limited=clamp_external_research_frontiers(
+                    governor,terrain_cap_m=args.terrain_step_max_m,
+                    academy_cap_m=args.academy_height_cap_m,
+                    ordinary_school_cap_m=(
+                        SCHOOL_ORDINARY_STEP_CAP_M if school else None))
+                print(f'{LOG_PREFIX} research fork: teacher evidence '
+                      'matched/migrated; parent weights+optimizer retained; '
+                      f'inherited frontiers adjusted={limited}', flush=True)
             health.load_state_dict(resumed_payload['health_state'])
             print(f"{LOG_PREFIX} --resume: restored curriculum + training health "
                   f"(updates={governor._updates_done_total}, core_bad_streak={governor.core_bad_streak}, "
@@ -396,8 +514,51 @@ def train(args: TrainingConfig) -> int:
         except Exception as exc:
             raise RuntimeError(f"--resume capability-field restore failed: {exc}") from exc
 
+    teacher=RecoveryTeacher() if args.skill_adaptive_recovery else None
+    uphill_teacher=UphillTeacher(args.skill_uphill_profile) if args.skill_adaptive_uphill else None
+    from .adaptive_scaffold import AdaptiveScaffold, ADAPTIVE_PROFILES, KEY as scaffold_key
+    scaffold_teacher=AdaptiveScaffold() if args.skill_uphill_profile in ADAPTIVE_PROFILES else None
+    if scaffold_teacher is not None and not args.live_skill_observer:
+        raise ValueError('Adaptive scaffold requires live skill observer')
+    same_run_resume=bool(args.resume and (args.resume=='auto' or
+        Path(args.resume).resolve().parent==(run_dir/'checkpoints').resolve()))
+    if teacher is not None and same_run_resume and resumed_payload is not None:
+        teacher=RecoveryTeacher.from_state_dict(parent_meta.get('live_recovery_teacher'),resumed_step)
+    if uphill_teacher is not None and same_run_resume and resumed_payload is not None:
+        uphill_teacher=UphillTeacher.from_state_dict(parent_meta.get('live_uphill_teacher'),resumed_step,args.skill_uphill_profile)
+    if scaffold_teacher is not None and (same_run_resume or enrolled) and resumed_payload is not None:
+        if coaching:
+            from .transfer_school import TransferTeacher, save_examples
+            if resumed_step==curriculum.REPLAY:
+                # New heights and new graduation criteria invalidate prior votes.
+                from .live_skill_uphill import UP_BRIDGE_HEIGHTS_M
+                old=AdaptiveScaffold.from_state_dict(parent_meta['adaptive_scaffold_teacher'],resumed_step)
+                scaffold_teacher=TransferTeacher()
+                if env.trail_school:
+                    scaffold_teacher.stage[:]=5  # Start with recovery before any terminal evidence.
+                for i,h in enumerate(env.skill_uphill_practice_heights):
+                    if h in UP_BRIDGE_HEIGHTS_M:
+                        j=UP_BRIDGE_HEIGHTS_M.index(h)
+                        scaffold_teacher.table[i][:2]=old.table[j][:2]
+                        scaffold_teacher.history[i]=old.history[j]
+            else:
+                scaffold_teacher=TransferTeacher.from_state_dict(parent_meta['adaptive_scaffold_teacher'],resumed_step)
+        else:
+            scaffold_teacher=AdaptiveScaffold.from_state_dict(parent_meta.get('adaptive_scaffold_teacher'),resumed_step)
+    def teacher_meta(step):
+        out={}
+        if teacher is not None: out['live_recovery_teacher']=teacher.state_dict(step)
+        if uphill_teacher is not None: out['live_uphill_teacher']=uphill_teacher.state_dict(step)
+        if scaffold_teacher is not None: out['adaptive_scaffold_teacher']=scaffold_teacher.state_dict(step)
+        return out
+    def restore_teachers(m):
+        return (RecoveryTeacher.from_state_dict(m.get('live_recovery_teacher'),m['step']) if teacher is not None else None,
+                UphillTeacher.from_state_dict(m.get('live_uphill_teacher'),m['step'],args.skill_uphill_profile) if uphill_teacher is not None else None,
+                 type(scaffold_teacher).from_state_dict(m.get('adaptive_scaffold_teacher'),m['step']) if scaffold_teacher is not None else None)
+
     def params_with_field(
         step: int, *, teaching_field: CapabilityField | None = None,
+        teaching_teacher=None,
     ) -> dict[str, Any]:
         """Build the next lesson for the live OR restored capability field."""
         d = governor.params_dict()
@@ -418,37 +579,38 @@ def train(args: TrainingConfig) -> int:
             d['steering_attention']=(1.0 if (
                 args.teaching_schedule=='steering' and
                 step>args.foundation_steps) else 0.0)
-            weights=list(attention_weights(
-                schedule=args.teaching_schedule,step=step,
-                foundation_steps=args.foundation_steps))
-            # Reserve a deterministic share of all focused births for
-            # useful moving, low-disturbance retention (CONTROL role).
-            # The ordinary control role remains unchanged in baseline arms.
-            if step>args.foundation_steps and args.retention_share>0.:
-                base_control=weights[-1]
-                other_total=1.-base_control
-                target_control=max(base_control,args.retention_share)
-                weights=[w*(1.-target_control)/other_total for w in weights[:-1]]
-                weights.append(target_control)
-            # Academy is an additional episode birth role, not a separate
-            # optimizer or policy. Its share is relative to ALL worlds.
-            # Original role fractions survive inside non-Academy births.
-            academy_probability=0.0
-            if args.academy_stream and profile.adaptive_specialists:
-                academy_share=academy_birth_allocation(
-                    step=step,intro_steps=args.academy_intro_steps,
-                    start_steps=args.academy_start_steps,
-                    ramp_steps=args.academy_ramp_steps,
-                    intro_share=args.academy_intro_share,
-                    max_share=args.academy_max_share)
-                # Fast rehearsal was reserved BEFORE focus assignment.
-                # Honour 50% of ALL births rather than accidentally 50% of
-                # the remaining 75% when 25% of worlds rehearse fast gait.
-                conditional,actual_share=academy_conditional_birth_share(
-                    academy_share,float(d['athletic_rehearsal_frac']))
-                weights,academy_probability=academy_focus_mix(
-                    weights,conditional)
+            # A SINGLE host allocation applies the schedule, retained
+            # CONTROL share, fast rehearsal reservation, and Academy share.
+            # One six-focus plan; no overlapping later lesson schedulers.
+            weights, academy_probability=birth_lesson_weights(
+                schedule=args.teaching_schedule,
+                step=step, foundation_steps=args.foundation_steps,
+                retention_share=args.retention_share,
+                academy_enabled=(args.academy_stream and
+                                 profile.adaptive_specialists),
+                athletic_share=float(d['athletic_rehearsal_frac']),
+                academy_intro_steps=args.academy_intro_steps,
+                academy_start_steps=args.academy_start_steps,
+                academy_ramp_steps=args.academy_ramp_steps,
+                academy_intro_share=args.academy_intro_share,
+                academy_max_share=args.academy_max_share)
+            if refresher_pin is not None:
+                weights,academy_probability,clean=replay_refresher_schedule(
+                    enabled=True,receipt_bytes=refresher_data,
+                    receipt_sha256=refresher_pin['receipt_sha256'],lineage=refresher_pin,
+                    step=int(step),base_weights=weights,
+                    academy_probability=academy_probability)
+                for name,prob in zip(FOCUS_NAMES,clean):
+                    d['clean_refresher_prob_'+name]=prob
             d['academy_episode_probability']=academy_probability
+            # Age controls only extra specialist-terrain births; physical
+            # difficulty remains capped by independently earned UP/DOWN.
+            d['cross_stair_blend']=cross_stair_exposure_blend(
+                step=int(step),
+                enabled=bool(args.cross_specialty_stairs
+                             and profile.adaptive_specialists),
+                start_steps=args.cross_specialty_stairs_start_steps,
+                ramp_steps=args.cross_specialty_stairs_ramp_steps)
             for name,weight in zip(FOCUS_NAMES,weights):
                 d['focus_weight_'+name]=weight
             # Keep the 70-update steady-only bootstrap exactly where the
@@ -482,8 +644,25 @@ def train(args: TrainingConfig) -> int:
             teach_nodes=bool(args.field_teach_nodes), teach_edges=bool(args.field_teach_edges),
             node_count=FIELD_NODE_ANCHORS, edge_count=FIELD_EDGE_ANCHORS)
         d.update(packet)
+        if args.skill_practice_recovery_share>0.:
+            active_teacher=teacher if teaching_teacher is None else teaching_teacher[0]
+            for i,weight in enumerate(active_teacher.weights if active_teacher is not None else UNIFORM):
+                d[f'skill_practice_weight_{i}']=float(weight)
+        if uphill_teacher is not None:
+            active_uphill=uphill_teacher if teaching_teacher is None else teaching_teacher[1]
+            for name,values in (('weight',active_uphill.weights),('stage',active_uphill.stage),('bonus',active_uphill.bonus)):
+                for i,value in enumerate(values): d[f'skill_uphill_{name}_{i}']=float(value)
+        from .scaffold_school import PROFILES as scaffold_profiles, school_gain
+        if scaffold_teacher is not None:
+            active_scaffold=scaffold_teacher if teaching_teacher is None else teaching_teacher[2]
+            d[scaffold_key]=active_scaffold.packet()
+            if coaching:
+                active_scaffold.packet_into(d)
+        elif args.skill_uphill_profile in scaffold_profiles:
+            d['skill_scaffold_gain']=school_gain(step,args.skill_uphill_profile)
         return d
 
+    # --- Initial policy, normalizer and first genuine PPO update ------------
     params = params_with_field(resumed_step)
     state = trainer['make_initial_state'](params)
     if resumed_payload is not None:
@@ -499,13 +678,29 @@ def train(args: TrainingConfig) -> int:
         except Exception as exc:
             raise RuntimeError(f"--resume network/optimizer restore failed: {exc}") from exc
     p = env.params_array(params)
+    if os.environ.get("EMU_INITIAL_AUDIT")=="two-update-v1":
+        if resumed_step or args.resume or args.steps!=2*args.envs*ROLLOUT_STEPS:
+            raise RuntimeError("Initial audit requires an exact cold two-update run")
+        from emu.initial_audit import tree_digest
+        write_json(run_dir/"initial_audit.json",{
+            "params":tree_digest(jax,state.params),
+            "optimizer":tree_digest(jax,state.opt_state),
+            "observations":tree_digest(jax,state.obs),
+            "rng":tree_digest(jax,state.key),
+            "lesson_packet":tree_digest(jax,p)})
 
     print(f"{LOG_PREFIX} training start run={run_name} backend=mjx steps={args.steps:,} envs={args.envs} rollout={ROLLOUT_STEPS} epochs={PPO_EPOCHS} device={args.device} jax_backend={jax.default_backend()}", flush=True)
     print(f"{LOG_PREFIX} obs_dim={obs_dim} schema={args.observation_schema} action_dim={ACTION_DIM} regimes=steady/transition/resilience + posture", flush=True)
     if args.terrain_step_max_m:
-        print(f"{LOG_PREFIX} finite terrain topology allocated (ceiling={args.terrain_step_max_m:.3f}m), "
-              "but physical exposure/height remain ZERO until independently proven crossing-based "
-              "curriculum activation is implemented.", flush=True)
+        print(
+            f'{LOG_PREFIX} real signed-prism topology: '
+            f'configured height range <= {args.terrain_step_max_m:.3f}m; '
+            f'current ordinary exposure={float(params.get("terrain_exposure", 0.)):.3f}, '
+            f'earned ordinary height={float(params.get("terrain_height_m", 0.)):.3f}m; '
+            f'Academy UP/DOWN={float(params.get("academy_height_up_m", 0.)):.3f}/'
+            f'{float(params.get("academy_height_down_m", 0.)):.3f}m '
+            f'(all measured from restored/current curriculum, not claimed competence)',
+            flush=True)
     print(f"{LOG_PREFIX} compiling MJX/JAX update...", flush=True)
     import jax.numpy as jnp
     obs_mean = jnp.zeros((obs_dim,), dtype=jnp.float32)
@@ -542,6 +737,7 @@ def train(args: TrainingConfig) -> int:
     rollout_curriculum_state_for_metrics = governor.state_dict()
     rollout_health_state_for_metrics = health.state_dict()
     rollout_field_state_for_metrics = field.state_dict()
+    rollout_teacher_meta_for_metrics=teacher_meta(resumed_step+args.envs*ROLLOUT_STEPS)
     rollout_lr_scale_for_metrics = lr_scale
     norm_diag = {'obs_norm_update_mean_l2': 0.0, 'obs_norm_update_std_l2': 0.0,
                  'obs_norm_anchor_mean_l2': 0.0, 'obs_norm_anchor_std_l2': 0.0,
@@ -569,6 +765,7 @@ def train(args: TrainingConfig) -> int:
     perf.add('host_metric_transfer', time.perf_counter() - metric_transfer_t0)
     print(f"{LOG_PREFIX} compile+first_update={time.time()-t0:.2f}s", flush=True)
 
+    # --- Durable run evidence, exam cadence and checkpoint bookkeeping ------
     # --steps is the absolute target step count, not "how many more steps
     # to run" -- so a resumed run's warm-up update above is counted against
     # the restored step total, and log/save cadence continues from where
@@ -588,7 +785,7 @@ def train(args: TrainingConfig) -> int:
                     if previous_rows else 0)
     # Canonical rollback candidate: never overwrite a stronger existing
     # recovery snapshot after resume/fork.
-    recovery_path = run_dir / 'checkpoints' / 'recovery.pkl'
+    recovery_path = run_dir / "checkpoints/recovery.pkl"
     best_recovery_rank = (-1, -1.0)
     if recovery_path.exists():
         try:
@@ -606,6 +803,77 @@ def train(args: TrainingConfig) -> int:
     # This only aggregates already-transferred scalars; no GPU work or PPO
     # behavior changes. The count is since THIS process began.
     stair_audit = StairCreditAudit()
+    observer = (LiveSkillObserver(run_dir/'live_skills', start_step=resumed_step,
+                    worlds=args.envs, field_shape=field.shape, field_bounds=field.bounds,
+                    source_commit=source_provenance_from_env().get('git_commit',''),
+                    recovery_bins=RECOVERY_BINS, edge_directions=EDGE_DIRS,
+                    field_evidence_from_taught=args.field_evidence_from_taught,
+                    uphill_profile=args.skill_uphill_profile,
+                    practice_override=env.skill_uphill_practice_heights if coaching else None,
+                    speed_override=getattr(env,'skill_uphill_practice_speeds',None),
+                    approach_override=getattr(env,'skill_transfer_approaches',None))
+                if args.live_skill_observer else None)
+    if observer is not None and lab_options is not None:
+        observer.header['movement_lab']=lab_options
+        if lab_options['vary_lift']:
+            observer.header['uphill_practice_lift_commands_m']=[.012,.036,.060]
+    if observer is not None and getattr(env,'skill_scaffold_school',False):
+        observer.header['scaffold_weight_audit']=env.scaffold_weight_audit
+    def observe_skills(step):
+        if coaching:
+            curriculum.record_practice(run_dir,step,rollout_metrics)
+        if observer is None:
+            return
+        from .scaffold_school import PROFILES as scaffold_profiles, school_gain
+        if args.skill_uphill_profile in scaffold_profiles and scaffold_teacher is None:
+            expected=np.float32(school_gain(step-args.envs*ROLLOUT_STEPS,args.skill_uphill_profile))
+            measured=np.asarray(rollout_metrics['skill_scaffold_gain'])
+            if not np.allclose(measured,expected,atol=1e-7,rtol=0):
+                raise RuntimeError('PPO scaffold gain differs from registered absolute age')
+        counts=observer.observe(rollout_metrics, step=step)
+        if args.skill_uphill_profile in ('scaffold-train',*ADAPTIVE_PROFILES):
+            from .scaffold_school import ZERO_STEP
+            from .scaffold_guard import catastrophic_lesson_failure
+            failure=catastrophic_lesson_failure(observer.counts,scaffold_teacher is not None or step<ZERO_STEP)
+            if enrolled and step < curriculum.FOUNDATION:
+                # This was a mature-actor abort, not a cold learning test.
+                # Preserve all evidence while novices discover balance.
+                failure=None
+            if failure:
+                observer.flush(reason="scaffold_catastrophic_abort",force=True)
+                write_json(run_dir/"scaffold_abort.json",dict(step=int(step),reason=failure,
+                    weight_audit=env.scaffold_weight_audit))
+                raise RuntimeError(f"SCAFFOLD STOP at {step}: {failure}; preserve evidence, do not auto-resume")
+        # Lightweight progress record: this rollout already completed
+        # and its metrics were transferred. No extra device synchronization.
+        print(f'STUDIO TRAIN {run_name} {step}',flush=True)
+        if teacher is not None:
+            plan=teacher.observe(counts,args.envs*ROLLOUT_STEPS)
+            if plan is not None:
+                import json
+                with (run_dir/'live_skills'/('teacher-'+observer.path.name)).open('a',encoding='utf-8') as f:
+                    f.write(json.dumps(dict(step=step,policy_epoch=observer.epoch,**plan),allow_nan=False)+'\n')
+        if scaffold_teacher is not None:
+            if coaching:
+                decisions=scaffold_teacher.lessons(rollout_metrics,step,run_dir,lab_options["arm"]=="coach")
+                save_examples(run_dir,step,rollout_metrics,raw_obs)
+            else:
+                decisions=scaffold_teacher.observe(observer.last_scaffold_counts)
+            if decisions:
+                import json
+                with (run_dir/'live_skills'/('scaffold-teacher-'+observer.path.name)).open('a',encoding='utf-8') as f:
+                    for decision in decisions:
+                        f.write(json.dumps(dict(step=step,policy_epoch=observer.epoch,**decision),allow_nan=False)+'\n')
+                for decision in decisions:
+                    if decision['new']!=decision['old']:
+                        print('SCAFFOLD TEACHER '+json.dumps(decision,sort_keys=True),flush=True)
+        if uphill_teacher is not None:
+            plan=uphill_teacher.observe(observer.last_uphill_counts,args.envs*ROLLOUT_STEPS)
+            if plan is not None:
+                import json
+                with (run_dir/'live_skills'/('uphill-teacher-'+observer.path.name)).open('a',encoding='utf-8') as f:
+                    f.write(json.dumps(dict(step=step,policy_epoch=observer.epoch,**plan),allow_nan=False)+'\n')
+    event_sink = observer.field_events if observer is not None else None
     log_every_steps = args.envs * ROLLOUT_STEPS * max(1, int(LOG_EVERY_UPDATES))
     save_every_steps = args.envs * ROLLOUT_STEPS * max(1, int(CHECKPOINT_EVERY_UPDATES))
     snapshot_every_steps = max(0, int(SNAPSHOT_EVERY_STEPS))
@@ -636,7 +904,7 @@ def train(args: TrainingConfig) -> int:
 
     def maybe_fixed_eval(step: int, force: bool = False) -> None:
         nonlocal last_eval_step, best_eval_score
-        if bounded_acceptance:
+        if bounded_acceptance or external_live_exams:
             return
         if not force and step - last_eval_step < args.fixed_eval_every_steps:
             return
@@ -655,7 +923,7 @@ def train(args: TrainingConfig) -> int:
             best_score=best_eval_score, best_path=best_eval_path,
             curriculum_state=governor.state_dict, health_state=health.state_dict,
             field_state=field.state_dict, lr_scale=lr_scale, version=version,
-            checkpoint_meta=obs_meta, perf=perf, log_prefix=LOG_PREFIX,
+            checkpoint_meta={**obs_meta,**teacher_meta(step)}, perf=perf, log_prefix=LOG_PREFIX,
             progress=lambda message: print(f'{LOG_PREFIX} {message}',flush=True))
         last_eval_step = step
         latest_eval.update(out)
@@ -668,9 +936,12 @@ def train(args: TrainingConfig) -> int:
         # decaying command/recovery/maneuver field every rollout.  This is the
         # broad review loop; no simulator pause is required.
         field_t0 = time.perf_counter()
+        observe_skills(total_steps)
         field_diag = field.update_from_rollout(
             rollout_metrics, step=total_steps, control_dt=CONTROL_DT,
-            exclude_field_taught=not bool(args.field_evidence_from_taught))
+            exclude_field_taught=not bool(args.field_evidence_from_taught), event_sink=event_sink)
+        if observer is not None:
+            observer.flush()
         perf.add('capability_field_update', time.perf_counter() - field_t0)
         row.update(field_diag)
         reward_mean = float(np.asarray(aux.get('rollout_reward_mean', 0.0)))
@@ -688,7 +959,13 @@ def train(args: TrainingConfig) -> int:
         governor_t0 = time.perf_counter()
         health_ppo = health.observe_ppo(row)
         report = governor.advance_curriculum(
-            row, step=total_steps, max_height_m=args.terrain_step_max_m,
+            # Ordinary STEP worlds share one signed terrain ceiling, so
+            # cap that ceiling at the already-safe 40mm for V2. Only the
+            # Academy UP frontier can then graduate beyond 40mm, and it
+            # must pass the separate first-life survival gate.
+            row, step=total_steps,
+            max_height_m=(min(args.terrain_step_max_m, SCHOOL_ORDINARY_STEP_CAP_M)
+                          if school else args.terrain_step_max_m),
             foundation_steps=args.foundation_steps,
             kl_ok_to_expand=bool(health_ppo['kl_ok_to_expand']),
             academy_max_height_m=(args.academy_height_cap_m if args.academy_stream else 0.))
@@ -700,24 +977,9 @@ def train(args: TrainingConfig) -> int:
                   f"{health.KL_STRESS_CHRONIC_WINDOW} updates -- ignoring the KL-stress gate so it can't freeze "
                   "expansion indefinitely. Retreat is unaffected (driven by fall rate/competence only).", flush=True)
         params = params_with_field(total_steps)
-        if args.unified_capability_focus:
-            # The fixed experimental nursery mix may override the ordinary
-            # governor's NEXT-birth regime allocation. Report what worlds
-            # will really sample, never only the governor's unused proposal.
-            for name in ('steady','transition','resilience'):
-                key='regime_frac_'+name
-                report[key]=float(params[key])
-            report['foundation_control_mix']=float(params['foundation_control_mix'])
-            report['academy_expected_birth_fraction']=float(
-                (1.-params['athletic_rehearsal_frac'])*
-                params['specialist_mix']*params['focus_weight_step']*
-                params['academy_episode_probability'])
-            for name in FOCUS_NAMES:
-                report['focus_alloc_'+name]=float(params['focus_weight_'+name])
-            report['teaching_profile']=teaching_profile(
-                step=total_steps,foundation_steps=args.foundation_steps,
-                foundation_mix=args.foundation_mix,
-                steady_difficulty=governor.params.steady_difficulty).name
+        _annotate_teaching_report(
+            report, params, step=total_steps, args=args,
+            steady_difficulty=governor.params.steady_difficulty)
         report['rollback_count']=rollback_count
         attach_field_influence(report, params)
         p = env.params_array(params)
@@ -740,8 +1002,9 @@ def train(args: TrainingConfig) -> int:
         if recovery_rank > best_recovery_rank:
             best_recovery_rank = recovery_rank
             save_checkpoint(
-                run_dir / 'checkpoints' / 'recovery.pkl', rollout_policy_state,
+                recovery_path, rollout_policy_state,
                 {'step': total_steps, 'run_name': run_name, **obs_meta,
+                 **rollout_teacher_meta_for_metrics,
                  'competence': comp_med, 'core_competence': core_med,
                  'recovery_tier': recovery_tier, 'recovery_rank': list(recovery_rank),
                  'lr_scale': rollout_lr_scale_for_metrics, 'evaluated_policy': True},
@@ -764,10 +1027,15 @@ def train(args: TrainingConfig) -> int:
                 recovery_path, state=state, governor=governor,
                 health=health, env=env, step=total_steps, report=report,
                 obs_mean=obs_mean, obs_var=obs_var, obs_count=obs_count,
-                task_params_for_field=lambda new_field: params_with_field(
-                    total_steps, teaching_field=new_field),
-                log_prefix=LOG_PREFIX)
+                task_params_for_field=lambda new_field,new_teacher=None: params_with_field(
+                    total_steps, teaching_field=new_field,teaching_teacher=new_teacher),
+                log_prefix=LOG_PREFIX,expected_refresher_pin=refresher_pin,
+                restore_teacher=restore_teachers if teacher is not None or uphill_teacher is not None or scaffold_teacher is not None else None)
             if restored is not None:
+                if observer is not None:
+                    observer.rollback()
+                if teacher is not None or uphill_teacher is not None or scaffold_teacher is not None:
+                    teacher,uphill_teacher,scaffold_teacher=restored.teacher
                 rollback_count += 1
                 print(f'{LOG_PREFIX} rollback_count={rollback_count} '
                       f'at step={total_steps:,} (step clock is NOT rewound)',
@@ -828,7 +1096,8 @@ def train(args: TrainingConfig) -> int:
                 reward=float(np.mean(recent_rewards)),
                 row={**row, **stair_audit.summary()}, report=report, aux=aux,
                 nan_grad_skips=nan_grad_skips, num_envs=args.envs,
-                jax_backend=jax.default_backend(), perf_row=perf.row(), rollout_steps=ROLLOUT_STEPS, base_lr=args.ppo_lr)
+                jax_backend=jax.default_backend(), perf_row=perf.row(), rollout_steps=ROLLOUT_STEPS, base_lr=args.ppo_lr,
+                school_replay_metrics=lab_replay is not None)
             log_io_t0 = time.perf_counter()
             append_training_observation(
                 run_dir, step=total_steps, params=params, report=report, metrics_row=log_row)
@@ -867,7 +1136,7 @@ def train(args: TrainingConfig) -> int:
             # loop completely rather than relying on a single guard.
             ck_timing = save_checkpoint(
                 run_dir / 'checkpoints' / 'latest.pkl', state,
-                {'step': total_steps, 'run_name': run_name, 'lr_scale': lr_scale, **obs_meta}, obs_norm,
+                {'step': total_steps, 'run_name': run_name, 'lr_scale': lr_scale, **obs_meta, **teacher_meta(total_steps)}, obs_norm,
                 curriculum_state=governor.state_dict(), health_state=health.state_dict(),
                 field_state=field.state_dict(), require_finite_state=True)
             perf.add('checkpoint_latest_device_get', ck_timing['device_get_s'])
@@ -884,7 +1153,7 @@ def train(args: TrainingConfig) -> int:
             obs_norm = {'mean': obs_mean, 'var': obs_var, 'count': obs_count}
             snap_timing = save_rotating_snapshot(
                 run_dir / 'checkpoints', state,
-                {'step': total_steps, 'run_name': run_name, 'lr_scale': lr_scale, **obs_meta}, obs_norm,
+                {'step': total_steps, 'run_name': run_name, 'lr_scale': lr_scale, **obs_meta, **teacher_meta(total_steps)}, obs_norm,
                 curriculum_state=governor.state_dict(), health_state=health.state_dict(),
                 field_state=field.state_dict(), step=total_steps,
                 keep=max(0, int(SNAPSHOT_KEEP)))
@@ -899,6 +1168,7 @@ def train(args: TrainingConfig) -> int:
         rollout_curriculum_state_for_metrics = governor.state_dict()
         rollout_health_state_for_metrics = health.state_dict()
         rollout_field_state_for_metrics = field.state_dict()
+        rollout_teacher_meta_for_metrics=teacher_meta(total_steps+args.envs*ROLLOUT_STEPS)
         rollout_lr_scale_for_metrics = float(lr_scale)
         evaluated_obs_norm = {'mean': obs_mean, 'var': obs_var, 'count': obs_count}
         old_mean, old_std = obs_mean, obs_var ** 0.5
@@ -985,7 +1255,8 @@ def train(args: TrainingConfig) -> int:
         perf.add('obs_norm_and_sync', time.perf_counter() - norm_t0)
         total_steps = next_total_steps
 
-    # final write. The last rollout was not reduced by the while-loop; in a
+    # --- Terminal evidence and checkpoint publication -----------------------
+    # Final write. The last rollout was not reduced by the while-loop; in a
     # one-update smoke the reward history is otherwise EMPTY and prints 0.000,
     # although PPO really saw nonzero rewards. Include the last rollout once.
     recent_rewards.append(float(np.asarray(aux['rollout_reward_mean'])))
@@ -993,16 +1264,17 @@ def train(args: TrainingConfig) -> int:
     # Evaluate and report the exact policy that generated the final rollout
     # before allowing that rollout to update governor stats.
     print(f'{LOG_PREFIX} PPO TARGET REACHED at step={total_steps:,}; '
-          'starting final read-only physics exams and checkpoint publication. '
-          'The next log lines report each exam panel; no new PPO updates '
-          'are running during this phase.',flush=True)
+          + ('independent exams delegated to external runner; ' if external_live_exams else
+             'starting final read-only physics exams; ') + 'checkpoint publication follows.',flush=True)
     maybe_fixed_eval(total_steps, force=True)
-    print(f'{LOG_PREFIX} final physical exams finished; '
-          'summarizing final rollout and writing validated final checkpoint...',flush=True)
+    print(f'{LOG_PREFIX} summarizing final rollout and writing validated final checkpoint...',flush=True)
     row = summarize_rollout(rollout_metrics, rollout_params_for_metrics)
+    observe_skills(total_steps)
     row.update(field.update_from_rollout(
         rollout_metrics, step=total_steps, control_dt=CONTROL_DT,
-        exclude_field_taught=not bool(args.field_evidence_from_taught)))
+        exclude_field_taught=not bool(args.field_evidence_from_taught), event_sink=event_sink))
+    if observer is not None:
+        observer.flush(reason='final', force=True)
     augment_rollout_row(
             row, aux, rollout_params_for_metrics=rollout_params_for_metrics,
             rollout_lr_scale_for_metrics=rollout_lr_scale_for_metrics,
@@ -1010,28 +1282,18 @@ def train(args: TrainingConfig) -> int:
     stair_audit.observe(row, aux)
     health_ppo = health.observe_ppo(row)
     report = governor.advance_curriculum(
-        row, step=total_steps, max_height_m=args.terrain_step_max_m,
+        row, step=total_steps,
+        max_height_m=(min(args.terrain_step_max_m, SCHOOL_ORDINARY_STEP_CAP_M)
+                      if school else args.terrain_step_max_m),
         foundation_steps=args.foundation_steps,
         kl_ok_to_expand=bool(health_ppo['kl_ok_to_expand']),
         academy_max_height_m=(args.academy_height_cap_m if args.academy_stream else 0.))
     report.update({k: v for k, v in health_ppo.items() if not k.startswith('kl_') or k in ('kl_stopped_frac_seen', 'kl_stress_chronic')})
     report.update(health.observe_collapse(float(report['fall_ema_posture'])))
     params = params_with_field(total_steps)
-    if args.unified_capability_focus:
-        for name in ('steady','transition','resilience'):
-            key='regime_frac_'+name
-            report[key]=float(params[key])
-        report['foundation_control_mix']=float(params['foundation_control_mix'])
-        report['academy_expected_birth_fraction']=float(
-            (1.-params['athletic_rehearsal_frac'])*
-            params['specialist_mix']*params['focus_weight_step']*
-            params['academy_episode_probability'])
-        for name in FOCUS_NAMES:
-            report['focus_alloc_'+name]=float(params['focus_weight_'+name])
-        report['teaching_profile']=teaching_profile(
-            step=total_steps,foundation_steps=args.foundation_steps,
-            foundation_mix=args.foundation_mix,
-            steady_difficulty=governor.params.steady_difficulty).name
+    _annotate_teaching_report(
+        report, params, step=total_steps, args=args,
+        steady_difficulty=governor.params.steady_difficulty)
     report['rollback_count']=rollback_count
     attach_field_influence(report, params)
     elapsed = time.time() - start
@@ -1047,12 +1309,13 @@ def train(args: TrainingConfig) -> int:
         reward=float(np.mean(recent_rewards)),
         row={**row, **stair_audit.summary()}, report=report, aux=aux,
         nan_grad_skips=nan_grad_skips, num_envs=args.envs,
-        jax_backend=jax.default_backend(), perf_row=perf.row(), rollout_steps=ROLLOUT_STEPS, base_lr=args.ppo_lr)
+        jax_backend=jax.default_backend(), perf_row=perf.row(), rollout_steps=ROLLOUT_STEPS, base_lr=args.ppo_lr,
+                school_replay_metrics=lab_replay is not None)
     append_training_observation(
         run_dir, step=total_steps, params=params, report=report, metrics_row=final_row)
     final_ck_timing = save_checkpoint(
         run_dir / 'checkpoints' / 'latest.pkl', state,
-        {'step': total_steps, 'run_name': run_name, 'lr_scale': lr_scale, **obs_meta},
+        {'step': total_steps, 'run_name': run_name, 'lr_scale': lr_scale, **obs_meta, **teacher_meta(total_steps)},
         {'mean': obs_mean, 'var': obs_var, 'count': obs_count},
         curriculum_state=governor.state_dict(), health_state=health.state_dict(),
         field_state=field.state_dict(), require_finite_state=True)

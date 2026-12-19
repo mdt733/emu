@@ -1,0 +1,335 @@
+{
+  "exam": {
+    "actors": {
+      "champion": [
+        "h40",
+        "178c201af661d3172d701a7d1d8a7711f9b2106e1f7058bc4902aa9c64a37c7a"
+      ],
+      "student": [
+        "h40-spring-only",
+        "d2f6405c4c8b6e3b0cb41a5002f6322c5373312b458a6778ef2c16213648667a"
+      ]
+    },
+    "panel": [
+      97211,
+      97212,
+      97213,
+      97214
+    ],
+    "challenge": [
+      97231,
+      97237,
+      97241,
+      97243
+    ],
+    "trail_seed": 97251,
+    "routes": {
+      "crest": [
+        16,
+        14,
+        -23,
+        5
+      ],
+      "hollow": [
+        -21,
+        -13,
+        29,
+        6
+      ],
+      "stagger": [
+        33,
+        -24,
+        18,
+        7
+      ],
+      "shelf": [
+        -12,
+        41,
+        -18,
+        8
+      ]
+    },
+    "pulse": 97221
+  },
+  "result": {
+    "champion": {
+      "28": {
+        "n": 128,
+        "fell_short": 0,
+        "survived_short": 0,
+        "supported_both": 123,
+        "safe_cross": 22,
+        "physical_pass": 108,
+        "dynamic_pass": 94,
+        "mean_peak_drift_m": 0.4282902760638131,
+        "mean_work_j": 28.612375877521657,
+        "mean_speed_error": 0.052674893048350456
+      },
+      "40": {
+        "n": 128,
+        "fell_short": 34,
+        "survived_short": 87,
+        "supported_both": 2,
+        "safe_cross": 0,
+        "physical_pass": 0,
+        "dynamic_pass": 0,
+        "mean_peak_drift_m": null,
+        "mean_work_j": null,
+        "mean_speed_error": null
+      },
+      "60": {
+        "n": 128,
+        "fell_short": 122,
+        "survived_short": 5,
+        "supported_both": 0,
+        "safe_cross": 0,
+        "physical_pass": 0,
+        "dynamic_pass": 0,
+        "mean_peak_drift_m": null,
+        "mean_work_j": null,
+        "mean_speed_error": null
+      },
+      "80": {
+        "n": 128,
+        "fell_short": 128,
+        "survived_short": 0,
+        "supported_both": 0,
+        "safe_cross": 0,
+        "physical_pass": 0,
+        "dynamic_pass": 0,
+        "mean_peak_drift_m": null,
+        "mean_work_j": null,
+        "mean_speed_error": null
+      },
+      "audit": {
+        "slope": {
+          "both": 199,
+          "strict_only": 6,
+          "walking_only": 143,
+          "neither": 36
+        },
+        "step": {
+          "both": 150,
+          "strict_only": 3,
+          "walking_only": 167,
+          "neither": 192
+        }
+      },
+      "approach": [
+        {
+          "command": 0.275,
+          "lift": 12,
+          "measured": 64,
+          "mean_vx": -1.1981218722648919,
+          "n": 64,
+          "passes": 0
+        },
+        {
+          "command": 0.275,
+          "lift": 48,
+          "measured": 64,
+          "mean_vx": -1.2328309770673513,
+          "n": 64,
+          "passes": 0
+        },
+        {
+          "command": 0.425,
+          "lift": 12,
+          "measured": 64,
+          "mean_vx": -0.9056436737300828,
+          "n": 64,
+          "passes": 0
+        },
+        {
+          "command": 0.425,
+          "lift": 48,
+          "measured": 64,
+          "mean_vx": -1.0119335384806618,
+          "n": 64,
+          "passes": 0
+        }
+      ],
+      "work_per_m": 16.310067881772426,
+      "heading": 64,
+      "saturation": 0.2051785714285714
+    },
+    "student": {
+      "28": {
+        "n": 128,
+        "fell_short": 0,
+        "survived_short": 0,
+        "supported_both": 128,
+        "safe_cross": 38,
+        "physical_pass": 128,
+        "dynamic_pass": 127,
+        "mean_peak_drift_m": 0.26774367433972657,
+        "mean_work_j": 27.456219285726547,
+        "mean_speed_error": 0.034225596697069705
+      },
+      "40": {
+        "n": 128,
+        "fell_short": 1,
+        "survived_short": 11,
+        "supported_both": 113,
+        "safe_cross": 12,
+        "physical_pass": 110,
+        "dynamic_pass": 95,
+        "mean_peak_drift_m": 0.38033780103380027,
+        "mean_work_j": 28.310791726545855,
+        "mean_speed_error": 0.059692411734299226
+      },
+      "60": {
+        "n": 128,
+        "fell_short": 3,
+        "survived_short": 57,
+        "supported_both": 53,
+        "safe_cross": 1,
+        "physical_pass": 41,
+        "dynamic_pass": 27,
+        "mean_peak_drift_m": 0.6549575677732142,
+        "mean_work_j": 30.175873454024153,
+        "mean_speed_error": 0.07672464584068554
+      },
+      "80": {
+        "n": 128,
+        "fell_short": 22,
+        "survived_short": 70,
+        "supported_both": 5,
+        "safe_cross": 0,
+        "physical_pass": 1,
+        "dynamic_pass": 0,
+        "mean_peak_drift_m": 0.6407222747802734,
+        "mean_work_j": 31.69603729248047,
+        "mean_speed_error": 0.09656190127134323
+      },
+      "audit": {
+        "slope": {
+          "both": 310,
+          "strict_only": 19,
+          "walking_only": 39,
+          "neither": 16
+        },
+        "step": {
+          "both": 271,
+          "strict_only": 3,
+          "walking_only": 117,
+          "neither": 121
+        }
+      },
+      "approach": [
+        {
+          "command": 0.275,
+          "lift": 12,
+          "measured": 64,
+          "mean_vx": 0.03202754077346981,
+          "n": 64,
+          "passes": 2
+        },
+        {
+          "command": 0.275,
+          "lift": 48,
+          "measured": 64,
+          "mean_vx": 0.022083432675572112,
+          "n": 64,
+          "passes": 0
+        },
+        {
+          "command": 0.425,
+          "lift": 12,
+          "measured": 64,
+          "mean_vx": 0.31783373205689713,
+          "n": 64,
+          "passes": 17
+        },
+        {
+          "command": 0.425,
+          "lift": 48,
+          "measured": 64,
+          "mean_vx": 0.19008097588084638,
+          "n": 64,
+          "passes": 8
+        }
+      ],
+      "work_per_m": 15.88332994413988,
+      "heading": 64,
+      "saturation": 0.22223214285714288
+    },
+    "gates": {
+      "hard_gain": true,
+      "consistent": true,
+      "easy_retained": true,
+      "broad_gain": true,
+      "heading": true,
+      "effort": true,
+      "saturation": true,
+      "command": true,
+      "control": true,
+      "transition": true,
+      "slope": true,
+      "resilience": true
+    },
+    "decision": "Benchmark win",
+    "target80": false,
+    "net_per_seed": [
+      25,
+      30,
+      36,
+      31
+    ],
+    "passes80": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "broad_delta": 329,
+    "family_delta": {
+      "command": 42,
+      "control": 2,
+      "transition": 5,
+      "slope": 124,
+      "step": 121,
+      "resilience": 35
+    },
+    "wins": 122,
+    "losses": 0,
+    "trails": {
+      "champion": {
+        "survival": 185,
+        "finishes": 54,
+        "distance": 162,
+        "unpushed": 19,
+        "pushed": 35,
+        "robust": 5,
+        "routes": {
+          "crest": 35,
+          "hollow": 17,
+          "stagger": 2,
+          "shelf": 0
+        }
+      },
+      "student": {
+        "survival": 373,
+        "finishes": 99,
+        "distance": 359,
+        "unpushed": 31,
+        "pushed": 68,
+        "robust": 10,
+        "routes": {
+          "crest": 30,
+          "hollow": 21,
+          "stagger": 29,
+          "shelf": 19
+        }
+      }
+    },
+    "general_checks": {
+      "benchmark": true,
+      "finishes": true,
+      "pushed": true,
+      "triples": true,
+      "survival": true
+    },
+    "review_for_main": false
+  }
+}

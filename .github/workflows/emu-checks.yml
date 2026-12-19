@@ -45,6 +45,7 @@ jobs:
           print('DEPENDENCY-FREE h40 LAB STARTUP: PASS')
           PY
           python -m compileall -q emu scripts tests
+          bash -n scripts/run_h40_school_wsl.sh
           # Main carries one real H40 inference actor. Validate its full
           # observation contract independently of manual Pages approval.
           python - <<'PY'
@@ -67,15 +68,8 @@ jobs:
           emu doctor --no-require-gpu --no-mjx-smoke
           python -m emu.cli train --help > /dev/null
           python -m emu.cli prism-exam --help > /dev/null
-          # Experiment wrappers are intentionally retired in the active
-          # main tree. Test the stable public CLI and physical contracts.
-          test ! -e scripts/run_prism_140m.py
-          test ! -e scripts/run_v5046_20m.py
-          test ! -e scripts/v5048_shared_parent_tournament.py
-          # Finished experiments belong in Git history, not active code.
-          test ! -e scripts/v5051_fixed_wall_screen.py
-          test ! -e scripts/v5051_train_campaign.py
-          test ! -e scripts/v5052_step_school.py
+          bash -n scripts/windows_gen2.sh
+          python -m scripts.school plan > /dev/null
           python -m pytest -q tests
       - name: Compile streaming H40 CPU terrain and prove mutable heightfield contacts
         run: |
@@ -106,7 +100,7 @@ jobs:
           assert not model.hfield_data.any(), 'compiler must start from zero hfield data'
           from emu.physical_variants import generate_xml, profile_numbers
           source=Path('emu/robot.xml').read_text(encoding='utf-8')
-          assert sensor_lab_robot_xml()==generate_xml(source,'h40')
+          assert sensor_lab_robot_xml()==generate_xml(source,'h40-spring-only')
           assert model.nhfield==225 and model.nmocap==225
           assert sum(mujoco.mj_id2name(model,mujoco.mjtObj.mjOBJ_GEOM,i)
                     .startswith('sensor_lab_ground_')
@@ -114,7 +108,7 @@ jobs:
           assert model.nu==6
           mass=float(model.body_mass[model.body_mocapid<0].sum())
           assert .49<=mass<=.52,mass
-          assert abs(mass-float(profile_numbers('h40')['mass_kg']))<1e-4
+          assert abs(mass-float(profile_numbers('h40-spring-only')['mass_kg']))<1e-4
           data=mujoco.MjData(model)
           for p in scene['patches']:
               slot=p['slot']

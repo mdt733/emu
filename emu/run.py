@@ -82,8 +82,9 @@ def one_run_config(args) -> TrainingConfig:
             (velocity_i_multiplier > 1.0 and not unified)):
         raise ValueError('velocity I requires unified learning, ramp 0.1..5s, multiplier 1..3')
     fixed_eval_every_steps=int(getattr(args,'fixed_eval_every_steps',60_000_000))
-    if fixed_eval_every_steps < 1_000_000:
-        raise ValueError('fixed eval cadence must be >=1M world steps')
+    external_live_exams=(fixed_eval_every_steps==0 and bool(getattr(args,'live_skill_observer',False)))
+    if fixed_eval_every_steps < 1_000_000 and not external_live_exams:
+        raise ValueError('fixed eval cadence must be >=1M world steps; zero requires live skill observer and external endpoint exams')
     if foundation_steps not in (10_000_000,20_000_000):
         raise ValueError('foundation must be 10M or 20M world steps')
     if foundation_mix not in ('main','command-heavy','curious'):
@@ -172,7 +173,68 @@ def one_run_config(args) -> TrainingConfig:
         if not math.isfinite(value) or not lo<=value<=hi:
             raise ValueError(f'{key} must be finite and in [{lo},{hi}]')
         science_args[key]=value
+    cross_stairs=bool(getattr(args,'cross_specialty_stairs',False))
+    cross_start=int(getattr(args,'cross_specialty_stairs_start_steps',90_000_000))
+    cross_ramp=int(getattr(args,'cross_specialty_stairs_ramp_steps',20_000_000))
+    if (cross_start<foundation_steps or cross_start<60_000_000 or
+            cross_ramp<1_000_000 or cross_ramp>60_000_000):
+        raise ValueError('cross-specialty stairs requires mature foundation and 1-60M ramp')
+    survival_school=bool(getattr(args, 'stair_survival_curriculum', False))
+    mission_refreshers=bool(getattr(args,'mission_refreshers',False))
+    reference_share=float(getattr(args,'skill_reference_recovery_share',0.))
+    practice_share=float(getattr(args,'skill_practice_recovery_share',0.))
+    adaptive_recovery=bool(getattr(args,'skill_adaptive_recovery',False))
+    from .live_skill_reference import valid_recovery_shares
+    if (not valid_recovery_shares(reference_share,practice_share) or
+            (adaptive_recovery and not practice_share)):
+        raise ValueError('Invalid fixed-budget skill practice configuration')
+    if reference_share and (not getattr(args,'live_skill_observer',False) or mission_refreshers or stillness_birth_frac):
+        raise ValueError('Reference recovery needs observer and no overlapping refresher/stillness programme')
+    uphill_ref=float(getattr(args,'skill_uphill_reference_share',0.))
+    uphill_practice=float(getattr(args,'skill_uphill_practice_share',0.))
+    uphill_stage=getattr(args,'skill_uphill_stage','none')
+    adaptive_uphill=bool(getattr(args,'skill_adaptive_uphill',False))
+    uphill_profile=getattr(args,'skill_uphill_profile','ladder')
+    novice_fall_relief=bool(getattr(args,'skill_novice_fall_relief',False))
+    if novice_fall_relief and (not adaptive_uphill or uphill_profile!='engagement'):
+        raise ValueError('Novice fall relief requires adaptive engagement practice')
+    from .live_skill_uphill import DISCOVERY_PROFILES, uphill_share_cap
+    from .scaffold_school import PROFILES as scaffold_profiles
+    uphill_cap=uphill_share_cap(uphill_profile)
+    if uphill_profile in scaffold_profiles and not uphill_practice:
+        raise ValueError('Scaffold school requires fixed practice worlds')
+    if uphill_profile in DISCOVERY_PROFILES and (adaptive_uphill or uphill_stage!='none'):
+        raise ValueError('Discovery uses uniform practice, not height-matched tutor')
+    if adaptive_uphill and (not uphill_practice or uphill_stage!='none'):
+        raise ValueError('Adaptive uphill requires practice and no static stage')
+    if (not math.isfinite(uphill_ref) or not math.isfinite(uphill_practice)
+            or not 0.<=uphill_ref<=uphill_cap or not 0.<=uphill_practice<=uphill_cap
+            or (uphill_practice and not uphill_ref)
+            or uphill_stage not in ('none','first_support','bilateral','traversal')
+            or (uphill_stage!='none' and not uphill_practice)
+            or (uphill_ref and (not survival_school or not getattr(args,'live_skill_observer',False)
+                or mission_refreshers or stillness_birth_frac))):
+        raise ValueError('Invalid isolated uphill reference/practice configuration')
+    if mission_refreshers and not cross_stairs:
+        raise ValueError('--mission-refreshers requires --cross-specialty-stairs')
+    if cross_stairs and not survival_school:
+        raise ValueError('--cross-specialty-stairs requires --stair-survival-curriculum')
+    if survival_school:
+        # This feature selects a teaching method, NOT the student's birth
+        # checkpoint. The cold-school runner chooses zero-step initiation,
+        # while the generic CLI retains fully authenticated research forks.
+        if not academy_stream:
+            raise ValueError(
+                '--stair-survival-curriculum requires an active Academy')
+        # First-tile physical proof is now observed regardless of whether
+        # this research arm enables optional goal-progress reward shaping.
     finish_on_transfer=bool(getattr(args,'science_step_finish_on_transfer',False))
+    if survival_school and finish_on_transfer:
+        # Early success reset would falsely score an untested post-transfer
+        # interval as survival; use complete first-life lessons instead.
+        raise ValueError(
+            'survival school requires full first-life Academy episodes; '
+            'disable --science-step-finish-on-transfer')
     if finish_on_transfer and not academy_stream:
         raise ValueError('--science-step-finish-on-transfer requires Academy stream')
     approach=science_args['science_step_approach_m']
@@ -207,6 +269,21 @@ def one_run_config(args) -> TrainingConfig:
                    science_step_promotion_mm=science_promotion,
                    science_step_retreat_mm=science_retreat,
                    science_step_min_attempts=science_attempts,
+                   stair_survival_curriculum=survival_school,
+                   cross_specialty_stairs=cross_stairs,
+                   cross_specialty_stairs_start_steps=cross_start,
+                   cross_specialty_stairs_ramp_steps=cross_ramp,
+                   mission_refreshers=mission_refreshers,
+                   live_skill_observer=bool(getattr(args,'live_skill_observer',False)),
+                   skill_reference_recovery_share=reference_share,
+                   skill_practice_recovery_share=practice_share,
+                   skill_adaptive_recovery=adaptive_recovery,
+                   skill_uphill_reference_share=uphill_ref,
+                   skill_uphill_practice_share=uphill_practice,
+                   skill_uphill_stage=uphill_stage,
+                   skill_adaptive_uphill=adaptive_uphill,
+                   skill_uphill_profile=uphill_profile,
+                   skill_novice_fall_relief=novice_fall_relief,
                    fixed_eval_every_steps=fixed_eval_every_steps,
                    # Source main foundation: steady-first low-gain gait. The
                    # mature caps remain physical *headroom*, not birth tasks.
@@ -299,7 +376,10 @@ def _validate_cross_source_research_parent(
     """Explicitly approve ONE immutable external research ancestor.
 
     Shape, normalizer, optimizer and sensor identity are already checked by
-    load_checkpoint. This additionally binds the *entire checkpoint bytes*
+    load_checkpoint. final.pkl, named milestones and explicit snapshots
+    are equally usable when their full source and exact checkpoint SHA256
+    are authenticated; a filename is NOT evidence of valid training.
+    This additionally binds the *entire checkpoint bytes*
     and its recorded source to the operator's exact declaration. Never use
     for automatic resume; checkpoints in an interrupted study must retain
     their new source SHA and resume via --resume auto.
@@ -310,8 +390,11 @@ def _validate_cross_source_research_parent(
             or any(c not in '0123456789abcdef' for c in expected_sha256)):
         raise RuntimeError('Research ancestor requires full lower-case source SHA and SHA256')
     if (source != expected_source or source == provenance['commit']
-            or parent.name != 'final.pkl' or parent.parent.name != 'checkpoints'):
-        raise RuntimeError('Research parent must be completed final.pkl from exact declared earlier source')
+            or parent.suffix != '.pkl' or parent.parent.name != 'checkpoints'):
+        raise RuntimeError(
+            'Research parent must be a complete checkpoint/*.pkl with '
+            'the exact declared earlier source, full SHA256 and saved '
+            'actor/sensor/optimizer state')
     digest = hashlib.sha256()
     with parent.open('rb') as stream:
         for block in iter(lambda: stream.read(1024 * 1024), b''):
@@ -344,6 +427,9 @@ def inspect_run(config: TrainingConfig, *, provenance: dict, resume: str,
     if not provenance.get('available') or not provenance.get('commit') or provenance.get('dirty'):
         raise RuntimeError('A clean Git source commit is required for reproducible training')
 
+    from . import school
+    if school.registered(config):
+        school.validate(config, provenance["commit"], resume)
     cfg_path = root / 'training_config.json'
     meta_path = root / 'run_meta.json'
     if root.exists() and any(root.iterdir()) and not cfg_path.is_file():
@@ -403,6 +489,8 @@ def inspect_run(config: TrainingConfig, *, provenance: dict, resume: str,
     if resume == 'auto':
         raise RuntimeError('--resume auto requested but no valid checkpoint exists in this run directory')
     if resume:
+        if config.mission_refreshers:
+            raise RuntimeError('Mission refresher studies must start cold and resume their own run')
         from .checkpoint_io import load_checkpoint
         parent = Path(resume).expanduser().resolve()
         if not parent.is_file():
@@ -431,7 +519,8 @@ def inspect_run(config: TrainingConfig, *, provenance: dict, resume: str,
             parent_cfg=parent.parent.parent/'training_config.json'
             if not parent_cfg.is_file():
                 raise RuntimeError('research parent has no training_config.json')
-            verify_experiment_fork(TrainingConfig.load(parent_cfg), config)
+            verify_experiment_fork(
+                TrainingConfig.load_research_ancestor(parent_cfg), config)
         parent_step = int(payload['meta']['step'])
         if parent_step >= expected:
             raise RuntimeError(f'Parent step {parent_step:,} is at/beyond target {expected:,}')
@@ -479,7 +568,11 @@ def train_one(args) -> int:
     # changing the validated checkpoint. Independent physical exams remain separate.
     try:
         from .results import write_report
-        for report_path in write_report(Path(config.run_dir)):
+        # School produces ONE final independent evidence ZIP after its
+        # physical exams; don't also emit a duplicate training-only ZIP.
+        for report_path in write_report(
+                Path(config.run_dir),
+                bundle=not config.stair_survival_curriculum):
             print(f'Run report: {report_path}')
     except (OSError, ValueError, RuntimeError, KeyError) as exc:
         print(f'WARNING: checkpoint is validated but offline report failed: {exc}; '

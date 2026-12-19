@@ -75,19 +75,19 @@ def main(argv=None) -> int:
     q.add_argument('--foundation-steps',type=int,choices=(10000000,20000000),default=20000000,
                    help='cold foundation length: experiment at 10M or reference 20M')
     q.add_argument('--fixed-eval-every-steps',type=int,default=60000000,
-                   help='source-pinned frozen exam interval (overnight comparison: 10M)')
+                   help='steps between independent read-only retention exams; zero with live skill observer delegates endpoint exams to external runner')
     q.add_argument('--teaching-schedule',choices=('balanced','staged','terrain-early','steering'),
-                   default='balanced',help='per-episode attention: balanced, staged, or terrain-early')
+                   default='balanced',help='per-episode focus weights: balanced, staged, terrain-early or steering')
     q.add_argument('--foundation-mix',choices=('main','command-heavy','curious'),default='main',
                    help='one learner; compare original regime allocation with command-heavy or gentle grace nursery')
     q.add_argument('--growth-recipe',choices=('legacy','main-mature'),default='legacy',
                    help='experiment: old 360 recipe or restore main mature commands/phase/rehearsal')
     q.add_argument('--athletic-rehearsal-share',type=float,default=None,
-                   help='v5029: 0..0.5 of unified growth births keep full-speed flat steady gait; default inherits profile')
+                   help='0..0.5 of growth births reserved for fast-gait rehearsal; default inherits profile')
     q.add_argument('--temporal-vx-reward-share',type=float,default=0.,
                    help='v5030 B: 0..1 rolling 25-frame (0.5s) forward tracking blend; OFF by default')
     q.add_argument('--stillness-birth-frac',type=float,default=0.,
-                   help='v5047 research: 0..0.25 true 0-vx/vy/yaw command births, with safe zero-command posture credit')
+                   help='0..0.25 new episodes with exactly zero commanded vx/vy/yaw')
     # v5051 PPO SCIENCE (default baseline, all source/checkpoint-pinned).
     q.add_argument('--science-gate-mode',choices=('legacy','zero-only','off'),default='legacy',
                    help='post-1s posture/contact stepping gate experiment')
@@ -113,6 +113,7 @@ def main(argv=None) -> int:
                    help='v5052 bounded supported forward-progress payment ONLY in real Academy steps')
     q.add_argument('--science-step-velocity-relief',type=float,default=0.,
                    help='v5052 loosen forward-speed tracking during Academy step negotiation, 0..1')
+
     q.add_argument('--science-step-approach-m',type=float,default=0.,
                    help='v5052 respawn Academy robots 0.1..0.35m before next real 1m tile boundary; 0=original spawn')
     q.add_argument('--science-step-finish-on-transfer',action='store_true',
@@ -121,6 +122,8 @@ def main(argv=None) -> int:
                    help='v5047 frontier A/B: fixed step promotion mm, 0 uses mature +18% rule')
     q.add_argument('--science-step-retreat-mm',type=float,default=0.,
                    help='v5047 frontier A/B: fixed step retreat mm, 0 uses 0.82x rule')
+    q.add_argument('--stair-survival-curriculum',action='store_true',
+                   help='survival-aware Academy teacher: two-foot first-lip transfer plus same-life survival; independent of warm/cold start')
     q.add_argument('--science-step-min-attempts',type=int,default=4,
                    help='v5047 frontier A/B: actual signed near/easy attempts in 4..32')
     q.add_argument('--retention-share',type=float,default=0.0,
@@ -150,11 +153,36 @@ def main(argv=None) -> int:
                    help='maximum earned UP or DOWN frontier in streaming terrain')
     q.add_argument('--academy-course-episode-frames',type=int,default=1200,
                    help='streaming episode time; ordinary births retain 700 frames')
+    q.add_argument('--cross-specialty-stairs',action='store_true',
+                   help='experimental nursery: modest earned-height stair encounters in command, resilience, slope, transition and control roles')
+    q.add_argument('--cross-specialty-stairs-start-steps',type=int,default=90000000,
+                   help='start the extra cross-specialty stair exposure ramp')
+    q.add_argument('--cross-specialty-stairs-ramp-steps',type=int,default=20000000,
+                   help='steps needed to reach maximum modest per-role exposure')
+    q.add_argument('--skill-reference-recovery-share',type=float,default=0.,
+                   help='fraction of mature resilience births assigned fixed signed flat recovery tasks (max .50)')
+    q.add_argument('--skill-practice-recovery-share',type=float,default=0.,
+                   help='separate fixed-budget practice share within mature resilience births (max .25)')
+    q.add_argument('--skill-adaptive-recovery',action='store_true',
+                   help='bias the practice distribution using fixed reference evidence; otherwise uniform')
+    q.add_argument('--skill-uphill-reference-share',type=float,default=0.)
+    q.add_argument('--skill-uphill-practice-share',type=float,default=0.)
+    q.add_argument('--skill-adaptive-uphill',action='store_true')
+    q.add_argument('--skill-novice-fall-relief',action='store_true',
+                   help='practice-only adaptive direct fall penalty reduction; real falls still terminate')
+    from .live_skill_uphill import UPHILL_PROFILES
+    q.add_argument('--skill-uphill-profile',choices=UPHILL_PROFILES,default='ladder',
+                   help='fixed physical reference ladder; cliff concentrates 20/28/29/30/31/32mm')
+    q.add_argument('--skill-uphill-stage',choices=('none','first_support','bilateral','traversal'),default='none')
+    q.add_argument('--live-skill-observer',action='store_true',
+                   help='write passive per-skill counts from existing PPO rollouts; no extra exams')
+    q.add_argument('--mission-refreshers',action='store_true',
+                   help='cold research only: permit one explicitly pinned mature-school refresher programme')
     q.add_argument('--resume',default='',help='auto for same-run checkpoint, or an authorised experiment fork')
     q.add_argument('--research-parent-source',default='',
                    help='explicit cross-source fork only: full 40-char parent Git SHA (requires parent SHA256)')
     q.add_argument('--research-parent-sha256',default='',
-                   help='explicit cross-source fork only: SHA256 of immutable parent final.pkl')
+                   help='explicit cross-source fork: SHA256 of exact immutable parent checkpoints/*.pkl file')
     q.add_argument('--check-resume-only',action='store_true',
                    help='validate source/parent/checkpoint now, exit before any PPO training')
     q.add_argument('--plan',action='store_true',help='print exact resolved config without training or writing files')

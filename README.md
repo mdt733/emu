@@ -1,86 +1,49 @@
-# EMU — a little robot learning to walk
+# EMU · A little robot learning to walk
 
-**One dynamically unstable 40 cm biped · six central servos · one learned policy**
+EMU is a simulated biped with a 40 cm hip height, six servos and two small round feet. It has to keep moving to balance. What happens when one foot lands higher than expected, the ground tilts sideways, or a push arrives halfway through a step?
 
-EMU uses PPO reinforcement learning in MuJoCo/MJX to discover balancing, walking, steering and disturbance recovery. Its gait is **learned**, not scripted.
+![EMU senses the ground, chooses six motor commands and learns from the resulting motion](docs/images/emu-architecture.svg)
 
-[Browser playground](https://mdt733.github.io/emu/) · [Current handover](handover.md) · [Core skeleton](docs/CORE_SKELETON.md) · [Installation](docs/INSTALL.md) · [Forward roadmap](https://github.com/mdt733/emu/issues/62)
+**Gen2** includes the trained **Coach-735** policy, the robot model it learned on and a school for training another robot from scratch. MuJoCo runs the physics. JAX and MJX run thousands of simulated worlds in parallel during training. The browser runs the trained policy locally.
 
-## Current robot: H40 120M
+[Watch EMU](docs/PLAYGROUND.md) · [Install](docs/INSTALL.md) · [How the school works](docs/CORE_SKELETON.md) · [Results and limitations](docs/RESEARCH_FINDINGS.md)
 
-The current source model is the **40 cm central-servo H40**: six 12 V Feetech ST-3215-C018 servos in a roughly 460 g central chassis (about **506 g estimated** including lightweight carbon limbs, feet and carriers), remote knee actuation, passive knee/shin springs and **±0.980665 N·m capped** actuator output. Masses, transmission losses, thermal performance and carbon components are **not yet hardware-validated**.
+## Watch first
 
-One 360-input / six-output policy observes a four-frame history of noisy IMU, optical flow, proprioception, command and a forward **4×4 VL53L8CX** approximation. The 45°×45° sensor points 70° down from a mount 30 mm below the torso centre. Training uses **four 1 m tiles / eight true triangular prisms** with recycling.
-
-The owner-selected H40 actor was trained **from scratch to 120,061,952 world steps** (seed **735**), with these immutable identities:
-
-| Identity | Value |
-|---|---|
-| Trained source commit | `301d18b7b1cd1b165e6578fc53f9f8cda94fb680` |
-| Run | `h40-1m-tof70-120m-s735` |
-| Actor | `showcase/champion.emupolicy` |
-| Actor SHA-256 | `d4e35f814baef5e46afa6e96e942c86ab100ef25a4ae1913c76bbdb22615e673` |
-| Exported policy SHA-256 | `178c201af661d3172d701a7d1d8a7711f9b2106e1f7058bc4902aa9c64a37c7a` |
-| Sensor contract SHA-256 | `d8f559641d240f6eb4bd54a3dc7e96f414994682ebc1b478209df202cc903995` |
-
-**Capability status:** The owner reports a stable, fast gait and successful slopes up to about 15° in viewer use. That is **not** an independent frozen MJX exam. **Reliable step ascent remains unsolved.** Infinite Meadow's streaming CPU heightfields are a qualitative playground, **not** the GPU trainer's eight convex-prism physics or a step-certification exam. Never use this policy to imply tested hardware feasibility.
-
-The exact training `final.pkl`, its normalizer/optimizer state, logs and GPU run directory stay **outside Git**, frozen in `~/emu-data/runs/h40-1m-tof70-120m-s735/` on the training PC. The checked-in `.emupolicy` contains only the deployable actor and its model/sensor contract.
-
-## Try the trained robot
-
-From a checkout with its dependencies installed:
+With Git, Python 3.10+ and Node 24 installed, run these commands from a fresh checkout. This path needs no GPU or Python machine learning packages.
 
 ```bash
-python -m emu.cli viewer-build
-python -m emu.cli viewer showcase/champion.emupolicy --no-open --port 8765
+python3 scripts/prepare_showcase.py --policy showcase/champion.emupolicy
+npm ci --prefix emu/viewer_src
+npm run dev --prefix emu/viewer_src -- --host 127.0.0.1
 ```
 
-Open [http://127.0.0.1:8765/](http://127.0.0.1:8765/). **Infinite Meadow is the only viewer world and the public showcase's default.** A seeded 15×15 m physical CPU heightfield window streams indefinitely through natural hills; +Y north gradually increases hill and step difficulty, and returning to old coordinates reproduces the same ground and walk-through trees. It features the original locally bundled Meadow panorama. The public trained-policy showcase begins with an optional **scripted eastbound stroll** (not learned navigation), and joystick/WASD takes manual control. No GPU training environment is needed for playback.
+Open the local address Vite prints. Try the Meadow, then pick a step-up scene and vary the height. Watch where the second foot lands and which way the robot walks afterwards.
 
-For the **untrained geometry/ToF calibration lab**:
+## What changed
+
+On four previously unseen uneven routes, Gen2 stayed upright in **373 of 384 trials**. The earlier robot survived 185. Staying upright was only part of the problem.
+
+| Simulation test | Previous H40 | Gen2 |
+|---|---:|---:|
+| Broad missions passed | 1,383 / 2,048 | 1,712 / 2,048 |
+| Uneven routes finished under control | 54 / 384 | 99 / 384 |
+| In-lane 40 mm climbs | 0 / 128 | 95 / 128 |
+| In-lane 60 mm climbs | 0 / 128 | 27 / 128 |
+| In-lane 80 mm climbs | 0 / 128 | 0 / 128 |
+
+The new robot has longer-travel knee springs. These results compare complete simulated systems. **Lateral drift remains the largest obstacle on uneven ground.** On 260 trials Gen2 met every finish condition except the 75 cm lateral limit. The 80 mm goal remains open.
+
+## Train one learner
+
+After [GPU setup](docs/INSTALL.md), use a clean checkout and run the commands below. The first prints the three resolved configurations. The second starts training and automatically compares the graduate with the published policy.
 
 ```bash
-bash scripts/start_sensor_lab_wsl.sh
+source .venv/bin/activate
+python -m scripts.school plan
+python -m scripts.school run
 ```
 
-This uses the current generated H40 model but deliberately contains **no neural policy**. It can be useful for checking ray occlusion, mounting and contact before buying hardware.
+One learner progresses through balance and locomotion, replay of successful climbs, then targeted practice on mixed terrain. The repository includes the [demonstration data](school/targeted-climbs-v1.npz). No previous training directory is needed. The default run uses 4,096 worlds and 193,462,272 environment steps. A new run never overwrites the published actor.
 
-## Train, inspect, export
-
-```text
-physical robot + 4×4 ToF + four-tile MJX world
-                    ↓
-              2048 GPU worlds
-                    ↓
-         shared 360→256→256→6 PPO
-                    ↓
-         checkpoints + independent exams
-                    ↓
-         export-policy → browser viewer
-```
-
-Training starts from scratch; historical models and incompatible sensor contracts are not silently migrated. Use `emu train --help`, `emu prism-exam --help`, and [the core skeleton](docs/CORE_SKELETON.md) for the supported interfaces. Keep training and policy evaluation pinned to the exact source SHA, generated robot XML and observation contract.
-
-**Release is separate from source promotion.** GitHub Pages deployment is manual and requires `showcase/release_approval.json` matching the exact actor and the original checkpoint SHA-256; `python scripts/verify_showcase_release.py` must pass before the public build can deploy. A merge alone does not update GitHub Pages.
-
-## Architecture
-
-| Purpose | Owner |
-|---|---|
-| Robot XML + physical variants | `emu/robot.xml`, `emu/physical_variants.py` |
-| Observations + sensor contract | `emu/contracts.py`, `emu/tof_geometry.py` |
-| Physics + four-tile terrain | `emu/environment.py`, `emu/carpet_prism_mjx.py` |
-| PPO, curriculum and rewards | `emu/ppo.py`, `emu/curriculum.py`, `emu/rewards.py` |
-| Source-pinned checkpoint + export | `emu/checkpoint_io.py`, `emu/policy_export.py` |
-| Exam + browser playback | `emu/prism_exam.py`, `emu/viewer_server.py`, `emu/viewer_src/` |
-
-The active code supports **one 360-input physical actor**, not old 220/232-input policies or retired sensor geometries. Git is the archive: do not keep duplicate experiments or compatibility scaffolding in the current source.
-
-## Historical research and measured limitations
-
-[Retained research findings](docs/RESEARCH_FINDINGS.md) distills the measured v5032–v5058 experiments, GPU performance, stair scoring pitfalls, gait-incentive hypotheses and rated-torque correction. The original complete reports and old run commands remain at the [pre-cleanup Git snapshot](https://github.com/mdt733/emu/tree/ded2a111c9ab50c304e1b1a70736a84b32449887/docs), **not** in current `main`.
-
-Old checkpoints belong to their original source/model hashes; never warm-start the new physical configuration using an incompatible checkpoint.
-
-[Documentation index](docs/README.md) · [Maintenance principles](docs/MAINTENANCE.md) · [Current handover](handover.md).
+[Code map](docs/README.md) · [Physical model](docs/PHYSICAL_QUALITY.md) · [Release record](docs/RELEASE_READINESS.md) · [Checks and contributions](docs/MAINTENANCE.md)

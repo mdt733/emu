@@ -117,8 +117,8 @@ fi
 [[ -f "$DEST/emu/viewer_src/package-lock.json" ]] ||
   die 'Locked npm dependencies are missing.'
 
-say 'Preparing the committed 260M actor (Python standard library only).'
-python3 "$DEST/scripts/prepare_showcase.py"
+say 'Preparing the Gen2 Coach-735 actor (Python standard library only).'
+python3 "$DEST/scripts/prepare_showcase.py" --policy "$DEST/showcase/champion.emupolicy"
 say 'Installing browser-only Node dependencies.'
 npm ci --prefix "$DEST/emu/viewer_src" --no-audit --no-fund
 say 'Running viewer tests.'

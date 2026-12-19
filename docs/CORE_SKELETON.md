@@ -1,89 +1,45 @@
-# EMU — core skeleton (H40 mainline)
+# The Gen2 school
 
-**Purpose:** one page for understanding which piece owns what. The **H40 / six C018 12 V / rated-torque** robot is the active `main` implementation, promoted through [PR #53](https://github.com/mdt733/emu/pull/53). Its exact 120M actor is checked in; publication to GitHub Pages remains a separate approval. See [current handover](../handover.md).
+The same policy balances, steers, climbs and recovers. A teacher chooses what to practise. During an exam, the teacher has no control over the robot.
 
-## Loop
+## One training run
 
-```text
-C018 motors + knee support + shin flex + two spherical feet
-                            |
-             MuJoCo/MJX: robot and real prism contacts
-                            |
-         ┌──────────────────┴──────────────────┐
-         |                                     |
-  noisy, delayed sensors                teacher's true facts
-  + requested commands                  contact, reward, fall
-         |                                     |
-  90 readings × 4 frames                       |
-         |                                     |
-       ONE 360→256→256→6 actor                 |
-         |                                     |
-   6 servo-position targets                    |
-         └───────────── physics ───────────────┘
-                           |
-     PPO actor+critic learns; governor chooses next episodes
-                           |
-    source-pinned checkpoint → independent exams → report
-                           |
-          validated .emupolicy → browser viewer
-```
+[The runner](../scripts/school.py) trains one seed through three stages. Each update collects 32 frames from 4,096 worlds. A stage hands its weights, optimizer, observation statistics and curriculum state to the next. The checkpoint and its exported policy receive separate hashes.
 
-**Boundaries:** privileged contact/terrain ground truth belongs only to teaching; the actor sees 360 sensor/command/history values. Frozen exams do not feed PPO or curriculum. The browser runs its own MuJoCo/WASM world, not the batched MJX solver; a pretty viewer walk is not an independent exam.
+| Stage | PPO updates added | Cumulative world steps | What changes |
+|---|---:|---:|---|
+| Base | 916 | 120,061,952 | Start from random weights. Build a gait and mix commands, recovery, slopes and stair practice. |
+| Demo | 320 | 162,004,992 | Continue PPO and add an imitation loss from 64 successful climbs. |
+| Coach | 240 | 193,462,272 | Keep replay, vary terrain and direct practice toward the part of the climb that breaks down. |
 
-## Source ownership
+[The recipe](../emu/school.py) defines the boundaries, physical profile, launch options and demonstration identity. The first 20 million steps emphasise foundations. Stair course exposure starts with an introductory share at 60 million. From 80 to 100 million its configured share ramps towards 28%. Ordinary locomotion and recovery remain in the mix.
 
-| Layer | Current owner |
-| --- | --- |
-| Physical model and morphology | `emu/robot.xml`, `emu/physical_variants.py` |
-| Deployment contract, sensor geometry, coordinate conventions | `emu/contracts.py`, `emu/tof_geometry.py`, `emu/directional.py` |
-| Physics, reset, sensors, rewards' measurements | `emu/environment.py` |
-| 2×2 rolling terrain, triangular-prism collisions | `emu/terrain_carpet_mjx.py`, `emu/carpet_prism_mjx.py` |
-| Mass/friction/servo domain variation | `emu/domain_randomization.py` |
-| Six teaching cohorts, lesson selection, evidence | `emu/capability_focus.py`, `emu/curriculum.py`, `emu/capability_field.py`, `emu/step_goal.py` |
-| Eight base reward terms and optional hypotheses | `emu/rewards.py` |
-| Actor/critic, on-policy rollouts, GAE, PPO | `emu/ppo.py` |
-| Training orchestration, immutable recipe, learner health | `emu/training.py`, `emu/training_config.py`, `emu/training_health.py` |
-| Single run CLI, checkpoints and resume | `emu/cli.py`, `emu/run.py`, `emu/checkpoint_io.py` |
-| Independent evaluations, reports, held-out stair evidence | `emu/evaluation.py`, `emu/prism_exam.py`, `emu/results.py`, `emu/step_autopsy.py` |
-| Actor export, browser and read-only field atlas | `emu/policy_export.py`, `emu/viewer_server.py`, `emu/viewer_src/`, `emu/capability_viewer.py` |
-| Hardware / environment diagnosis | `emu/doctor.py` |
+## How a climb is taught
 
-## Hardware and timing
+A demonstration is a sequence of sensor observations and six actions. During replay, PPO also minimises the mean squared action error on a sample of recorded frames with weight 0.30. The bundled NumPy archive contains 7,944 rows, each with 360 inputs and six targets. It contains no checkpoint or executable Python objects. The examples came from the project's earlier specialist study at commit [2fe05ec77832](https://github.com/mdt733/emu/tree/2fe05ec77832).
 
-- `h40` is the sole active and default model (~400 mm neutral height, ~506 g provisional total (460 g chassis with all six C018 servos, ~40 g hip carriers/feet, ~6 g carbon rods), 36 mm ball-foot diameter, six position actuators and two unpowered shin-flex hinges).
-- C018 12 V rated actuator force limit: **±0.980665 N·m**; stall torque is *not* continuously available. Actual torque-speed, thermal behaviour and the provisional actuator kv=0.624 N·m·s/rad speed-feedback term are **not yet hardware calibrated**. Unlike the retired passive motor-joint damping, kv is now inside the ±0.980665 N·m actuator force cap.
-- Each knee uses a scaled **compression** support strut; passive shin bending and 2 N·m/rad hip-roll centring are separate from the motor force limit.
-- Physics timestep 5 ms, four substeps per 20 ms actor frame (200 Hz physics / 50 Hz control). A one-frame servo-command delivery delay is modelled.
-- Real terrain: **four 1 m tiles** in a recycled 2×2 midpoint-controlled window; **eight convex triangular prisms**, not 18 and not nine boxes. The hfield tiles are non-contact source samplers.
-- One 360-field actor = four 90-field frames. IMU/proprioception, optical flow estimate, forward 4×4 ToF ranges/validity, estimated ground grade, shin flex and commanded velocity/posture; no teacher contact map.
-- PPO: two 256-unit hidden layers, Gaussian exploration, a separate critic, 32-frame rollout × 2048 environments, four epochs/eight minibatches.
+The [adaptive scaffold](../emu/adaptive_scaffold.py) can apply temporary forces in practice. It keeps separate records of performance with and without help. The final stage carries forward assistance history for matching heights, resets the old graduation votes and starts by targeting recovery.
 
-## Learning / reporting
+[The coach](../emu/transfer_school.py) tracks five milestones for each practice height.
 
-The six specialist focuses are **command, resilience, slope, step, transition, control**. They are episode assignments sharing one set of actor weights. A fresh **20M** cold-start is the minimum standard foundation test. The Academy exposure grows after its configured introduction age; an Academy frontier is a teaching target, not proven step competence.
+1. **Commit.** Move towards the edge while upright, supported and facing forward.
+2. **Place.** Establish two clean contact samples on the upper surface with either foot.
+3. **Transfer.** Move the body beyond the edge with top contact.
+4. **Both feet.** Establish upper contact with the other foot too.
+5. **Recover.** Keep moving beyond the edge within the lane. A later fall or reversal invalidates recovery in the teacher's records.
 
-Every run lives outside Git at `~/emu-data/runs/<name>/` and includes resolved config, source/robot hash, policy+optimizer checkpoints, normalizer, teacher state, `metrics.csv`, independent `fixed_eval.csv`, and reproducible `results.md`/bundle. Exported `.emupolicy` is inference-only, not a complete learner rewind.
+A practice episode can earn its assigned milestone bonus once. Each milestone gets 10% of practice assignments. The other half can focus on the largest conditional failure rate. For example, if almost everyone reaches the edge but few place a foot, the teacher can focus on placement. It revisits that choice after at least 32 unaided completions at that height. At 75% recovery it removes the extra focus. Half of height sampling remains uniform.
 
-## Known fidelity boundaries
+The six practice heights are 28, 40, 48, 56, 64 and 80 mm. Five speed commands range from 0.10 to 0.45 m/s. Separately, a quarter of eligible ordinary births mix slopes with signed changes in ground height. This selection excludes reserved reference, clean, cross-stair and Academy worlds.
 
-1. **VL53L8CX physical contract updated:** current h40 training and viewer use one 45°×45° square optical frustum (16 zone-centre rays), 70° down, 30mm below torso, zero forward/lateral/yaw; the 360 observation width is unchanged but its cryptographically-pinned geometry revision is new. The ST 4×4 zone-ID map explicitly accounts for the **two-axis lens inversion** in UM3109; verify PCB rotation before feeding ranges to the actor. A zone-centre ray is still an approximation of the sensor's multi-return optical histogram; validate foot occlusion against actual hardware.
-2. **Terrain upgraded:** current MJX training uses four 1m rolling source tiles and eight convex triangular prisms, with midpoint recycling and foot-clearance protection. The **viewer** independently runs a CPU MuJoCo 15×15m ring of 225 mutable 2×2 heightfields, representing infinite deterministic world coordinates without reloading the robot. Its generated 1m surfaces and sensor height samples agree, and no occupied tile moves. Difficulty depends on world +Y (north); east–west varies the seed at fixed latitude. The viewer heightfield collider is **not** the trainer's convex prism and cannot certify matched MJX stepping.
-3. **New cold start completed and source promoted:** seed 735, 2048 worlds,
-120,061,952 steps on the central-servo/carbon/1m/physical-ToF model.
-The frozen `.emupolicy` is current in `main`. Independent matched
-real-prism exams have **not** been supplied; stepping remains unsolved.
-Earlier h40 checkpoints are incompatible.
-4. **Contact acceleration:** non-foot colliders are disabled in the fast solver and monitored by virtual safety probes. 2/4 solver iterations is experimental, not a certified physically faithful engine.
-5. **Software debt:** `environment.py`, `training.py`, `curriculum.py`, `ppo.py`, `results.py` contain historical experimental options. Remove *proven unreachable* branches as their last source-pinned study finishes, without changing this active baseline's arithmetic.
+## Where to read the code
 
-## Quality gates
+| Question | Source |
+|---|---|
+| What does the robot perceive? | [Observation contract](../emu/contracts.py) and [depth geometry](../emu/tof_geometry.py) |
+| What happens when a foot touches down? | [Environment](../emu/environment.py) and [prism contacts](../emu/carpet_prism_mjx.py) |
+| How is a lesson chosen and scored? | [Curriculum](../emu/curriculum.py), [rewards](../emu/rewards.py) and [coach](../emu/transfer_school.py) |
+| How does the policy change? | [PPO](../emu/ppo.py) and [training loop](../emu/training.py) |
+| How is it tested? | [Qualification](../scripts/qualify.py), [crossings](../emu/crossing_exam.py) and [trails](../emu/trails.py) |
 
-Run `bash scripts/check.sh --full` for Python, actual H40 policy contract and browser tests; CI additionally runs CPU prism/contact checks. Before modifying physical training, require 2048-world GPU PPO smoke, source-pinned restore/export and independent matched MJX exams. The 120M campaign **already completed**; do not rerun it to validate documentation changes. Publication of the new actor to GitHub Pages requires a separate checkpoint-backed release approval; no merge triggers deployment.
-
-Find the detailed work discipline in [MAINTENANCE](MAINTENANCE.md).
-
-## Physical identity and history
-
-The currently trained H40 has all six servos in the chassis (not two knee-mounted motors), a provisional ~506 g all-up mass, its rated actuator output enforced inside the servo controller, and one 45°×45° sensor contract. Its complete mass/actuator ledger, original 120M source SHA, policy hash, outstanding real-hardware assumptions and release status live in the [H40 handover](../handover.md). Do not duplicate that ledger or launch historical experiments from this architecture page.
-
-Older v5058 and v5059 research remains in Git and its original PR discussions. Different morphology/ToF/actuator models require new checkpoint identities.
+The original Coach-735 was trained across two research revisions. The consolidated runner uses one source revision for all three stages. Its configuration and handoffs are tested. Repeating the full run and measuring variation across seeds remain separate experiments.

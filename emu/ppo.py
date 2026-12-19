@@ -22,6 +22,17 @@ from .directional import contact_pair_mask
 from .directional import heading_rate_request
 from .contracts import CONTROL_DT, P
 
+
+def _contact_arrays(data):
+    """The padded MJX contact arrays, without deprecated Data.contact access.
+
+    Modern MJX stores its contact buffer in Data._impl; older Data objects
+    expose contact directly. This accessor is read-only and does not change
+    the collision masks, the physics or the frozen examiner's scoring.
+    """
+    return getattr(data, '_impl', data).contact
+
+
 def hip_roll_action_saturation(xp, raw_action, academy_active):
     """Read-only sampled hip-roll command saturation, Academy vs other roles.
 
@@ -190,11 +201,17 @@ def expected_param_shapes(obs_dim: int = OBS_DIM, action_dim: int = ACTION_DIM):
 
 
 def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, minibatches: int,
-                 entropy_cost: float = 0.002, value_cost: float = 0.5):
+                 entropy_cost: float = 0.002, value_cost: float = 0.5,
+                 exploration_floor: float = PPO_STD_MIN, lab_replay=None):
     import jax
     import jax.numpy as jnp
     import optax
 
+    if not PPO_STD_MIN<=exploration_floor<=PPO_STD_MAX:
+        raise ValueError('Invalid lab exploration floor')
+    replay = None if lab_replay is None else tuple(jnp.asarray(v,dtype=jnp.float32) for v in lab_replay)
+    if replay is not None and (len(replay)!=3 or replay[0].ndim!=2 or replay[0].shape[1]!=360 or replay[1].shape!=(len(replay[0]),6) or replay[2].shape!=(len(replay[0]),) or not len(replay[0])):
+        raise ValueError('Invalid lab replay arrays')
     obs_norm_mask = jnp.asarray(build_obs_norm_mask(getattr(env, 'observation_schema', OBS_SCHEMA_TERRAIN)), dtype=jnp.float32)
 
     _tmp_state, _tmp_obs = env.reset({})
@@ -261,7 +278,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
     # so it should never bind in practice and only engages if std really
     # is running away to zero.
     def eff_log_std(params):
-        return jnp.clip(params['log_std'], float(np.log(PPO_STD_MIN)), float(np.log(PPO_STD_MAX)))
+        return jnp.clip(params['log_std'], float(np.log(exploration_floor)), float(np.log(PPO_STD_MAX)))
 
     def log_prob(params, mean, action):
         log_std = eff_log_std(params)
@@ -362,7 +379,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                 # absorbing terminals (bootstrap V=0). Ordinary timeout
                 # remains a truncation, retaining exact value bootstrap.
                 'terminal': jnp.maximum(
-                    out.metrics['episode_fell'],
+                    jnp.maximum(out.metrics['episode_fell'], out.metrics.get('crossing_deadline',0.)),
                     jnp.maximum(out.metrics['academy_goal_complete_new'],
                                 out.metrics['academy_finish_new'])),
                 'bootstrap_obs': out.bootstrap_obs,
@@ -436,12 +453,18 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
         approx_kl = 0.5 * jnp.mean(log_ratio ** 2)
         clip_frac = jnp.mean((jnp.abs(ratio - 1.0) > PPO_CLIP_EPS).astype(jnp.float32))
         loss = policy_loss + value_cost * value_loss - entropy_cost * ent
+        if replay is not None:
+            pred=mlp(params['pi'],batch['lab_obs'])
+            from .movement_search import weighted_replay_loss
+            replay_loss=weighted_replay_loss(jnp,pred,batch['lab_action'],batch['lab_weight'])
+            loss=loss+replay_loss
         aux = {'policy_loss': policy_loss, 'value_loss': value_loss, 'entropy': ent, 'approx_kl': approx_kl, 'clip_frac': clip_frac,
                # Cheap per-term finite flags -- if a future run ever skips
                # gradients, these say which term to look at first instead
                # of starting the investigation from zero.
                'policy_loss_finite': jnp.isfinite(policy_loss).astype(jnp.float32),
                'value_loss_finite': jnp.isfinite(value_loss).astype(jnp.float32)}
+        if replay is not None: aux['lab_replay_loss']=replay_loss
         return loss, aux
 
     # clip_by_global_norm bounds a step's magnitude, not its direction, so a
@@ -472,7 +495,12 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
     def update_minibatch(carry, mb_idx):
         params, opt_state, flat, perm, stopped, lr_scale = carry
         ids = jax.lax.dynamic_slice(perm, (mb_idx * mb_size,), (mb_size,))
-        batch = {k: v[ids] for k, v in flat.items()}
+        batch = {k: v[ids] for k, v in flat.items() if not k.startswith('lab_')}
+        if replay is not None:
+            demo_ids=ids[:min(256,mb_size)]
+            demo_ids=demo_ids%len(replay[0])
+            weights=replay[2][demo_ids]
+            batch.update(lab_obs=flat['lab_obs'][demo_ids],lab_action=replay[1][demo_ids],lab_weight=weights)
         (loss, aux), grads = jax.value_and_grad(loss_fn, has_aux=True)(params, batch)
         def tree_l2(tree):
             leaves = jax.tree_util.tree_leaves(tree)
@@ -528,6 +556,8 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
         adv, ret = compute_gae(traj, next_values)
         traj = {**traj, 'obs': normalize_obs(traj['obs'], obs_mean, obs_std, obs_norm_mask)}
         flat = flatten_rollout(traj, adv, ret)
+        if replay is not None:
+            flat['lab_obs']=normalize_obs(replay[0],obs_mean,obs_std,obs_norm_mask)
         # explained_variance = 1 - Var[ret-value]/Var[ret], the standard
         # PPO value-function-health diagnostic (logged by Stable-
         # Baselines3, OpenAI Baselines, CleanRL, etc). Computed from
@@ -600,6 +630,8 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             traj['metrics']['academy_finish_new'].reshape((batch_size,))))
         new_state = PPOState(params, opt_state, state.env_state, state.obs, key)
         rollout_metrics = traj['metrics']
+        if getattr(env,'transfer_school',False):
+            rollout_metrics = {**rollout_metrics, 'transfer_action':traj['action']}
         # Mean exploration std, so a run can show directly whether
         # entropy is shrinking through a collapse (a real, literature-
         # documented risk in policy-gradient methods -- see LOG_STD_MIN's
@@ -742,9 +774,10 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             # A non-planar square has TWO real support normals. Select
             # the triangle under this root, never the retired 9 boxes.
             prisms=tuple(int(g) for g in env.carpet_prism_geom_ids)
+            contact=_contact_arrays(data)
             contacts=jnp.any(jnp.stack(tuple(
-                contact_pair_mask(jnp,data.contact.geom1,
-                                  data.contact.geom2,data.contact.dist,
+                contact_pair_mask(jnp,contact.geom1,
+                                  contact.geom2,contact.dist,
                                   int(g),foot_geoms)
                 for g in prisms),axis=1),axis=1)
             tile=jnp.floor(data.qpos[:,:2]/TILE_M).astype(jnp.int32)
@@ -910,12 +943,11 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                 # approach direction and signed actual lip geometry.
                 solids=tuple(int(g) for g in env.carpet_prism_geom_ids)
                 foot_geoms=tuple(int(g) for g in env.ids['foot_geoms'])
+                c=_contact_arrays(es.data)
                 carpet_pairs=jnp.stack(tuple(
                     contact_pair_mask(
-                        jnp,es.data.contact.geom1,es.data.contact.geom2,
-                        es.data.contact.dist,g,foot_geoms)
+                        jnp,c.geom1,c.geom2,c.dist,g,foot_geoms)
                     for g in solids),axis=1)
-                c=es.data.contact
                 contact_vertical=[]
                 for g in solids:
                     foot_vertical=[]
@@ -1009,7 +1041,10 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
 
 
     def evaluate_matrix(params, curriculum_params, obs_mean, obs_std,
-                        world_commands, target_mask, eval_key, horizon):
+                        world_commands, target_mask, eval_key, horizon,
+                        program_codes=None, snapshot_frame=None, mechanical_trace=False,
+                        lab_residuals=None, lab_reset_groups=None, lab_lifts=None, lab_trace=False,
+                        lab_birth_keys=None, lab_capture_frames=None):
         """Read-only heterogeneous 2048-world physical capability screen.
 
         One shared REAL eight-prism MJX batch / frozen actor. Each world
@@ -1018,9 +1053,32 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
         scalars; no [time,world,contacts] arrays leave the GPU. First-life
         measurement excludes automatic-reset contamination. The physical
         stair verifier never reads Academy reward, crossing or success flags.
+
+        Optional snapshot_frame captures early first-life gates from the
+        VERY SAME JAX rollout as the full horizon, avoiding unjustified
+        equality assumptions between separately compiled physics programs.
+        It affects frozen diagnostics only, never actor, PPO or curriculum.
         """
         from .terrain_carpet_mjx import (
             TILE_M, TILE_COUNT, TILE_SIZE_Z_M, supported_tile_foot_pairs)
+        if snapshot_frame is not None and (
+                type(snapshot_frame) is not int or
+                not 0 < snapshot_frame < horizon):
+            raise ValueError("Snapshot must be a frame strictly inside horizon")
+        if mechanical_trace and (snapshot_frame is not None or env.num_envs>128 or horizon>350):
+            raise ValueError('Bounded mechanical trace only')
+        lab=lab_residuals is not None
+        if lab:
+            if snapshot_frame is not None or lab_residuals.shape!=(env.num_envs,9,ACTION_DIM) or lab_reset_groups is None or lab_reset_groups.shape!=(env.num_envs,) or lab_lifts is None or lab_lifts.shape!=(env.num_envs,):
+                raise ValueError('Invalid registered movement search inputs')
+        elif lab_trace or lab_reset_groups is not None or lab_lifts is not None or lab_birth_keys is not None or lab_capture_frames is not None:
+            raise ValueError('Incomplete movement search inputs')
+        if lab_birth_keys is not None and lab_birth_keys.shape!=(env.num_envs,2):
+            raise ValueError('Invalid per-world birth keys')
+        if lab_capture_frames is not None and (mechanical_trace or env.num_envs>128 or lab_capture_frames.shape!=(env.num_envs,)):
+            raise ValueError('Full-state capture requires bounded non-traced lab evaluation')
+        if lab_trace and not mechanical_trace:
+            raise ValueError('Movement trace requires bounded mechanical trace')
         commands=jnp.asarray(world_commands,dtype=jnp.float32)
         if commands.shape!=(env.num_envs,3):
             raise ValueError("matrix commands require [worlds,3]")
@@ -1029,10 +1087,24 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             raise ValueError("matrix target mask requires [worlds]")
         if env.exam_fixture_steps is None:
             raise ValueError("matrix evaluator requires an exact physical fixture")
-
+        programs=(jnp.zeros((env.num_envs,),dtype=jnp.int32)
+                  if program_codes is None else
+                  jnp.asarray(program_codes,dtype=jnp.int32))
+        if programs.shape!=(env.num_envs,):
+            raise ValueError("exam programs require [worlds]")
+        a_end=horizon//3
+        b_end=(2*horizon)//3
+        tail_start=max(0,horizon-100)  # Last 2s, only on-device sums
+        recovery_gravity_limit=jnp.cos(jnp.deg2rad(20.))
         keys=jax.random.split(eval_key,env.num_envs)
+        trail=getattr(env,"trail",None)
+        if trail is not None:
+            keys=jax.vmap(lambda group:jax.random.fold_in(eval_key,group))(trail["group"])
+        if lab:
+            keys=jax.vmap(lambda group:jax.random.fold_in(eval_key,group))(lab_reset_groups) if lab_birth_keys is None else lab_birth_keys
         es0=env._reset_with_keys(keys,curriculum_params)
         initial_xy=es0.data.qpos[:,:2]
+        measured_birth_vx=es0.data.qvel[:,0]
         # Independently check the actual eight-mesh topology's two tile
         # *source* surfaces AT the exact shared boundary before evaluation.
         hv=es0.carpet_hfields.reshape((env.num_envs,TILE_COUNT,4))
@@ -1065,33 +1137,62 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
              goal_line,goal_line_both,goal_window_both,
              goal_window_heading,goal_window_safe,goal_window_all,
              x_window_any,x_window_both,first_both_frame,first_both_x,
-             open_streak,lane_streak,open_cross,lane_cross)=carry
+             open_streak,lane_streak,open_cross,lane_cross,
+             motion_sum,abs_yaw_sum,bad_sum,min_gravity,
+             slip_sum,energy_sum,tail_motion,tail_yaw,tail_frames,
+             quiet_streak,quiet_max,transition_a,transition_b,
+             transition_c,near_streak,near_pass,relaxed_streak,relaxed_pass,max_goal_streak,walk)=carry
+            # Each world can run its own signed forward / stop / reverse
+            # command without a separate GPU compile or long trace.
+            cmd_now=jnp.where(
+                (programs==1)[:,None],
+                jnp.stack((
+                    jnp.where(i<a_end,commands[:,0],
+                              jnp.where(i<b_end,0.,-.8*commands[:,0])),
+                    jnp.zeros((n,)),jnp.zeros((n,))),axis=1),
+                commands)
             # Maintain *different* operator instructions in the same
             # JAX program; bypass random command resampling without
             # changing the actual deployable observation format.
             # Preserve the source actor's optional velocity-I control:
             # operator commands stay fixed, while the actor sees the
             # effective I-corrected demand from the previous MJX step.
-            xy_policy=(es.task[:,[T.vx,T.vy]]
-                       if env.velocity_i_multiplier>1. else commands[:,:2])
+            if env.velocity_i_multiplier>1.:
+                change=jnp.any(jnp.abs(
+                    es.raw_velocity_command-cmd_now[:,:2])>.005,axis=1)
+                xy_policy=jnp.where(
+                    change[:,None],cmd_now[:,:2],
+                    es.task[:,[T.vx,T.vy]])
+            else:
+                xy_policy=cmd_now[:,:2]
             task=(es.task.at[:,T.vx].set(xy_policy[:,0])
                          .at[:,T.vy].set(xy_policy[:,1])
-                         .at[:,T.yaw].set(commands[:,2]))
+                         .at[:,T.yaw].set(cmd_now[:,2]))
             hist=(es.hist.at[:,-1,cmd_idx[0]].set(xy_policy[:,0])
                          .at[:,-1,cmd_idx[1]].set(xy_policy[:,1])
-                         .at[:,-1,cmd_idx[2]].set(commands[:,2]))
+                         .at[:,-1,cmd_idx[2]].set(cmd_now[:,2]))
+            if lab:
+                task=task.at[:,T.step_height].set(lab_lifts)
+                hist=hist.at[:,-1,BASE_OBS_FIELDS.index('cmd_step_height')].set(lab_lifts)
             current=es._replace(
                 task=task,hist=hist,
-                cmd_target=es.cmd_target.at[:,:3].set(commands),
-                cmd_ramp_from=es.cmd_ramp_from.at[:,:3].set(commands),
+                cmd_target=es.cmd_target.at[:,:3].set(cmd_now),
+                cmd_ramp_from=es.cmd_ramp_from.at[:,:3].set(cmd_now),
                 cmd_ramp_frac=jnp.ones_like(es.cmd_ramp_frac),
                 cmd_ramp_speed=jnp.zeros_like(es.cmd_ramp_speed),
                 cmd_hold_left=jnp.full_like(es.cmd_hold_left,1000000000),
-                raw_velocity_command=commands[:,:2])
+                raw_velocity_command=cmd_now[:,:2])
             ob=hist.reshape((n,obs_dim))
             action=jnp.clip(mlp(params['pi'],
                 normalize_obs(ob,obs_mean,obs_std,obs_norm_mask)),-1.,1.)
-            out=env.step(current,action,curriculum_params)
+            if lab:
+                from .movement_search import residual_at
+                action=jnp.clip(action+residual_at(jnp,lab_residuals,i),-1.,1.)
+            if trail is not None:
+                from .trails import force
+                out=env.step_jit(current,action,curriculum_params,force(jnp,trail,i,live))
+            else:
+                out=env.step(current,action,curriculum_params)
             m=out.metrics
             healthy=live & (m['episode_fell']<.5) & (m['episode_done']<.5)
             first_fall=(live & (m['episode_fell']>.5) & (fall_frame<0))
@@ -1104,7 +1205,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             # post-integration state. Ignore out.state for terminal
             # worlds (it is then an already reset new robot).
             data=out.state.data
-            c=getattr(data,'_impl',data).contact
+            c=_contact_arrays(data)
             feet=data.geom_xpos[:,jnp.asarray(foot_geoms),:]
             bottom=feet[:,:,2]-foot_radii[None,:]
             top=env._carpet_real_top_height(
@@ -1136,6 +1237,19 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             supported=(m['support']>=.5)
             low_slip=(m['exam_stance_slip_proxy']<=.08)
             feet_ready=healthy & target_mask & jnp.all(feet_seen,axis=1)
+            # Secondary diagnostic only. Keep strict mission logic independent.
+            counts,turned,age,start_x,support_count,passed=walk
+            counts=counts+valid_feet.astype(jnp.int32)
+            turned=turned | (healthy & (jnp.cos(m['physical_heading_rad_after_step'])<=0))
+            eligible=(healthy & target_mask & jnp.all(counts>=2,axis=1) &
+                      (xy[:,0]>=TILE_M+.45) & (jnp.abs(xy[:,1]-.5*TILE_M)<=.35) &
+                      (m['gravity_z']>=.85) & clean_contact)
+            # Non-overlapping 51-sample windows bound memory on the broad panel.
+            start_x=jnp.where(age==0,xy[:,0],start_x)
+            support_count=jnp.where(age==0,0,support_count)+supported.astype(jnp.int32)
+            passed=passed | (eligible & (age==50) & (xy[:,0]-start_x>=.075) & (support_count>=21))
+            age=jnp.where(eligible & (age<50),age+1,0)
+            walk=(counts,turned,age,start_x,support_count,passed)
             # Is failure caused by a late trailing foot or by leaving
             # the lane? Keep x-only and x+y evidence independent.
             x_in_window=jnp.abs(xy[:,0]-(TILE_M+.60))<=.07
@@ -1167,6 +1281,19 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             goal_window_all=goal_window_all | qualified
             stable_streak=jnp.where(qualified,stable_streak+1,0)
             complete=complete | (stable_streak>=5)
+            if snapshot_frame is not None or lab:
+                # Diagnostic nursery-like gate, using real exam contacts.
+                # Keep official traversal and completion predicates intact.
+                near_ok=(feet_ready & (xy[:,0]>=TILE_M+.10) &
+                         (xy[:,0]<2*TILE_M) & (jnp.abs(xy[:,1]-.5*TILE_M)<=.25) &
+                         (jnp.abs(jnp.arctan2(jnp.sin(m['physical_heading_rad_after_step']),
+                            jnp.cos(m['physical_heading_rad_after_step'])))<=.55) &
+                         upright & supported & clean_contact & jnp.any(valid_feet,axis=1))
+                near_streak=jnp.where(near_ok,near_streak+1,0)
+                near_pass=near_pass | (near_streak>=5)
+                relaxed_streak=jnp.where(safe_without_slip,relaxed_streak+1,0)
+                relaxed_pass=relaxed_pass | (relaxed_streak>=5)
+                max_goal_streak=jnp.maximum(max_goal_streak,stable_streak)
             # Traversal: genuine sustained top contact on EACH foot,
             # followed by 5 frames beyond +60cm, upright and aligned.
             # Dynamic stance slip is allowed; this is not a stop test.
@@ -1177,14 +1304,41 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             live_next=live & ~(out.done>.5)
             valid_frames=valid_frames+live.astype(jnp.int32)
             w=live.astype(jnp.float32)
-            speed_error=speed_error+w*jnp.abs(m['vx']-commands[:,0])
-            yaw_error=yaw_error+w*jnp.abs(m['yaw_rate']-commands[:,2])
+            speed_error=speed_error+w*jnp.abs(m['vx']-cmd_now[:,0])
+            yaw_error=yaw_error+w*jnp.abs(m['yaw_rate']-cmd_now[:,2])
             support_sum=support_sum+w*m['support']
             gravity_sum=gravity_sum+w*m['gravity_z']
             lateral_sum=lateral_sum+w*jnp.abs(
-                m['vy']-commands[:,1])
+                m['vy']-cmd_now[:,1])
             still_motion=still_motion+w*jnp.abs(m['vx'])
-            return (out.state,live_next,fall_frame,lead_seen,
+            # Compact first-life resilience, grace and energy evidence.
+            # Never accumulate the internally auto-reset second life.
+            body_speed=jnp.hypot(m['vx'],m['vy'])
+            abs_yaw=jnp.abs(m['yaw_rate'])
+            motion_sum=motion_sum+w*body_speed
+            abs_yaw_sum=abs_yaw_sum+w*abs_yaw
+            bad_sum=bad_sum+w*(m['bad_contact']>.5).astype(jnp.float32)
+            min_gravity=jnp.minimum(
+                min_gravity,jnp.where(live,m['gravity_z'],1.))
+            slip_sum=slip_sum+w*m['exam_stance_slip_proxy']
+            energy_sum=energy_sum+w*jnp.maximum(
+                m['servo_shaft_drive_power_w'],0.)*CONTROL_DT
+            last_w=w*(i>=tail_start)
+            tail_motion=tail_motion+last_w*body_speed
+            tail_yaw=tail_yaw+last_w*abs_yaw
+            tail_frames=tail_frames+last_w
+            settled=(healthy&(body_speed<=.10)&(abs_yaw<=.15)&
+                     (m['gravity_z']>=recovery_gravity_limit)&
+                     (m['support']>=.5)&(m['bad_contact']<.5))
+            quiet_streak=jnp.where(settled,quiet_streak+1,0)
+            quiet_max=jnp.maximum(quiet_max,quiet_streak)
+            transition_a=transition_a+w*jnp.where(
+                i<a_end,m['vx'],0.)
+            transition_b=transition_b+w*jnp.where(
+                (i>=a_end)&(i<b_end),body_speed,0.)
+            transition_c=transition_c+w*jnp.where(
+                i>=b_end,m['vx'],0.)
+            next_carry=(out.state,live_next,fall_frame,lead_seen,
                     foot_streak,feet_seen,stable_streak,complete,
                     best_progress,valid_frames,speed_error,yaw_error,
                     support_sum,gravity_sum,lateral_sum,still_motion,
@@ -1192,26 +1346,93 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                     goal_window_both,goal_window_heading,
                     goal_window_safe,goal_window_all,
                     x_window_any,x_window_both,first_both_frame,first_both_x,
-                    open_streak,lane_streak,open_cross,lane_cross)
+                    open_streak,lane_streak,open_cross,lane_cross,
+                    motion_sum,abs_yaw_sum,bad_sum,min_gravity,
+                    slip_sum,energy_sum,tail_motion,tail_yaw,tail_frames,
+                    quiet_streak,quiet_max,transition_a,transition_b,
+                    transition_c,near_streak,near_pass,relaxed_streak,relaxed_pass,max_goal_streak,walk)
+            if lab_capture_frames is not None: return next_carry,current
+            if not mechanical_trace: return next_carry
+            # Record the actual post-integration state only on healthy
+            # first-life frames. Terminal out.state is already a reset.
+            # Requests and delayed sensor inputs describe the preceding
+            # decision, forces and positions the resulting control frame.
+            tf=HISTORY_LEN-1-env.tof_delay_frames
+            raw=current.sensor_state.samples
+            limit=jnp.broadcast_to(env.servo_actuator_torque_limit_nm,(n,ACTION_DIM))
+            tr=dict(valid=healthy,live_before=live,fall=first_fall,
+                root_xyz=data.qpos[:,:3],root_quat=data.qpos[:,3:7],
+                foot_xyz=feet,foot_bottom_m=bottom,foot_surface_m=top,
+                target_contact=valid_feet,root_vx=m['vx'],gravity_z=m['gravity_z'],
+                support_proxy=m['support'],bad_contact=m['bad_contact'],
+                joint_rad=data.qpos[:,env.act_qpos],joint_rate=data.qvel[:,env.act_qvel],
+                shin_rad=data.qpos[:,env.shin_qpos],requested_rad=action*env.target_span+env.home_target,
+                delivered_rad=data.ctrl[:,:ACTION_DIM],torque_nm=data.actuator_force[:,:ACTION_DIM],
+                torque_limit_nm=limit,passive_joint_nm=data.qfrc_passive[:,env.act_qvel],
+                knee_strut_length_m=data.ten_length[:,env.knee_strut_ids],
+                knee_strut_force_n=jnp.maximum(0.,env.knee_strut_rest_m-data.ten_length[:,env.knee_strut_ids])*env.knee_strut_k,
+                tof_range_m=raw.terrain_ranges_m[:,tf,:],tof_valid=raw.terrain_valid[:,tf,:])
+            if lab_trace:
+                tr.update(actor_obs=ob,actor_action=action,pre_qpos=current.data.qpos,
+                    pre_qvel=current.data.qvel,post_qpos=data.qpos,post_qvel=data.qvel,
+                    heading_rad=m['physical_heading_rad_after_step'],
+                    actual_wrench=data.xfrc_applied[:,env.torso_id,:])
+            return next_carry,tr
 
-        finished=jax.lax.fori_loop(0,horizon,frame_step,(
+        beginning=(
             es0,jnp.ones((n,),dtype=jnp.bool_),
             jnp.full((n,),-1,jnp.int32),false,zeros_feet,false_feet,
             zero_i,false,zero,zero_i,zero,zero,zero,zero,zero,zero,
             zero_i,false,false,false,false,false,false,false,
             false,false,jnp.full((n,),-1,jnp.int32),zero,
-            zero_i,zero_i,false,false))
+            zero_i,zero_i,false,false,
+            zero,zero,zero,jnp.ones((n,),jnp.float32),
+            zero,zero,zero,zero,zero,zero_i,zero_i,
+            zero,zero,zero,zero_i,false,zero_i,false,zero_i,
+            (zeros_feet,false,zero_i,zero,zero_i,false))
+        snapshot=None
+        trace=None
+        captured=None
+        if lab_capture_frames is not None:
+            def capture_step(i,carry):
+                old,bank,valid=carry
+                new,current=frame_step(i,old)
+                take=(i==lab_capture_frames)
+                def choose(a,b):
+                    if hasattr(a,'shape') and a.ndim and a.shape[0]==n:
+                        return jnp.where(take.reshape((n,)+(1,)*(a.ndim-1)),b,a)
+                    return a
+                bank=jax.tree_util.tree_map(choose,bank,current)
+                return new,bank,valid | (take & old[1])
+            finished,captured,captured_live=jax.lax.fori_loop(0,horizon,capture_step,(beginning,es0,false))
+        elif mechanical_trace:
+            finished,trace=jax.lax.scan(lambda c,i:frame_step(i,c),beginning,jnp.arange(horizon))
+        elif snapshot_frame is not None:
+            # One physical trajectory, two observation windows. The first
+            # segment's exact live/foot/contact state feeds the second one.
+            # No extra reset, no replay and no second compiled horizon.
+            snapshot=jax.lax.fori_loop(
+                0,snapshot_frame,frame_step,beginning)
+            finished=jax.lax.fori_loop(
+                snapshot_frame,horizon,frame_step,snapshot)
+        else:
+            finished=jax.lax.fori_loop(0,horizon,frame_step,beginning)
         (_,live,fall,lead,streak,seen,arrival,complete,progress,
          frames,speed_err,yaw_err,support,gravity,lateral,still,
          traverse_streak,traversed,goal_line,goal_line_both,
          goal_window_both,goal_window_heading,
          goal_window_safe,goal_window_all,x_window_any,x_window_both,
          first_both_frame,first_both_x,open_streak,lane_streak,
-         open_cross,lane_cross)=finished
+         open_cross,lane_cross,
+         motion_sum,abs_yaw_sum,bad_sum,min_gravity,
+         slip_sum,energy_sum,tail_motion,tail_yaw,tail_frames,
+         quiet_streak,quiet_max,transition_a,transition_b,
+         transition_c,near_streak,near_pass,relaxed_streak,relaxed_pass,max_goal_streak,walk)=finished
         denom=jnp.maximum(frames,1).astype(jnp.float32)
-        return dict(
+        result=dict(
             actual_lip_m=measured_lip,actual_grade_deg=measured_grade,
             fall_frame=fall,first_life_frames=frames,
+            walkaway_supported=live & ~walk[1] & walk[5],
             survived=live,lead_foot_top=lead,
             foot0_top_five=seen[:,0],foot1_top_five=seen[:,1],
             both_feet_top_five=jnp.all(seen,axis=1),
@@ -1236,9 +1457,50 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             mean_support=support/denom,
             mean_gravity_z=gravity/denom,
             still_motion_mps=still/denom,
+            mean_horizontal_speed_mps=motion_sum/denom,
+            mean_abs_yaw_rate_rad_s=abs_yaw_sum/denom,
+            bad_contact_fraction=bad_sum/denom,
+            minimum_gravity_z=min_gravity,
+            mean_stance_slip_proxy=slip_sum/denom,
+            positive_servo_shaft_work_j=energy_sum,
+            final2s_horizontal_speed_mps=tail_motion/jnp.maximum(tail_frames,1.),
+            final2s_abs_yaw_rate_rad_s=tail_yaw/jnp.maximum(tail_frames,1.),
+            longest_stable_streak_frames=quiet_max,
+            initial_world_x_velocity_mps=measured_birth_vx,
+            transition_initial_vx_mps=transition_a/max(a_end,1),
+            transition_stop_speed_mps=transition_b/max(b_end-a_end,1),
+            transition_final_vx_mps=transition_c/max(horizon-b_end,1),
         )
+        if snapshot is not None:
+            # Exact carry positions from frame_step. These event facts
+            # remain monotonic by construction WITHIN the same first life.
+            result.update(
+                snapshot_lead_foot_top=snapshot[3],
+                snapshot_both_feet_top_five=jnp.all(snapshot[5],axis=1),
+                snapshot_traversed_5frame=snapshot[17],
+                snapshot_survived=snapshot[1],
+                near_traversed_5frame=near_pass,
+                destination_without_slip_5frame=relaxed_pass,
+                max_destination_streak_frames=max_goal_streak,
+                snapshot_near_traversed_5frame=snapshot[-4],
+                snapshot_destination_without_slip_5frame=snapshot[-2],
+                snapshot_max_destination_streak_frames=snapshot[-1],
+                snapshot_completed_destination=snapshot[7])
+        if captured is not None:
+            result['captured_state']=captured
+            result['captured_live']=captured_live
+        if trail is not None:
+            end=finished[0].data.qpos
+            result.update(trail_x=jnp.where(live,end[:,0],0.),trail_y=jnp.where(live,end[:,1]-.5,0.),
+                          trail_turn=walk[1],trail_grade_y=jnp.rad2deg(jnp.arctan(
+                              (hv[:,0,2]-hv[:,0,0])*TILE_SIZE_Z_M/TILE_M)))
+        if lab: result['lab_near_traversal']=near_pass
+        if mechanical_trace: result['mechanical_trace']=trace
+        return result
 
-    evaluate_matrix=jax.jit(evaluate_matrix,static_argnums=(7,))
+    evaluate_matrix=jax.jit(
+        evaluate_matrix,static_argnums=(7,),
+        static_argnames=("snapshot_frame","mechanical_trace","lab_trace"))
 
     # Trace length, heading gain and sensor-delay queue have fixed JAX
     # specializations. Bias/noise are dynamic data and cannot stale-cache.

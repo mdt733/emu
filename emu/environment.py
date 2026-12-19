@@ -10,11 +10,17 @@ physical world: reset, motor delivery, disturbances, stepping, sensor packets
 and measured events. rewards.py owns the scalar teaching payment.
 
 Read from top to bottom:
-  1. Fixed robot/contact contracts, terrain XML construction and state packets.
-  2. TaskSampler: teacher requests and command transitions (NOT actor truth).
-  3. EmuMJXEnv: the single batched reset/physics/observation implementation.
-     Within it: motor/physics -> lesson/world reset -> sensor simulation
-     -> supported terrain evidence -> reward facts and deployable observations.
+  1. Constants, frozen state/measurement packets and pure physical helpers.
+  2. TaskSampler: lesson births and command transitions (NOT actor truth).
+  3. EmuMJXEnv: ONE world constructor and public reset/step/obs facade.
+  4. Private implementation, ordered by ownership:
+       step and episode evidence -> actuator/physics integration
+       -> birth and terrain reset -> delayed sensor acquisition
+       -> supported terrain events -> reward/evaluation physical facts
+       -> deployable actor packet.
+Methods stay together so a reader can follow one real physics control frame.
+The teacher never sees future observations, and the policy never receives
+privileged exact-contact/reward fields.
 No hidden alternate physics engine and no per-experiment environment subclass.
 
 Teacher-only task fields never become privileged actor sensor channels.
@@ -35,6 +41,7 @@ from .capability_focus import (focus_indices, diamond_commands,
                                control_effort_weights, COMMAND, RESILIENCE,
                                SLOPE, STEP, TRANSITION, CONTROL,
                                NONFOCUS_STRENGTH, CONTROL_STRENGTH)
+from .developmental_school import clean_refresher_assignment, clean_refresher_terrain
 from .terrain_carpet_mjx import (
     update_tile_mocaps, validate_prism_only_geoms,
     add_carpet_geoms, BODY_NAMES as CARPET_BODY_NAMES,
@@ -42,7 +49,10 @@ from .terrain_carpet_mjx import (
     TILE_M as CARPET_TILE_M, TILE_SIZE_Z_M as CARPET_SIZE_Z_M,
     midpoint_anchor as carpet_midpoint_anchor,
     PROFILE_HALF as CARPET_PROFILE_HALF,
-    role_envelope as carpet_role_envelope, make_profiles as carpet_make_profiles,
+    role_envelope as carpet_role_envelope,
+    cross_stair_assignment as carpet_cross_stair_assignment,
+    make_profiles as carpet_make_profiles,
+    school_first_lip_course_limits as carpet_school_course_limits,
     exact_exam_lip_profiles as carpet_exam_lip_profiles,
     generate_window as carpet_generate_window, sample_surface as carpet_sample_surface,
     ray_surface as carpet_ray_surface, VISIT_HISTORY as CARPET_VISIT_HISTORY,
@@ -69,6 +79,18 @@ from .contracts import (
     TASK_PARAM_FIELDS, P
 )
 
+def school_step_envelope(xp, academy_mask, up_m, down_m, ordinary_cap_m):
+    """Cap ordinary signed birth lips without reducing independent Academy lessons.
+
+    Academy up/down frontiers are learned separately and may exceed the
+    cautious ordinary rehearsal height. No physical model or sensor changes.
+    """
+    if ordinary_cap_m is None:
+        return up_m, down_m
+    return (xp.where(academy_mask, up_m, xp.minimum(up_m, ordinary_cap_m)),
+            xp.where(academy_mask, down_m, xp.minimum(down_m, ordinary_cap_m)))
+
+
 # Deployable actor observation excludes training-only
 # teacher signals (regime id, exact contact/fall classifiers, phase grading and
 # step-evidence composites) from the policy input. Every remaining field has a
@@ -79,6 +101,7 @@ from .contracts import (
 # Channel order is fixed by the 360-input terrain sensor observation contract.
 # A fixed-size four-frame history models measurement and actuation latency;
 # its JIT shape cannot vary between training and the frozen examiner.
+# --- Physical constants and deployable observation bounds -------------------
 FOOT_BODIES = ['r_foot', 'l_foot']
 BAD_BODIES = ['torso', 'r_thigh', 'l_thigh', 'r_shin', 'l_shin']
 TARGET_SPAN = np.array([0.38, 0.48, 0.58, 0.38, 0.48, 0.58], dtype=np.float32)
@@ -138,6 +161,7 @@ STEADY_RESILIENCE_BORROW_FRAC = 0.15
 #     toward zero the moment a push lands.
 
 
+# --- Frozen JAX-compatible state and per-frame packets -----------------------
 class EnvState(NamedTuple):
     data: Any
     hist: Any
@@ -198,6 +222,25 @@ class EnvState(NamedTuple):
     vx_reward_count: Any
     # Teacher-only rolling three-platform progress; lip count is unbounded.
     academy_active: Any
+    cross_stair_birth: Any  # teacher-only cohort; not actor data
+    clean_refresher_birth: Any  # immutable teacher-only episode assignment
+    skill_reference_id: Any  # -1 ordinary; 0..5 reference; 6..11 practice
+    skill_birth_vx_error: Any  # actual free-joint vx minus birth command, including carryover
+    skill_birth_vy_error: Any
+    skill_reference_streak: Any
+    skill_reference_settled: Any
+    skill_uphill_id: Any  # -1 ordinary, 0..5 reference, 6..11 practice
+    skill_uphill_birth_stage: Any
+    skill_uphill_birth_bonus: Any
+    skill_scaffold_birth_code: Any  # generation*25 + up_level*5 + forward_level, -1 outside adaptive practice
+    skill_transfer_birth_variant: Any  # nominal 0, varied 1..26, -1 outside transfer practice
+    transfer_progress: Any
+    skill_stair_approach_seen: Any
+    skill_stair_contact_seen: Any
+    skill_stair_foot_streak: Any
+    skill_stair_feet_seen: Any
+    skill_stair_traverse_streak: Any
+    skill_stair_traversed: Any
     academy_lip_index: Any
     academy_streak: Any
     academy_crossings: Any
@@ -292,6 +335,7 @@ class StepOut(NamedTuple):
     metrics: dict[str, Any]
 
 
+# --- Shared pure physical/control measurements (NumPy or JAX) ---------------
 def horizontal_tracking_motion(xp, rotation_world, linear_world, angular_world):
     """Body-heading velocity across the contact plane, independent of torso pitch.
 
@@ -485,6 +529,7 @@ class CommandEnvelope(NamedTuple):
     yaw: Any
 
 
+# --- TaskSampler: physical requests, not privileged actor inputs -----------
 # Teacher-side commands, specialist lessons and ramp timing. This class
 # samples requests; it never overrides the policy's six motor actions.
 class TaskSampler:
@@ -955,6 +1000,7 @@ class TaskSampler:
             hold_left_next=cmd_hold_left_next,
         )
 
+# --- EmuMJXEnv: one model, one vectorized control-step implementation -------
 # One production MJX environment, one six-servo robot, one vectorised JAX
 # stepping path. Keep its physical model and deployment sensor contract here.
 class EmuMJXEnv(TaskSampler):
@@ -997,6 +1043,15 @@ class EmuMJXEnv(TaskSampler):
                  terrain_lesson: str = 'mixed',
                  temporal_vx_reward_share: float = 0.0,
                  stillness_birth_frac: float = 0.0,
+                 live_skill_observer: bool = False,
+                 skill_reference_recovery_share: float = 0.0,
+                 skill_practice_recovery_share: float = 0.0,
+                 skill_uphill_reference_share: float = 0.0,
+                 skill_uphill_practice_share: float = 0.0,
+                 skill_uphill_stage: str = 'none',
+                 skill_adaptive_uphill: bool = False,
+                 skill_uphill_profile: str = 'ladder',
+                 skill_novice_fall_relief: bool = False,
                  science_gate_mode: str = "legacy",
                  science_phase_lowcmd_scale: float = 1.0,
                  science_phase_sync_strength: float = 1.0,
@@ -1012,6 +1067,8 @@ class EmuMJXEnv(TaskSampler):
                  science_step_approach_m: float = 0.0,
                  science_step_finish_on_transfer: bool = False,
                  academy_stream: bool = False,
+                 stair_survival_curriculum: bool = False,
+                 ordinary_step_cap_m: float | None = None,
                  terrain_carpet: bool = False,
                  carpet_transition_cap_deg: float = 3.0,
                  terrain_carpet_prisms: bool = False,
@@ -1023,7 +1080,7 @@ class EmuMJXEnv(TaskSampler):
                  solver_ls_iterations: int | None = None,
                  exam_fixture_steps_m=None,
                  exam_fixture_grades_deg=None,
-                 exam_fixture_kicks_mps=None):
+                 exam_fixture_kicks_mps=None, movement_lab_fixture=False, gen2_probe=None):
         import jax
         import jax.numpy as jnp
         import mujoco
@@ -1037,6 +1094,12 @@ class EmuMJXEnv(TaskSampler):
 
         self.jax = jax
         self.jnp = jnp
+        self.gen2_probe = gen2_probe
+        if gen2_probe is not None:
+            if not movement_lab_fixture or len(gen2_probe)!=num_envs:
+                raise ValueError("Paired sensor interventions require a lab fixture")
+            self.probe_distance = jnp.asarray([c.approach_mm/1000 for c in gen2_probe])
+            self.probe_delta = jnp.asarray([(c.visual_mm-c.physical_mm)/1000 for c in gen2_probe])
         self.mujoco = mujoco
         self.mjx = mjx
         # Read-only heterogeneous physical examination, not a trainable
@@ -1051,7 +1114,7 @@ class EmuMJXEnv(TaskSampler):
             if any(v.shape!=(num_envs,) or not np.isfinite(v).all()
                    for v in arrays):
                 raise ValueError("Exam fixture must have finite [num_envs] arrays")
-            if (np.max(np.abs(arrays[0]))>.08 or
+            if (np.max(np.abs(arrays[0]))>(.100001 if movement_lab_fixture else .08) or
                 np.max(np.abs(arrays[1]))>15. or
                 np.max(np.abs(arrays[2]))>.6):
                 raise ValueError("Exam physical step/grade/kick exceeds design envelope")
@@ -1072,6 +1135,45 @@ class EmuMJXEnv(TaskSampler):
         if not np.isfinite(stillness_birth_frac) or not 0. <= stillness_birth_frac <= .25:
             raise ValueError("stillness_birth_frac must be in [0,0.25]")
         self.stillness_birth_frac = float(stillness_birth_frac)
+        from .live_skill_reference import valid_recovery_shares
+        if (not valid_recovery_shares(skill_reference_recovery_share,skill_practice_recovery_share) or
+                (skill_reference_recovery_share and self.exam_fixture_steps is not None)):
+            raise ValueError('Invalid live reference recovery share or exam overlap')
+        self.live_skill_observer=bool(live_skill_observer)
+        self.skill_reference_recovery_share = float(skill_reference_recovery_share)
+        self.skill_practice_recovery_share=float(skill_practice_recovery_share)
+        from .live_skill_uphill import (UP_STAGE_NAMES, uphill_heights, practice_heights,
+                                       DISCOVERY_PROFILES, uphill_share_cap)
+        self.skill_uphill_heights=uphill_heights(skill_uphill_profile)
+        self.skill_uphill_practice_heights=practice_heights(skill_uphill_profile)
+        self.skill_uphill_profile=skill_uphill_profile
+        from .scaffold_school import PROFILES as scaffold_profiles
+        self.skill_scaffold_school=skill_uphill_profile in scaffold_profiles
+        share_cap=uphill_share_cap(skill_uphill_profile)
+        if (not np.isfinite([skill_uphill_reference_share,skill_uphill_practice_share]).all()
+                or not 0.<=skill_uphill_reference_share<=share_cap
+                or not 0.<=skill_uphill_practice_share<=share_cap
+                or (skill_uphill_practice_share and not skill_uphill_reference_share)
+                or skill_uphill_stage not in UP_STAGE_NAMES
+                or (skill_uphill_stage!='none' and not skill_uphill_practice_share)
+                or (skill_uphill_reference_share and (not live_skill_observer or
+                    not academy_stream or not stair_survival_curriculum or
+                    self.exam_fixture_steps is not None or stillness_birth_frac or
+                    terrain_step_max_m<max(self.skill_uphill_heights) or academy_height_cap_m<max(self.skill_uphill_heights)))):
+            raise ValueError('Invalid isolated uphill teaching configuration')
+        self.skill_uphill_reference_share=float(skill_uphill_reference_share)
+        self.skill_uphill_practice_share=float(skill_uphill_practice_share)
+        if self.skill_scaffold_school and not skill_uphill_practice_share:
+            raise ValueError('Scaffold school requires fixed practice worlds')
+        self.skill_uphill_stage=skill_uphill_stage
+        if skill_adaptive_uphill and (not skill_uphill_practice_share or skill_uphill_stage!='none'):
+            raise ValueError('Adaptive uphill needs practice and no static prerequisite stage')
+        if skill_uphill_profile in DISCOVERY_PROFILES and (skill_adaptive_uphill or skill_uphill_stage!='none'):
+            raise ValueError('Discovery practice and sentinel references have different heights; no paired tutor')
+        self.skill_adaptive_uphill=bool(skill_adaptive_uphill)
+        if skill_novice_fall_relief and (not skill_adaptive_uphill or skill_uphill_profile!='engagement'):
+            raise ValueError('Novice fall relief requires the adaptive engagement classroom')
+        self.skill_novice_fall_relief=bool(skill_novice_fall_relief)
         if science_gate_mode not in ("legacy","zero-only","off"):
             raise ValueError("Invalid v5051 gate mode")
         limits=dict(science_phase_lowcmd_scale=(0.,1.),
@@ -1176,6 +1278,21 @@ class EmuMJXEnv(TaskSampler):
         self.terrain_carpet=bool(terrain_carpet)
         self.terrain_carpet_prisms=bool(terrain_carpet_prisms)
         self.academy_stream=bool(academy_stream)
+        if type(stair_survival_curriculum) is not bool:
+            raise ValueError('stair survival teacher flag must be boolean')
+        if stair_survival_curriculum and not self.academy_stream:
+            raise ValueError('stair survival teacher requires streaming Academy')
+        if stair_survival_curriculum and science_step_finish_on_transfer:
+            raise ValueError(
+                'survival school cannot certify prematurely ended lessons')
+        if ordinary_step_cap_m is not None and (
+                not math.isfinite(ordinary_step_cap_m)
+                or not 0.001 <= ordinary_step_cap_m <= 0.08):
+            raise ValueError('ordinary signed step cap must be within 1..80mm')
+        if stair_survival_curriculum and ordinary_step_cap_m is None:
+            raise ValueError('stair survival teacher requires an explicit ordinary step cap')
+        self.stair_survival_curriculum=stair_survival_curriculum
+        self.ordinary_step_cap_m=ordinary_step_cap_m
         self.academy_height_cap_m=float(academy_height_cap_m)
         if (type(academy_course_episode_frames) is not int or
             not 700<=academy_course_episode_frames<=1500):
@@ -1398,6 +1515,17 @@ class EmuMJXEnv(TaskSampler):
         self.foot_bodies = jnp.asarray(self.ids['feet_bodies'], dtype=jnp.int32)
         self.bad_bodies = jnp.asarray(self.ids['bad_bodies'], dtype=jnp.int32)
         self.torso_id = int(self.ids['torso'])
+        if self.skill_scaffold_school:
+            from .robot_weight import robot_weight_audit
+            import json
+            self.scaffold_weight_audit=robot_weight_audit(self.mj_model,self.torso_id)
+            source_model=mujoco.MjModel.from_xml_path(self.robot_xml)
+            source_id=mujoco.mj_name2id(source_model,mujoco.mjtObj.mjOBJ_BODY,'torso')
+            source_audit=robot_weight_audit(source_model,source_id)
+            if not np.isclose(self.scaffold_weight_audit['robot_mass_kg'],source_audit['robot_mass_kg'],atol=1e-8,rtol=1e-7):
+                raise ValueError('Terrain compilation altered robot mass')
+            self.scaffold_weight_audit['source_robot_mass_kg']=source_audit['robot_mass_kg']
+            print('SCAFFOLD WEIGHT AUDIT '+json.dumps(self.scaffold_weight_audit,sort_keys=True),flush=True)
 
         # JIT compile per env-count.  This is the compile boundary that makes the
         # trainer fast after the first warm-up update.
@@ -1484,6 +1612,23 @@ class EmuMJXEnv(TaskSampler):
             raise ValueError('terrain exposure must be [0,1] and height must be [0, terrain_step_max_m]')
         packed = np.concatenate((packed, terrain))
         assert packed.shape[0] == TERRAIN_TASK_PARAM_DIM
+        # A neutral reset is also used by make_trainer to discover the
+        # observation shape. Missing entire teacher vectors mean uniform
+        # practice / zero credit, not an invalid all-zero distribution.
+        # Explicit partial vectors still fail rather than silently filling.
+        params = dict(params)
+        uphill_teacher=self.skill_adaptive_uphill or getattr(self,"transfer_school",False)
+        for prefix,enabled,default in (
+                ('skill_practice_weight_',self.skill_practice_recovery_share>0.,1./6),
+                ('skill_uphill_weight_',uphill_teacher,1./6),
+                ('skill_uphill_stage_',uphill_teacher,0.),
+                ('skill_uphill_bonus_',uphill_teacher,0.)):
+            names=[prefix+str(i) for i in range(6)]
+            present=[name in params for name in names]
+            if any(present) and not all(present):
+                raise ValueError('Incomplete teacher parameter vector: '+prefix)
+            if enabled and not any(present):
+                params.update({name:default for name in names})
         slope = np.asarray(
             [float(params.get(name, default))
              for name,default in UNIFIED_TERRAIN_FIELDS],dtype=np.float32)
@@ -1525,10 +1670,52 @@ class EmuMJXEnv(TaskSampler):
             np.any(slope[16:18]<.001) or
             np.any(slope[16:18]>self.academy_height_cap_m)):
             raise ValueError('Academy UP/DOWN lip frontiers exceed physical compiled cap')
+        if not np.isfinite(slope[18]) or not 0.<=slope[18]<=1.:
+            raise ValueError('Cross-specialty stair blend must be [0,1]')
+        clean=slope[19:25]
+        if (not np.isfinite(clean).all() or np.any(clean<0.) or
+                np.any(clean>1.) or clean[STEP]!=0.):
+            raise ValueError('Invalid clean refresher probabilities; STEP is protected')
+        if np.any(clean>0.):
+            if (self.exam_fixture_steps is not None or slope[6]!=1. or
+                    not np.isclose(focus_weights.sum(),1.,atol=1e-6) or
+                    np.dot(focus_weights,clean)>.05+1e-6):
+                raise ValueError('Clean refresher requires mature non-exam allocation within 5% budget')
+        practice=slope[25:31]
+        if (not np.isfinite(practice).all() or np.any(practice<0.) or
+                (self.skill_practice_recovery_share>0. and not np.isclose(practice.sum(),1.,atol=1e-6)) or
+                (self.skill_practice_recovery_share==0. and np.any(practice!=0.))):
+            raise ValueError('Invalid recovery practice distribution')
+        uw,us,ub=slope[31:37],slope[37:43],slope[43:49]
+        if uphill_teacher:
+            if (not np.isfinite(slope[31:49]).all() or np.any(uw<1./12-1e-6) or
+                    np.any(uw>7./12+1e-6) or not np.isclose(uw.sum(),1.,atol=1e-6) or
+                    not np.isin(us,range(6 if getattr(self,'transfer_school',False) or getattr(self,'skill_uphill_profile','ladder')=='engagement' else 4)).all() or not np.isin(ub,[0.,1.,2.,3.,4.]).all() or
+                    np.any((us==0.)!=(ub==0.))):
+                raise ValueError('Invalid adaptive uphill teacher packet')
+        elif np.any(slope[31:49]!=0.):
+            raise ValueError('Inactive uphill teacher packet must be zero')
         if not np.all(np.isfinite(slope[~np.isnan(slope)])):
             raise ValueError('invalid physical terrain override')
         packed=np.concatenate((packed,slope))
         assert packed.shape[0] == UNIFIED_TASK_PARAM_DIM
+        # Preserve historical packet shape/offsets outside registered profiles.
+        from .adaptive_scaffold import ADAPTIVE_PROFILES, KEY, pack_table
+        if getattr(self,'skill_uphill_profile','ladder') in ADAPTIVE_PROFILES:
+            if float(params.get('skill_scaffold_gain',0.))!=0.:
+                raise ValueError('Adaptive scaffold cannot use fixed gain')
+            return jnp.asarray(np.concatenate((packed,pack_table(params.get(KEY)))),dtype=jnp.float32)
+        if KEY in params:
+            raise ValueError('Adaptive scaffold table outside registered profile')
+        gain=float(params.get('skill_scaffold_gain',0.))
+        if not np.isfinite(gain) or not 0.<=gain<=1.:
+            raise ValueError('Invalid scaffold gain')
+        if getattr(self,'skill_scaffold_school',False):
+            if self.skill_uphill_profile=='scaffold-control' and gain!=0.:
+                raise ValueError('Control cannot receive assistance')
+            packed=np.concatenate((packed,np.asarray([gain],dtype=np.float32)))
+        elif gain!=0.:
+            raise ValueError('Scaffold gain outside registered school')
         return jnp.asarray(packed, dtype=jnp.float32)
 
     def reset(self, params: dict[str, float] | None = None):
@@ -1543,7 +1730,8 @@ class EmuMJXEnv(TaskSampler):
     def obs(self, state: EnvState):
         return state.hist.reshape((self.num_envs, self.obs_dim))
 
-    # ---------------- JAX-only implementation below ----------------
+    # --- One batched reset -> step -> truthful next-frame record -------------
+    # All below operate on JAX arrays; Python host bookkeeping lives in training.py.
 
     def _split_batch(self, keys, n: int):
         jax = self.jax
@@ -1571,9 +1759,11 @@ class EmuMJXEnv(TaskSampler):
         env_key, stagger_key = jax.random.split(key)
         state = self._reset_with_keys(jax.random.split(env_key, self.num_envs), params)
         step_i = jax.random.randint(stagger_key, (self.num_envs,), 0, self.max_episode_steps, dtype=jnp.int32)
-        return state._replace(step_i=step_i)
+        # Reference tasks get their complete physical time budget even at
+        # process birth; ordinary timeout staggering is unchanged.
+        return state._replace(step_i=jnp.where((state.skill_reference_id>=0)|(state.skill_uphill_id>=0),0,step_i))
 
-    def _step_impl(self, state: EnvState, action, params) -> StepOut:
+    def _step_impl(self, state: EnvState, action, params, diagnostic_force=None) -> StepOut:
         """Advance a control frame and publish a truthful PPO transition.
 
         Physics first; lesson timing second; then score the command visible
@@ -1583,7 +1773,26 @@ class EmuMJXEnv(TaskSampler):
         jnp = self.jnp
 
         # 1. The robot moves in the physical world.
-        physics = self._simulate_physics(state, action, params)
+        if getattr(self,'skill_scaffold_school',False):
+            if diagnostic_force is not None:
+                raise ValueError('Cannot combine exam and lesson force')
+            from .scaffold_school import lesson_force
+            bw=self.scaffold_weight_audit['nominal_robot_weight_n']
+            if self.skill_uphill_profile in ('scaffold-adaptive','scaffold-transfer'):
+                from .adaptive_scaffold import decode
+                up_gain,forward_gain=decode(jnp,state.skill_scaffold_birth_code)
+                gain=jnp.maximum(up_gain,forward_gain)
+                aid=lesson_force(jnp,state.skill_uphill_id,state.ep_len,state.data.qvel[:,0],
+                    state.cmd_target[:,0],up_gain,bw,forward_gain=forward_gain,position_x=state.data.qpos[:,0])
+            else:
+                gain=jnp.full_like(state.ep_len,params[UNIFIED_TASK_PARAM_DIM])
+                aid=lesson_force(jnp,state.skill_uphill_id,state.ep_len,state.data.qvel[:,0],
+                    state.cmd_target[:,0],params[UNIFIED_TASK_PARAM_DIM],bw)
+            physics=self._simulate_physics(state,action,params,lesson_aid=aid)
+        else:
+            physics = (self._simulate_physics(state, action, params)
+                       if diagnostic_force is None else self._simulate_physics(
+                           state, action, params, diagnostic_force=diagnostic_force))
         data = physics.data
         action = physics.action
         ctrl = physics.delivered_ctrl
@@ -1688,11 +1897,26 @@ class EmuMJXEnv(TaskSampler):
                     control_effort_weights(jnp,
                       jnp.where(state.specialist_active,state.focus_id,-1)))
                 if self.unified_capability_focus else None))
+        if self.skill_uphill_profile=='style-discovery':
+            from .rewards import remove_discovery_style_payments
+            reward,terms,style_removed=remove_discovery_style_payments(
+                jnp,reward,terms,state.skill_uphill_id)
+        else:
+            style_removed=jnp.zeros_like(reward)
         # Academy traverses a repeating physical ring up to its own timeout,
         # while ordinary roles keep their 700-frame episode clock.
         timeout=jnp.where(state.academy_active,
             state.ep_len+1>=self.academy_course_episode_frames,
             step_i>=self.max_episode_steps)
+        if self.skill_reference_recovery_share>0.:
+            from .live_skill_reference import SETTLE_DEADLINE_S
+            # Identical short first-life horizon for reference and practice.
+            # Ordinary lessons keep their full episode clocks.
+            reference_timeout=(state.ep_len+1)>=round(SETTLE_DEADLINE_S/CONTROL_DT)
+            timeout=jnp.where(state.skill_reference_id>=0,reference_timeout,timeout)
+        if self.skill_uphill_reference_share>0.:
+            from .live_skill_uphill import UP_FRAMES
+            timeout=jnp.where(state.skill_uphill_id>=0,state.ep_len+1>=UP_FRAMES,timeout)
         terminal_fail=jnp.logical_or(metrics['terminal']>.5,physics_diverged)
         terminal_or_timeout=jnp.logical_or(terminal_fail,timeout)
         academy=self._carpet_events(state,data,metrics,terminal_or_timeout,params)
@@ -1702,8 +1926,21 @@ class EmuMJXEnv(TaskSampler):
         # penalty points and drown out novice ascent/foothold discovery.
         # Preserve the proven 700-frame gait penalty economics; ages beyond
         # 700 naturally receive the original flat base penalty only.
-        reward,fall_payment=apply_early_fall_penalty(
-            reward,terminal_fail,episode_age_steps,self.max_episode_steps,xp=jnp)
+        # Relief is determined at birth by the teacher's existing stage
+        # and bonus, not by training age or a future success/failure.
+        if self.skill_novice_fall_relief:
+            from .rewards import novice_fall_scale
+            fall_scale=novice_fall_scale(jnp,state.skill_uphill_id,
+                state.skill_uphill_birth_stage,state.skill_uphill_birth_bonus,physics_diverged)
+            _,full_fall_payment=apply_early_fall_penalty(
+                reward,terminal_fail,episode_age_steps,self.max_episode_steps,xp=jnp)
+            reward,fall_payment=apply_early_fall_penalty(
+                reward,terminal_fail,episode_age_steps,self.max_episode_steps,xp=jnp,
+                penalty_scale=fall_scale)
+        else:
+            reward,fall_payment=apply_early_fall_penalty(
+                reward,terminal_fail,episode_age_steps,self.max_episode_steps,xp=jnp)
+            full_fall_payment=fall_payment
 
         ep_return = state.ep_return + reward
         ep_len = state.ep_len + 1.0
@@ -1768,7 +2005,9 @@ class EmuMJXEnv(TaskSampler):
         goal_foot_seen=state.academy_goal_foot_seen
         goal_stable_streak=state.academy_goal_stable_streak
         goal_completed=state.academy_goal_completed
-        if self.science_step_goal_weight > 0. or self.science_step_finish_on_transfer:
+        if (self.science_step_goal_weight > 0.
+                or self.science_step_finish_on_transfer
+                or self.stair_survival_curriculum):
             from .step_goal import (
                 arrival_quality, stable_arrival, short_climb_quality,
                 CLIMB_STABLE_FRAMES)
@@ -1802,7 +2041,12 @@ class EmuMJXEnv(TaskSampler):
                 goal_transfer_ready)
             strict=(strict & state.academy_active & step_focus &
                     ~terminal_fail & ~timeout)
-            strict=strict & (self.science_step_goal_weight>0.)
+            # The school trains a velocity-driven climber, NOT a robot
+            # with observable world-XY station keeping. Optional bounded
+            # progress shaping may stay on, but the strict parked-position
+            # goal payment is disabled for this teacher.
+            strict=(strict & (self.science_step_goal_weight>0.)
+                    & (not self.stair_survival_curriculum))
             goal_stable_streak,goal_new=stable_arrival(
                 jnp,strict,goal_stable_streak,goal_completed)
             goal_completed=goal_completed|goal_new
@@ -1832,7 +2076,10 @@ class EmuMJXEnv(TaskSampler):
                    8.*finish_new.astype(jnp.float32))
             reward=reward+bonus
             ep_return=ep_return+bonus
-            done=done | goal_new | finish_new
+            # The school's complete episode runs to natural timeout/fall.
+            # Other research teachers may retain an optional terminal
+            # precision-arrival reward; it never applies to this school.
+            done=done | (goal_new & (not self.stair_survival_curriculum)) | finish_new
         else:
             goal_new=jnp.zeros_like(done)
             finish_new=jnp.zeros_like(done)
@@ -1876,7 +2123,53 @@ class EmuMJXEnv(TaskSampler):
                 return jnp.where(mask, reset_val, step_val)
             return step_val
 
+        from .live_skill_reference import reference_progress
+        ref_streak,ref_settled=state.skill_reference_streak,state.skill_reference_settled
+        if self.skill_reference_recovery_share>0.:
+            ref_streak,ref_settled=reference_progress(jnp,state.skill_reference_id,
+                ref_streak,ref_settled,metrics,terminal_fail,(state.ep_len+1.)*CONTROL_DT)
+        stair_state=(state.skill_stair_approach_seen,state.skill_stair_contact_seen,
+            state.skill_stair_foot_streak,state.skill_stair_feet_seen,
+            state.skill_stair_traverse_streak,state.skill_stair_traversed)
+        if self.live_skill_observer:
+            from .live_skill_stairs import first_lip_progress
+            stair_rot=self._rotation_body_to_world(data)
+            stair_state=first_lip_progress(jnp,active=state.academy_active,
+                lip=state.academy_birth_lip_m,goal=state.academy_goal_xy,
+                xy=data.qpos[:,:2],heading=jnp.arctan2(stair_rot[:,1,0],stair_rot[:,0,0]),
+                metrics=metrics,top_feet=academy['skill_first_top_feet'],failed=terminal_fail,
+                approach_seen=stair_state[0],contact_seen=stair_state[1],
+                foot_streak=stair_state[2],feet_seen=stair_state[3],
+                traverse_streak=stair_state[4],traversed=stair_state[5],
+                controlled_mask=(state.skill_uphill_id>=0 if self.skill_uphill_profile in ('engagement','discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train','scaffold-adaptive','scaffold-transfer') else None),
+                world_vx=data.qvel[:,0])
+        progress=state.transfer_progress
+        if self.skill_uphill_reference_share>0.:
+            if getattr(self,"transfer_school",False):
+                from .transfer_school import advance
+                progress,credit=advance(jnp,progress,state.skill_uphill_id,
+                    state.skill_uphill_birth_stage,state.skill_uphill_birth_bonus,
+                    academy["skill_first_top_feet"],data.qpos[:,:2],data.qvel[:,0],
+                    jnp.arctan2(stair_rot[:,1,0],stair_rot[:,0,0]),
+                    metrics["gravity_z"],metrics["support"],metrics["bad_contact"],terminal_fail)
+            else:
+                from .live_skill_uphill import assigned_prerequisite_payment
+                credit=assigned_prerequisite_payment(jnp,state.skill_uphill_id,
+                    state.skill_uphill_birth_stage,state.skill_uphill_birth_bonus,
+                    state.skill_stair_feet_seen,stair_state[3],state.skill_stair_traversed,
+                    stair_state[5],terminal_fail,
+                    previous_approach=state.skill_stair_approach_seen,next_approach=stair_state[0],
+                    previous_contact=state.skill_stair_contact_seen,next_contact=stair_state[1])
+            reward=reward+credit
+            ep_return=ep_return+credit
+            terms={**terms,'uphill_prerequisite':credit}
         stepped = state._replace(
+            transfer_progress=progress,
+            skill_stair_approach_seen=stair_state[0],skill_stair_contact_seen=stair_state[1],
+            skill_stair_foot_streak=stair_state[2],skill_stair_feet_seen=stair_state[3],
+            skill_stair_traverse_streak=stair_state[4],skill_stair_traversed=stair_state[5],
+            skill_reference_streak=ref_streak,
+            skill_reference_settled=ref_settled,
             data=data,
             hist=hist,
             rng=physics.next_keys,
@@ -1953,6 +2246,42 @@ class EmuMJXEnv(TaskSampler):
             timeout=timeout, terminal_fail=terminal_fail, done=done,
             transition_active=transition_active,
             cmd_resampled=cmd_resampled, fall_payment=fall_payment)
+        if getattr(self,"transfer_school",False):
+            from .transfer_school import mixed_worlds
+            out_metrics["mixed_world"]=mixed_worlds(jnp,state.carpet_seed,state.academy_active,
+                state.skill_reference_id,state.clean_refresher_birth,state.cross_stair_birth)
+            out_metrics.update(transfer_phase=progress[1],transfer_turn=progress[3],transfer_paid=credit,
+                transfer_new=(progress[1]==5)&(state.transfer_progress[1]<5))
+        if self.skill_uphill_profile in ('engagement','discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train','scaffold-adaptive','scaffold-transfer'):
+            out_metrics['skill_total_reward']=jnp.nan_to_num(reward)
+            out_metrics['skill_full_fall_payment']=full_fall_payment
+            out_metrics['skill_fall_relief']=fall_payment-full_fall_payment
+            out_metrics['skill_physics_diverged']=physics_diverged.astype(jnp.float32)
+        if self.skill_uphill_profile in ('discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train','scaffold-adaptive','scaffold-transfer'):
+            out_metrics['skill_lift_command_m']=state.task[:,T.step_height]
+            out_metrics['skill_joint_limit_pressure']=metrics['joint_limit_pressure']
+            out_metrics['skill_tof_valid_fraction']=jnp.mean(
+                state.sensor_state.samples.terrain_valid[:,HISTORY_LEN-1-self.tof_delay_frames,:].astype(jnp.float32),axis=1)
+            out_metrics['skill_style_removed']=style_removed
+        if getattr(self,'skill_scaffold_school',False):
+            # Check actual applied wrench before auto-reset/terrain relocation.
+            actual=physics.data.xfrc_applied[:,self.torso_id,:]
+            expected=jnp.concatenate((physics.push_force+aid,jnp.zeros_like(aid)),axis=1)
+            error=jnp.linalg.norm(actual-expected,axis=1)/bw
+            out_metrics['skill_scaffold_gain']=gain
+            if self.skill_uphill_profile in ('scaffold-adaptive','scaffold-transfer'):
+                out_metrics['skill_scaffold_birth_code']=state.skill_scaffold_birth_code
+                out_metrics['skill_scaffold_pre_x']=state.data.qpos[:,0]
+                if self.skill_uphill_profile=='scaffold-transfer':
+                    out_metrics['skill_transfer_birth_variant']=state.skill_transfer_birth_variant
+                    out_metrics['skill_transfer_pre_y']=state.data.qpos[:,1]
+                    out_metrics['skill_transfer_pre_qw']=state.data.qpos[:,3]
+                    out_metrics['skill_transfer_pre_qz']=state.data.qpos[:,6]
+            out_metrics['skill_scaffold_x_bw']=aid[:,0]/bw
+            out_metrics['skill_scaffold_z_bw']=aid[:,2]/bw
+            out_metrics['skill_scaffold_wrench_error_bw']=jnp.where(physics.diverged,0.,error)
+            out_metrics['skill_scaffold_new_traversal']=((state.skill_uphill_id>=6)&
+                ~state.skill_stair_traversed&stepped.skill_stair_traversed&~terminal_fail).astype(jnp.float32)
         return StepOut(
             new_state, jnp.nan_to_num(obs), jnp.nan_to_num(bootstrap_obs), jnp.nan_to_num(reward), done.astype(jnp.float32),
             # Defense in depth: the rollback above is the real fix for
@@ -2012,6 +2341,31 @@ class EmuMJXEnv(TaskSampler):
                       (academy_relative_height<=1.05))
         academy_easy=((academy_relative_height>=.36) &
                       (academy_relative_height<.68))
+        # V2 SAFE ASCENT, honest FIRST-LIFE episode evidence. Anchor the
+        # difficulty band to the PHYSICALLY MEASURED FIRST birth lip and its
+        # birth frontier. Do not classify a later approach, a newer frontier,
+        # or a single foothold as a survived stair trial. A real terminal
+        # fall is the only failure; reaching timeout upright is survival.
+        safe_ascent_first_up = (
+            done & state.academy_active & (state.skill_uphill_id<0) &
+            (state.academy_birth_lip_m > .0015) &
+            (state.academy_birth_frontier_m >= .003) &
+            # An episode generated before a frontier expansion may finish
+            # afterward. Count only births at the CURRENT up frontier,
+            # never let easy old lessons qualify a harder new height.
+            (jnp.abs(state.academy_birth_frontier_m -
+                     params[P.academy_height_up_m]) <= .00020))
+        safe_ascent_birth_ratio = (
+            state.academy_birth_lip_m /
+            jnp.maximum(state.academy_birth_frontier_m, .001))
+        safe_ascent_bands = (
+            ('near', safe_ascent_first_up &
+             (safe_ascent_birth_ratio >= .78) &
+             (safe_ascent_birth_ratio <= 1.05)),
+            ('easy', safe_ascent_first_up &
+             (safe_ascent_birth_ratio >= .36) &
+             (safe_ascent_birth_ratio < .68)),
+        )
         terrain_up=terrain_active & (ordinary_lip>0.)
         terrain_down=terrain_active & (ordinary_lip<0.)
         # Step severity is measured from physical shared-edge contacts,
@@ -2143,7 +2497,49 @@ class EmuMJXEnv(TaskSampler):
             'terrain_episode_attempt': (done & terrain_active).astype(jnp.float32),
             'terrain_episode_success': (timeout & ~terminal_fail & terrain_active & terrain_crossed).astype(jnp.float32),
             'terrain_cross_new':terrain_cross_new.astype(jnp.float32),
+            # First-lip outcome at episode closure; source-pinned V2 tutor
+            # consumes only if enabled. No reward, 360-obs or reset changes.
+            **{f'safe_ascent_{band}_{outcome}_up':(
+                cohort & condition).astype(jnp.float32)
+                for band,cohort in safe_ascent_bands
+                for outcome,condition in (
+                    ('attempts',jnp.ones_like(done,dtype=jnp.bool_)),
+                    ('survived',~terminal_fail),
+                    # FIRST-LIP arming alone proves only ONE upper foot.
+                    # Each foot must independently earn five real upper-tile
+                    # support frames before the birth has a full transfer.
+                    # No precise 60cm parked position or later lip credit.
+                    ('crossed',stepped.academy_goal_transfer_ready),
+                    # Graduation additionally requires the same episode
+                    # to survive until its natural timeout.
+                    ('safe_crossed',stepped.academy_goal_transfer_ready &
+                                    ~terminal_fail))},
             'academy_active':state.academy_active.astype(jnp.float32),
+            # Episode-local cross-specialty stair assignment is preserved
+            # through the same real first-life physics as normal roles.
+            'cross_stair_birth':state.cross_stair_birth.astype(jnp.float32),
+            'cross_stair_episodes':(
+                done & state.cross_stair_birth).astype(jnp.float32),
+            'cross_stair_survived':(
+                done & state.cross_stair_birth & ~terminal_fail).astype(jnp.float32),
+            **{f'cross_stair_{name}_episodes':(
+                done & state.cross_stair_birth & (state.focus_id==idx)
+                ).astype(jnp.float32)
+                for idx,name in enumerate(
+                    ('command','resilience','slope','step','transition','control'))},
+            **{f'cross_stair_{name}_survived':(
+                done & state.cross_stair_birth & (state.focus_id==idx)
+                & ~terminal_fail).astype(jnp.float32)
+                for idx,name in enumerate(
+                    ('command','resilience','slope','step','transition','control'))},
+            'clean_refresher_birth':state.clean_refresher_birth.astype(jnp.float32),
+            **{f'clean_refresher_{name}_{kind}':(
+                done & state.clean_refresher_birth & (state.focus_id==idx)
+                & condition).astype(jnp.float32)
+                for idx,name in enumerate(
+                    ('command','resilience','slope','step','transition','control'))
+                for kind,condition in (('episodes',jnp.ones_like(done,dtype=jnp.bool_)),
+                                       ('survived',~terminal_fail))},
             'academy_lip_index':academy['lip_index'].astype(jnp.float32),
             'academy_lip_height_m':academy['height_m'],
             'academy_verdict_lip_height_m':academy_verdict_height,
@@ -2163,7 +2559,7 @@ class EmuMJXEnv(TaskSampler):
                 (jnp.abs(state.academy_birth_lip_m)>.0015),
                 academy['attempt_new']).astype(jnp.float32),
             **{f'academy_{band}_{outcome}_{direction}':
-                (band_mask & verdict &
+                (band_mask & verdict & (state.skill_uphill_id<0) &
                  direction_mask).astype(jnp.float32)
                 for band,band_mask in (('near',academy_near),
                                        ('easy',academy_easy))
@@ -2197,11 +2593,35 @@ class EmuMJXEnv(TaskSampler):
             # their ordinary position_xy sample is PRE-step and misses
             # the last frame when goal completion ends the episode.
             'physical_position_xy_after_step':data.qpos[:,:2],
+            **({'skill_world_vx_after_step':data.qvel[:,0]} if self.live_skill_observer else {}),
             'physical_heading_rad_after_step':jnp.arctan2(
                 self._rotation_body_to_world(data)[:,1,0],
                 self._rotation_body_to_world(data)[:,0,0]),
             'academy_goal_sequential_feet_ready':(
                 stepped.academy_goal_transfer_ready).astype(jnp.float32),
+            # Fixed reference births are not evidence for the ordinary
+            # governor's moving recovery frontier, although PPO sees them.
+            'regime_steady_frontier':metrics['regime_steady_frontier'] *
+                (state.skill_uphill_id<0).astype(jnp.float32),
+            'regime_resilience_frontier':metrics['regime_resilience_frontier'] *
+                (state.skill_reference_id<0).astype(jnp.float32),
+            'skill_reference_id':state.skill_reference_id,
+            'skill_uphill_id':state.skill_uphill_id,
+            'skill_uphill_birth_stage':state.skill_uphill_birth_stage,
+            'skill_uphill_birth_bonus':state.skill_uphill_birth_bonus,
+            'skill_birth_vx_error':state.skill_birth_vx_error,
+            'skill_birth_vy_error':state.skill_birth_vy_error,
+            'skill_reference_settled':(done & stepped.skill_reference_settled).astype(jnp.float32),
+            'skill_first_birth_lip_m':state.academy_birth_lip_m,
+            **({
+                'skill_stair_approach':(done & stepped.skill_stair_approach_seen).astype(jnp.float32),
+                'skill_stair_first_contact':(done & stepped.skill_stair_contact_seen).astype(jnp.float32),
+                'skill_stair_first_support':(done & jnp.any(stepped.skill_stair_feet_seen,axis=1)).astype(jnp.float32),
+                'skill_stair_each_foot_five':(done & jnp.all(stepped.skill_stair_feet_seen,axis=1)).astype(jnp.float32),
+                'skill_stair_traversed':(done & stepped.skill_stair_traversed).astype(jnp.float32),
+            } if self.live_skill_observer else {}),
+            'skill_first_goal_completed':(done & state.academy_active &
+                stepped.academy_goal_completed).astype(jnp.float32),
             'academy_episode_attempt':(done & state.academy_active).astype(jnp.float32),
             # Separate first-tile proof gates at EPISODE END. These are
             # read-only diagnostics, not actor observations or reward flags.
@@ -2261,7 +2681,7 @@ class EmuMJXEnv(TaskSampler):
         return out_metrics
 
     # ---- Physics and the actuators' actual delivered forces ----
-    def _simulate_physics(self, state: EnvState, action, params) -> PhysicalFrame:
+    def _simulate_physics(self, state: EnvState, action, params, diagnostic_force=None, lesson_aid=None) -> PhysicalFrame:
         """Deliver the last servo target, apply pushes, and advance MJX.
 
         Returns post-step finite physics, event-specific RNG keys and the next
@@ -2311,7 +2731,7 @@ class EmuMJXEnv(TaskSampler):
                                       jnp.logical_and(state.ep_len >= 5.0, state.ep_len < 6.0))
         random_start = jnp.logical_and(jnp.logical_not(push_active),
                                        push_roll < (PUSH_PROB_PER_STEP * resilience_frac))
-        should_start = jnp.where(probe_enabled, probe_start, random_start)
+        should_start = jnp.where(probe_enabled, probe_start, random_start) & (state.skill_reference_id<0)
         random_push_angle = jax.vmap(lambda k: jax.random.uniform(k, (), minval=0.0, maxval=2.0 * jnp.pi))(angle_key)
         probe_push_angle = (2.0 * jnp.pi / 8.0) * jnp.mod(self.env_index.astype(jnp.int32), 8).astype(jnp.float32)
         push_angle = jnp.where(probe_enabled, probe_push_angle, random_push_angle)
@@ -2326,6 +2746,16 @@ class EmuMJXEnv(TaskSampler):
                                 jnp.where(push_active[:, None], state.push_force, 0.0))
         push_steps_left = jnp.where(should_start, push_dur, jnp.maximum(0.0, state.push_steps_left.astype(jnp.float32) - 1.0)).astype(jnp.int32)
         xfrc = jnp.zeros_like(data.xfrc_applied).at[:, self.torso_id, 0:3].set(push_force)
+        if diagnostic_force is not None:
+            # Frozen exact-fixture diagnostic only. Ordinary training and
+            # historical exam calls omit this argument. No target changes.
+            if self.exam_fixture_steps is None or diagnostic_force.shape!=(self.num_envs,3):
+                raise ValueError("Diagnostic force requires exact fixture and [world,3]")
+            xfrc=xfrc.at[:,self.torso_id,:3].add(diagnostic_force)
+        if lesson_aid is not None:
+            if not (self.skill_scaffold_school) or self.exam_fixture_steps is not None or lesson_aid.shape!=(self.num_envs,3):
+                raise ValueError('Lesson force outside registered practice school')
+            xfrc=xfrc.at[:,self.torso_id,:3].add(lesson_aid)
         data = data.replace(xfrc_applied=xfrc)
 
         dynamic_model=self._carpet_dynamic_model(state.carpet_hfields)
@@ -2370,7 +2800,7 @@ class EmuMJXEnv(TaskSampler):
         z = w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2
         return jnp.stack([w, x, y, z], axis=-1)
 
-    def _birth_physics(self, data, task, params, keys, carryover_qvel):
+    def _birth_physics(self, data, task, params, keys, carryover_qvel, reference_id=None):
         """Create the physical initial pose/velocity for one sampled lesson.
 
         RESILIENCE samples a larger disturbance than ordinary practice;
@@ -2485,6 +2915,8 @@ class EmuMJXEnv(TaskSampler):
             trans_frac = (TRANSITION_HOLD_MAX_S - min_hold_s) / (TRANSITION_HOLD_MAX_S - TRANSITION_HOLD_MIN_S)
             carry_prob = trans_frac * CARRYOVER_MAX_PROB
             do_carry = jax.vmap(lambda k: jax.random.uniform(k, ()))(carry_keys) < carry_prob
+            if reference_id is not None:
+                do_carry=do_carry & (reference_id<0)
             qvel = jnp.where(do_carry[:, None], carryover_qvel, qvel)
         return data.replace(qpos=qpos, qvel=qvel)
 
@@ -2668,7 +3100,7 @@ class EmuMJXEnv(TaskSampler):
         task=task.at[:,T.birth_resilience_d].set(birth)
         return task,active
 
-    # ---- Teacher-only physical terrain placement at episode birth ----
+    # --- New lesson births and physical rolling-tile reset ------------------
     def _academy_birth(self, keys, params, focus_id,
                        specialist_active, athletic_rehearsal):
         """Assign a real prism STEP cohort; old three-slab bodies are gone.
@@ -2695,7 +3127,7 @@ class EmuMJXEnv(TaskSampler):
         return model
 
     def _carpet_birth(self,data,keys,params,focus_id,specialist_active,
-                      task,birth_root_z,academy_active):
+                      task,birth_root_z,academy_active,reference_id=None,uphill_id=None):
         """The same four real triangle-pair tiles for ALL six roles.
 
         A foundation episode has zero terrain difficulty. Every specialist
@@ -2716,11 +3148,55 @@ class EmuMJXEnv(TaskSampler):
         down=jnp.where(academy,params[P.academy_height_down_m],
                            jnp.maximum(params[P.terrain_height_m],
                                        params[P.academy_height_down_m]))
+        # The ordinary envelope previously inherited max(terrain,Academy)
+        # and therefore bypassed the claimed 40mm school safety ceiling
+        # whenever Academy had earned 55mm. Enforce it in actual births.
+        up,down=school_step_envelope(
+            jnp,academy,up,down,self.ordinary_step_cap_m)
         slope,up,down=carpet_role_envelope(
             jnp,focus_id,specialist_active,task[:,T.athletic_rehearsal],
             params[P.slope_max_deg],up,down,academy,
-            params[P.slope_exposure],params[P.terrain_exposure],seeds)
+            params[P.slope_exposure],params[P.terrain_exposure],seeds,
+            cross_stair_blend=params[P.cross_stair_blend])
+        cross_stair_birth=carpet_cross_stair_assignment(
+            jnp,focus_id,specialist_active,task[:,T.athletic_rehearsal],
+            seeds,params[P.cross_stair_blend])
+        # New independent RNG salt: no changes to historical birth draws.
+        clean_probs=params[P.clean_refresher_prob_command:P.clean_refresher_prob_control+1]
+        clean_draw=jax.vmap(lambda k:jax.random.uniform(
+            jax.random.fold_in(k,50417),(),dtype=jnp.float32))(keys)
+        clean_birth=clean_refresher_assignment(
+            jnp,focus_id,specialist_active,task[:,T.athletic_rehearsal],
+            academy,clean_draw,clean_probs)
+        if self.exam_fixture_steps is not None:
+            clean_birth=jnp.zeros_like(clean_birth)
+        slope,up,down,cross_stair_birth=clean_refresher_terrain(
+            jnp,focus_id,clean_birth,slope,up,down,cross_stair_birth)
+        if self.stair_survival_curriculum:
+            # Keep a 24s first-UP lesson within the demonstrated UP
+            # physical band; independently earned tall DOWN belongs
+            # to DOWN-first births, not this uphill graduation verdict.
+            up,down=carpet_school_course_limits(
+                jnp,seeds,
+                jnp.floor(data.qpos[:,0]/CARPET_TILE_M).astype(jnp.int32),
+                academy,up,down)
+        if reference_id is not None:
+            reference=reference_id>=0
+            slope,up,down=(jnp.where(reference,0.,x) for x in (slope,up,down))
+            cross_stair_birth=cross_stair_birth & ~reference
+            clean_birth=clean_birth & ~reference
+        if getattr(self,"transfer_school",False):
+            from .transfer_school import mixed_worlds, varied_envelope
+            mask=mixed_worlds(jnp,seeds,academy,reference_id,clean_birth,cross_stair_birth)
+            slope,up,down=varied_envelope(jnp,seeds,mask,slope,up,down)
         xprof,yprof=carpet_make_profiles(jnp,seeds,up,down)
+        if self.skill_uphill_reference_share>0.:
+            from .live_skill_uphill import assigned_height
+            exact=uphill_id>=0
+            xp,yp=carpet_exam_lip_profiles(jnp,assigned_height(jnp,uphill_id,self.skill_uphill_heights,self.skill_uphill_practice_heights))
+            xprof=jnp.where(exact[:,None],xp,xprof)
+            yprof=jnp.where(exact[:,None],yp,yprof)
+            slope,up,down=(jnp.where(exact,0.,v) for v in (slope,up,down))
         if self.exam_fixture_steps is not None:
             # No sampled ±X sign, jitter or extra lip. Exact 1m seam,
             # optional continuous signed grade, unchanged real colliders.
@@ -2729,6 +3205,9 @@ class EmuMJXEnv(TaskSampler):
             up=jnp.zeros_like(up)
             down=jnp.zeros_like(down)
             slope=jnp.zeros_like(slope)
+        if getattr(self,"trail",None) is not None:
+            xprof=self.trail["profile"]
+            slope=self.trail["grade"]
         xy=jnp.floor(data.qpos[:,:2]/CARPET_TILE_M).astype(jnp.int32)
         window=carpet_midpoint_anchor(jnp,data.qpos[:,:2])
         centers,heights,_=carpet_generate_window(
@@ -2755,6 +3234,8 @@ class EmuMJXEnv(TaskSampler):
             carpet_hfields=heights,carpet_center=window,carpet_seed=seeds,
             carpet_xprofile=xprof,carpet_yprofile=yprof,
             carpet_up=up,carpet_down=down,carpet_slope=slope,
+            cross_stair_birth=cross_stair_birth,
+            clean_refresher_birth=clean_birth,
             carpet_confirmed=xy,
             carpet_seen_cells=visited,
             carpet_seen_write=jnp.ones((self.num_envs,),dtype=jnp.int32))
@@ -2861,6 +3342,12 @@ class EmuMJXEnv(TaskSampler):
 
     def _reset_with_keys(self, keys, params, carryover_qvel=None,
                          reset_mask=None):
+        """Reset only selected worlds with independent keys and saved teacher packets.
+
+        Shares the same physical birth process as _reset_impl; a terminating
+        world can enter its next episode without resetting its neighbours.
+        Do not change split-key order: it is part of exact seeded lessons.
+        """
         # Same as reset_impl but accepts a key per env so done envs can be reset inside jit.
         # carryover_qvel, when given, is the just-ended episode's actual
         # final qvel (already rolled back to finite by _step_impl's
@@ -2899,24 +3386,60 @@ class EmuMJXEnv(TaskSampler):
             task=task.at[:,T.regime].set(jnp.where(still,0.,task[:,T.regime]))
             focus_id=jnp.where(still,CONTROL,focus_id)
             specialist_active=jnp.where(still,False,specialist_active)
+        from .live_skill_reference import reference_assignment, reference_task, reference_velocity
+        reference_id=reference_assignment(jax,jnp,keys,focus_id==RESILIENCE,
+            specialist_active,task[:,T.athletic_rehearsal],params[P.specialist_mix],
+            self.skill_reference_recovery_share,self.skill_practice_recovery_share,
+            params[P.skill_practice_weight_0:P.skill_practice_weight_5+1])
+        academy_active=self._academy_birth(keys,params,focus_id,specialist_active,
+            task[:,T.athletic_rehearsal])
+        from .live_skill_uphill import uphill_assignment,uphill_task,UP_APPROACH_M,birth_credit,UP_STAGE_NAMES,assigned_speed,assigned_lift
+        uphill_teacher=self.skill_adaptive_uphill or getattr(self,"transfer_school",False)
+        uphill_id=uphill_assignment(jax,jnp,keys,academy_active,params[P.specialist_mix],
+            self.skill_uphill_reference_share,self.skill_uphill_practice_share,
+            params[P.skill_uphill_weight_0:P.skill_uphill_weight_5+1] if uphill_teacher else None)
+        if uphill_teacher:
+            stages=params[P.skill_uphill_stage_0:P.skill_uphill_stage_5+1]
+            bonuses=params[P.skill_uphill_bonus_0:P.skill_uphill_bonus_5+1]
+        else:
+            stage=UP_STAGE_NAMES.index(self.skill_uphill_stage)
+            stages=jnp.full((6,),stage,dtype=jnp.int32)
+            bonuses=jnp.full((6,),4. if stage else 0.,dtype=jnp.float32)
+        uphill_stage,uphill_bonus=birth_credit(jnp,uphill_id,stages,bonuses)
+        if getattr(self,"trail_school",False):
+            from .transfer_school import assign_stage
+            draw=jax.vmap(lambda k:jax.random.uniform(jax.random.fold_in(k,50629),()))(keys)
+            uphill_stage,uphill_bonus=assign_stage(jnp,uphill_id,uphill_stage,draw)
+        scaffold_code=jnp.full(uphill_id.shape,-1,dtype=jnp.int32)
+        if self.skill_uphill_profile in ('scaffold-adaptive','scaffold-transfer'):
+            from .adaptive_scaffold import birth_code
+            draw=jax.vmap(lambda k:jax.random.uniform(jax.random.fold_in(k,50617),()))(keys)
+            scaffold_code=birth_code(jnp,uphill_id,draw,params[UNIFIED_TASK_PARAM_DIM:])
+        if self.skill_uphill_reference_share>0.:
+            task=uphill_task(jnp,task,T,uphill_id,self.vx_hi_max,self.phase_speed_gain,
+                speed=assigned_speed(jax,jnp,keys,uphill_id,self.skill_uphill_profile,
+                    getattr(self,'skill_uphill_practice_speeds',(.10,.16,.25))),
+                lift=assigned_lift(jax,jnp,keys,uphill_id,'lift-discovery' if getattr(self,'movement_lab_lift',False) else self.skill_uphill_profile))
+        if self.skill_reference_recovery_share>0.:
+            task=reference_task(jnp,task,T,reference_id,self.vx_hi_max,self.phase_speed_gain)
         data = self._birth_physics(
             data, task, params,
             (noise_keys, vnoise_keys, tilt_keys, pos_keys, angvel_keys,
              linvel_keys, joint_keys, carry_keys),
-            carryover_qvel,
+            carryover_qvel,jnp.maximum(reference_id,uphill_id),
         )
+        if self.skill_reference_recovery_share>0.:
+            data=data.replace(qvel=reference_velocity(jnp,data.qvel,reference_id))
         if self.exam_fixture_steps is not None:
-            # Every frozen trial begins 22cm before the first real seam,
+            # Standard trials start 22cm before the seam. Gen2 varies the run-up,
             # centred in Y. Kicks are velocity initial conditions, not
             # phantom impulses/reward flags. Non-exam births unaffected.
-            qpos=data.qpos.at[:,0].set(CARPET_TILE_M-.22).at[:,1].set(.5*CARPET_TILE_M)
+            distance_m=.22 if self.gen2_probe is None else self.probe_distance
+            qpos=data.qpos.at[:,0].set(CARPET_TILE_M-distance_m).at[:,1].set(.5*CARPET_TILE_M)
             qvel=data.qvel.at[:,0].add(self.exam_fixture_kicks)
             data=data.replace(qpos=qpos,qvel=qvel)
         # One episode-local collision course. The standard flat path above
         # is bitwise untouched whenever terrain_step_max_m is zero.
-        academy_active=self._academy_birth(
-            keys,params,focus_id,specialist_active,
-            task[:,T.athletic_rehearsal])
         if self.science_step_approach_m > 0.:
             # Academic stair nursery: Academy-only births land a fixed safe
             # distance BEFORE the next authentic 1m prism seam. The
@@ -2929,10 +3452,29 @@ class EmuMJXEnv(TaskSampler):
                 jnp,data.qpos[:,0],self.science_step_approach_m)
             data=data.replace(qpos=data.qpos.at[:,0].set(
                 jnp.where(academy_active,near_x,data.qpos[:,0])))
+        transfer_variant=jnp.full(uphill_id.shape,-1,dtype=jnp.int32)
+        if self.skill_uphill_reference_share>0.:
+            fixed=uphill_id>=0
+            qpos=data.qpos.at[:,0].set(jnp.where(fixed,CARPET_TILE_M-UP_APPROACH_M,data.qpos[:,0]))
+            qpos=qpos.at[:,1].set(jnp.where(fixed,.5*CARPET_TILE_M,qpos[:,1]))
+            if self.skill_uphill_profile=='scaffold-transfer':
+                from .scaffold_transfer import assign_variant, variant_geometry
+                draw=jax.vmap(lambda k:jax.random.uniform(jax.random.fold_in(k,50621),()))(keys)
+                choice=jax.vmap(lambda k:jax.random.randint(jax.random.fold_in(k,50622),(),1,27))(keys)
+                transfer_variant=assign_variant(jnp,uphill_id,draw,choice)
+                approaches=getattr(self,'skill_transfer_approaches',(.18,.22,.28))
+                distance,offset,yaw=variant_geometry(jnp,transfer_variant,approaches)
+                varied=transfer_variant>0
+                qpos=qpos.at[:,0].set(jnp.where(transfer_variant>=0,CARPET_TILE_M-distance,qpos[:,0]))
+                qpos=qpos.at[:,1].set(jnp.where(varied,.5*CARPET_TILE_M+offset,qpos[:,1]))
+                half=yaw*jnp.pi/360.
+                qyaw=jnp.stack((jnp.cos(half),jnp.zeros_like(half),jnp.zeros_like(half),jnp.sin(half)),axis=-1)
+                qpos=qpos.at[:,3:7].set(jnp.where(varied[:,None],self._quat_mul(qyaw,qpos[:,3:7]),qpos[:,3:7]))
+            data=data.replace(qpos=qpos)
         birth_root_z=data.qpos[:,2]
         data,carpet=self._carpet_birth(
             data,keys,params,focus_id,specialist_active,task,
-            birth_root_z,academy_active)
+            birth_root_z,academy_active,reference_id,uphill_id)
         ctrl = data.ctrl
         ctrl = ctrl.at[:, :ACTION_DIM].set(self.home_target)
         data = data.replace(ctrl=ctrl)
@@ -3003,6 +3545,25 @@ class EmuMJXEnv(TaskSampler):
             cmd_vx_reward_history=jnp.zeros((self.num_envs,25),dtype=jnp.float32),
             vx_reward_count=izeros,
             academy_active=academy_active,
+            cross_stair_birth=carpet['cross_stair_birth'],
+            clean_refresher_birth=carpet['clean_refresher_birth'],
+            skill_reference_id=reference_id,
+            skill_birth_vx_error=data.qvel[:,0]-task[:,T.vx],
+            skill_birth_vy_error=data.qvel[:,1]-task[:,T.vy],
+            skill_reference_streak=izeros,
+            skill_reference_settled=jnp.zeros((self.num_envs,),dtype=jnp.bool_),
+            skill_uphill_id=uphill_id,
+            skill_uphill_birth_stage=uphill_stage,skill_uphill_birth_bonus=uphill_bonus,
+            skill_scaffold_birth_code=scaffold_code,
+            skill_transfer_birth_variant=transfer_variant,
+            transfer_progress=(jnp.zeros((self.num_envs,2),dtype=jnp.int32),izeros,izeros,
+                               jnp.zeros((self.num_envs,),dtype=jnp.bool_)) if getattr(self,"transfer_school",False) else (),
+            skill_stair_approach_seen=jnp.zeros((self.num_envs,),dtype=jnp.bool_),
+            skill_stair_contact_seen=jnp.zeros((self.num_envs,),dtype=jnp.bool_),
+            skill_stair_foot_streak=jnp.zeros((self.num_envs,2),dtype=jnp.int32),
+            skill_stair_feet_seen=jnp.zeros((self.num_envs,2),dtype=jnp.bool_),
+            skill_stair_traverse_streak=izeros,
+            skill_stair_traversed=jnp.zeros((self.num_envs,),dtype=jnp.bool_),
             academy_lip_index=izeros,
             academy_streak=izeros,
             academy_crossings=izeros,
@@ -3051,7 +3612,7 @@ class EmuMJXEnv(TaskSampler):
     def _rotation_body_to_world(self, data):
         return data.xmat[:, self.torso_id, :].reshape((self.num_envs, 3, 3))
 
-    # ---- Sensor simulation and delayed deployable observations ----
+    # --- Real sensor timing, sample delay and deployable input packets ------
     def _body_packets(self, data):
         jnp = self.jnp
         R = self._rotation_body_to_world(data)
@@ -3085,6 +3646,14 @@ class EmuMJXEnv(TaskSampler):
             jnp,data,self.carpet_mocap_ids,carpet_heights,
             origin,surface_rays,prism_bottom_depth_m=PRISM_DEPTH_M)
         terrain_t=all_t[:,:16] if include_downward_depth else all_t
+        if self.gen2_probe is not None:
+            from .gen2 import shadow_positions
+            pos=shadow_positions(jnp,data.mocap_pos,self.carpet_mocap_ids,self.probe_delta)
+            # Recast from this world's own live pose. Never move physical contacts,
+            # borrow another robot's pose, or alter ray 17 (optical flow).
+            shadow=carpet_ray_surface(jnp,data.replace(mocap_pos=pos),self.carpet_mocap_ids,
+                carpet_heights,origin,ray,prism_bottom_depth_m=PRISM_DEPTH_M)
+            terrain_t=jnp.where(self.probe_delta[:,None]!=0.,shadow,terrain_t)
         foot_ids = jnp.asarray(self.ids['foot_geoms'],dtype=jnp.int32)
         foot_centres = data.geom_xpos[:,foot_ids,:]
         diff = origin[:,None,:]-foot_centres
@@ -3418,7 +3987,16 @@ class EmuMJXEnv(TaskSampler):
                            lip & jnp.all(root==attempted_target,axis=1))
         first_cross_verified=(state.terrain_first_cross_verified |
                               first_target_paid)
+        first_top_feet=jnp.zeros_like(foot_cell[:,:,0],dtype=jnp.bool_)
+        if self.live_skill_observer:
+            goal_cell=jnp.floor(state.academy_goal_xy/CARPET_TILE_M).astype(jnp.int32)
+            goal_slot=jnp.mod(goal_cell[:,0],2)+2*jnp.mod(goal_cell[:,1],2)
+            goal_pairs=jnp.take_along_axis(top_contacts_by_tile,
+                jnp.broadcast_to(goal_slot[:,None,None],(self.num_envs,1,2)),axis=1)[:,0,:]
+            first_top_feet=(goal_pairs & healthy[:,None] &
+                            jnp.all(foot_cell==goal_cell[:,None,:],axis=2))
         return dict(
+            skill_first_top_feet=first_top_feet,
             confirmed_tile=jnp.where(confirmed[:,None],root,previous),
             seen_cells=seen_cells,seen_write=seen_write,
             lip_index=state.academy_lip_index+
@@ -3469,8 +4047,7 @@ class EmuMJXEnv(TaskSampler):
                 moved&fresh&shared_lip,rise,zero),
             completed=false)
 
-    # ---- Teacher/evaluator-only supported crossing evidence ----
-    # ---- Physical facts for reward and report, not hidden actor inputs ----
+    # --- Truthful reward and evaluation facts (never extra actor inputs) ----
     def _metrics(self, data, task, action, prev_action, phase, prev_foot_pos,
                  carpet_heights=None):
         """Measure physical facts (not a score or the deployable actor packet).

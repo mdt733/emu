@@ -2,6 +2,7 @@
 # Quick source sanity by default; full test suite only when explicitly asked.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+export EMU_PHYSICAL_PROFILE=h40-spring-only
 case "${1:---quick}" in
   --quick) FULL=0 ;;
   --full) FULL=1 ;;

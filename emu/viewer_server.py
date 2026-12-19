@@ -268,9 +268,9 @@ def read_terrain_training_snapshot(root: Path) -> dict:
 
 def sensor_lab_robot_xml() -> str:
     """Use the exact trainer h40 morphology; no viewer-only geometry."""
-    from .physical_variants import generate_xml
+    from .physical_variants import generate_xml, selected_profile
     source = (Path(__file__).resolve().parent / 'robot.xml').read_text(encoding='utf-8')
-    return generate_xml(source, 'h40')
+    return generate_xml(source, selected_profile())
 
 
 def make_sensor_lab_bundle() -> bytes:

@@ -27,6 +27,11 @@ FOUNDATION_STEPS = 20_000_000
 ROLLOUT_STEPS = 32
 PPO_EPOCHS = 4
 PPO_MINIBATCHES = 8
+
+
+def ppo_minibatches_for_envs(envs: int) -> int:
+    """4k research classroom: preserve the 2048-world minibatch size."""
+    return 16 if envs == 4096 else PPO_MINIBATCHES
 PPO_LR = 2e-4
 PPO_ENTROPY_COST = 0.002
 PPO_VALUE_COST = 0.5
@@ -34,6 +39,9 @@ LOG_EVERY_UPDATES = 10
 CHECKPOINT_EVERY_UPDATES = 20
 SNAPSHOT_EVERY_STEPS = 2_000_000
 SNAPSHOT_KEEP = 10
+# Shared signed ordinary terrain remains <=4cm during school, while
+# independent uphill/downhill Academy can earn the aspirational 5.5cm.
+SCHOOL_ORDINARY_STEP_CAP_M = 0.040
 PROFILE_PERFORMANCE = True
 MAX_EPISODE_STEPS = 700
 FRONTIER_GROWTH_FRAC = 0.0015
@@ -75,6 +83,7 @@ DOCTRINE = {
     "CHECKPOINT_EVERY_UPDATES": CHECKPOINT_EVERY_UPDATES,
     "SNAPSHOT_EVERY_STEPS": SNAPSHOT_EVERY_STEPS,
     "SNAPSHOT_KEEP": SNAPSHOT_KEEP,
+    "SCHOOL_ORDINARY_STEP_CAP_M": SCHOOL_ORDINARY_STEP_CAP_M,
     "PROFILE_PERFORMANCE": PROFILE_PERFORMANCE,
     "MAX_EPISODE_STEPS": MAX_EPISODE_STEPS,
     "EVAL_EVERY_STEPS": EVAL_EVERY_STEPS,
@@ -127,7 +136,7 @@ class TrainingConfig:
     # Source-pinned experimental physics: None keeps robot.xml defaults.
     solver_iterations: int | None = None
     solver_ls_iterations: int | None = None
-    physical_profile: str = "h40"  # single current robot; XML hash pinned in checkpoint
+    physical_profile: str = "h40-spring-only"  # single current robot; XML hash pinned in checkpoint
 
     # Tunable PPO economics. Original doctrine values are the defaults;
     # only an explicitly versioned experiment changes them. Rollout length,
@@ -193,6 +202,7 @@ class TrainingConfig:
     # v5052 stair task: separate destination-style progress from velocity tracking.
     science_step_goal_weight: float = 0.0  # bounded real forward motion, Academy only
     science_step_velocity_relief: float = 0.0  # Academy-only speed-tracking relief [0,1]
+    gen2: bool = False  # Reserved in schema 9. Coach-735 used the scaffold curriculum.
     science_step_approach_m: float = 0.0  # Academy birth metres before next physical 1m lip; 0=legacy
     science_step_finish_on_transfer: bool = False  # v5054: absorbing success + reset after real two-foot climb
     force_program: str = 'aggressive'  # matched gentle vs high-push experiments
@@ -200,6 +210,10 @@ class TrainingConfig:
     science_step_promotion_mm: float = 0.0  # zero = max(1mm, 18%) rule
     science_step_retreat_mm: float = 0.0    # zero = 0.82 multiplier
     science_step_min_attempts: int = 4     # per direction / near or easy
+    # Single from-birth teacher: finished first-life uphill survival AND
+    # physically supported crossing must both authorise Academy expansion.
+    # Persisted as run identity; never inferred from experiment folder name.
+    stair_survival_curriculum: bool = False
     # Streaming three-platform teaching from scratch; share ramps through births.
     terrain_carpet: bool = False  # H40 requires true 2x2 one-metre tile terrain
     terrain_carpet_prisms: bool = False  # H40 requires eight physical convex prisms
@@ -212,6 +226,21 @@ class TrainingConfig:
     academy_max_share: float = 0.50
     academy_height_cap_m: float = 0.150
     academy_course_episode_frames: int = 1200  # 24s streaming lessons; other roles 14s
+    # Next-school research, off by default; age changes episode dose ONLY.
+    cross_specialty_stairs: bool = False
+    cross_specialty_stairs_start_steps: int = 90_000_000
+    cross_specialty_stairs_ramp_steps: int = 20_000_000
+    mission_refreshers: bool = False  # one explicitly pinned programme per cold run
+    live_skill_observer: bool = False  # read-only, no teacher feedback
+    skill_reference_recovery_share: float = 0.0  # fraction of mature resilience births
+    skill_practice_recovery_share: float = 0.0  # separate fixed-budget practice
+    skill_adaptive_recovery: bool = False  # uniform practice unless enabled
+    skill_uphill_reference_share: float = 0.
+    skill_uphill_practice_share: float = 0.
+    skill_uphill_stage: str = 'none'
+    skill_adaptive_uphill: bool = False
+    skill_uphill_profile: str = 'ladder'
+    skill_novice_fall_relief: bool = False
 
     # One executable 360-input prism trainer. Old attitude profiles live in Git.
     attitude_profile: str = "v5015"
@@ -263,6 +292,53 @@ class TrainingConfig:
             raise ValueError(
                 f"training config keys mismatch: missing={sorted(missing)} "
                 f"extra={sorted(extra)}")
+        return cls(**data)
+
+    @classmethod
+    def load_research_ancestor(cls, path: Path) -> "TrainingConfig":
+        """Read an older, separately authenticated parent's complete recipe.
+
+        The new survival-school flag did not exist in v1/V2/main research
+        checkpoints. Its precise historical value was OFF; accept only
+        this one known field omission for explicit external research forks.
+        Same-run recovery still uses strict load() with no missing keys.
+        """
+        data=json.loads(path.read_text(encoding="utf-8"))
+        expected={f.name for f in dataclass_fields(cls)}
+        keys=set(data)
+        old_development={'cross_specialty_stairs',
+                         'cross_specialty_stairs_start_steps',
+                         'cross_specialty_stairs_ramp_steps'}
+        old_survival={'stair_survival_curriculum'}
+        missing=expected-keys
+        # Accept only identified historical absent OFF fields in an
+        # explicitly authenticated external research ancestor; strict
+        # same-run load() still requires every serialized setting.
+        old_refresher={'mission_refreshers'}
+        historical=(set(),old_survival,old_development,
+                    old_development|old_survival)
+        historical=(*historical,*(x|old_refresher for x in historical))
+        old_observer={'live_skill_observer'}
+        historical=(*historical,*(x|old_observer for x in historical))
+        old_reference={'skill_reference_recovery_share'}
+        historical=(*historical,*(x|old_reference for x in historical))
+        old_practice={'skill_practice_recovery_share','skill_adaptive_recovery'}
+        historical=(*historical,*(x|old_practice for x in historical))
+        old_uphill={'skill_uphill_reference_share','skill_uphill_practice_share','skill_uphill_stage'}
+        historical=(*historical,*(x|old_uphill for x in historical))
+        old_uphill_adaptive={'skill_adaptive_uphill'}
+        historical=(*historical,*(x|old_uphill_adaptive for x in historical))
+        old_uphill_profile={'skill_uphill_profile'}
+        historical=(*historical,*(x|old_uphill_profile for x in historical))
+        # Explicit ancestor forks only. Strict same-run loading is unchanged.
+        historical=(*historical,*(x|{'skill_novice_fall_relief'} for x in historical))
+        historical=(*historical,*(x|{'gen2'} for x in historical))
+        if not (keys-expected) and missing in historical:
+            data={**data,**{k:getattr(cls,k) for k in missing}}
+        elif keys != expected:
+            raise ValueError(
+                f"research ancestor config keys mismatch: "
+                f"missing={sorted(expected-keys)} extra={sorted(keys-expected)}")
         return cls(**data)
 
 
