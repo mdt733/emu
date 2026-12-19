@@ -1,8 +1,8 @@
 {
   "schema": "emu.launch.v1",
   "id": "emu-gen2",
-  "title": "EMU Gen2 \u00b7 uphill pace",
-  "description": "Four matched continuations across two demo students test faster uphill practice.",
+  "title": "EMU Gen2 \u00b7 transfer school",
+  "description": "Two matched pairs compare uniform practice with coaching based on unaided failures at six heights.",
   "module": "scripts.gen2",
   "args": [
     "--paired",
@@ -13,12 +13,12 @@
   "result": "results-emu-gen2.zip",
   "worlds": 4096,
   "students": [
-    "steady-735",
-    "pace-735",
-    "steady-736",
-    "pace-736"
+    "fixed-735",
+    "coach-735",
+    "fixed-736",
+    "coach-736"
   ],
   "parent_step": 162004992,
-  "target_step": 182976512,
+  "target_step": 193462272,
   "profile": "h40-spring-only"
 }

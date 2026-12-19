@@ -5,13 +5,13 @@ import numpy as np
 
 from .gen2 import Cell
 
-SEEDS = (89121, 89137, 89149, 89161)
+SEEDS = (90313, 90329, 90347, 90359)
 HEIGHTS = (28, 40, 60, 80)
 
 
 def trials():
     return [Cell(h, h, d, v, lift) for h, d, v, lift in
-            product(HEIGHTS, (205, 295, 390, 465), (.275, .425), (12, 48))]
+            product(HEIGHTS, (210, 305, 385, 475), (.275, .425), (12, 48))]
 
 
 def score(trace, i, safe):
@@ -34,7 +34,8 @@ def score(trace, i, safe):
              (trace["bad_contact"][live, i] < .5))
     # After reaching 45 cm beyond the lip, walk another 75 mm in one second.
     # Requiring fresh support excludes tumbling or long unsupported flight.
-    exits = np.flatnonzero(both & (x >= 1.45) & (np.abs(xyz[:, 1]-.5) <= .35))
+    exits = np.flatnonzero(both & (x >= 1.45))
+    physical = False
     passed = False
     if safe and forward.all():
         for start in exits:
@@ -43,11 +44,13 @@ def score(trace, i, safe):
                 break
             window = slice(start, stop+1)
             if (clean[window].all() and x[stop]-x[start] >= .075 and
-                    np.mean(trace["support_proxy"][live, i][window] >= .5) >= .4 and
-                    np.all(np.abs(xyz[window,1]-.5) <= .35)):
-                passed = True
-                break
-    return dict(dynamic_pass=int(passed), supported_both=int(both.any()),
+                    np.mean(trace["support_proxy"][live, i][window] >= .5) >= .4):
+                physical = True
+                if np.all(np.abs(xyz[window,1]-.5) <= .35):
+                    passed = True
+                    break
+    return dict(physical_pass=int(physical), lateral_peak_m=float(np.abs(xyz[:,1]-.5).max()),
+                dynamic_pass=int(passed), supported_both=int(both.any()),
                 turned=int(not forward.all()), before_edge=int(x.max()<1.),
                 farthest_mm=round(1000*float(x.max()-1.)),
                 right_samples=int(support[-1,0]), left_samples=int(support[-1,1]))
@@ -63,8 +66,8 @@ def compare(root, labels, comparison):
     data, results = {}, {}
     lines = ["## Continuous crossing", "",
              "Main uses H40. Learners use H40 with the longer springs. This compares complete systems.",
-             "", "| System | Lip | Fell before lip | Survived short | Both supported | Old strict | Walked away |",
-             "|---|---:|---:|---:|---:|---:|---:|"]
+             "", "| System | Lip | Fell before lip | Survived short | Both supported | Old strict | Physical | In lane |",
+             "|---|---:|---:|---:|---:|---:|---:|---:|"]
     for label in labels:
         folder = root/label
         with (folder/"challenge.csv").open() as f:
@@ -80,8 +83,14 @@ def compare(root, labels, comparison):
             counts = dict(fell_short=sum(int(r["fell_short"]) for r in group),
                           survived_short=sum(int(r["survived"]) * int(r["before_edge"]) for r in group))
             counts.update({k:sum(int(r[k]) for r in group) for k in
-                           ("supported_both","safe_cross","dynamic_pass")})
-            result[str(h)] = dict(n=len(group), **counts)
+                           ("supported_both","safe_cross","physical_pass","dynamic_pass")})
+            completed = [r for r in group if int(r["physical_pass"])]
+            if any(int(r["dynamic_pass"])>int(r["physical_pass"]) for r in group):
+                raise ValueError("In-lane success requires physical success")
+            def mean(key):
+                return float(np.mean([float(r[key]) for r in completed])) if completed else None
+            result[str(h)] = dict(n=len(group), **counts, mean_peak_drift_m=mean("lateral_peak_m"),
+                                  mean_work_j=mean("work_j"),mean_speed_error=mean("speed_mae_mps"))
             lines.append(f"| {label} | {h} mm | " + " | ".join(f"{n}/{len(group)}" for n in counts.values())+" |")
         with zipfile.ZipFile(folder/"pulse.zip") as z:
             pulse = list(csv.DictReader(io.StringIO(z.read("worlds.csv").decode())))
@@ -119,6 +128,17 @@ def compare(root, labels, comparison):
         lines += [f"{label} · heading {r['heading']}/64 · positive servo work per metre of peak progress "
                   f"{format(r['work_per_m'],'.2f') if r['work_per_m'] is not None else 'undefined'} J/m "
                   f"· flat torque saturation {r['saturation']:.1%}", ""]
+    lines += ["## Control and effort on physical successes", "",
+              "Physical uses the same sustained walk test without the lane limit. Means cover successful trials only.",
+              "", "| Actor | Lip | Physical | In lane | Peak drift (m) | Speed error (m/s) | Positive work (J) |",
+              "|---|---:|---:|---:|---:|---:|---:|"]
+    for name in labels:
+        for h in HEIGHTS:
+            r=results[name][str(h)]
+            if r["physical_pass"]:
+                lines.append(f"| {name} | {h} | {r['physical_pass']} | {r['dynamic_pass']} | "
+                             f"{r['mean_peak_drift_m']:.3f} | {r['mean_speed_error']:.3f} | {r['mean_work_j']:.2f} |")
+    lines += [""]
     def contrast(reference, candidate):
         a,b = results[reference],results[candidate]
         def won(label,key):
@@ -154,10 +174,10 @@ def compare(root, labels, comparison):
         pairs = {}
         results["versus_main"] = {n:contrast("champion",n) for n in labels if n!="champion"}
         results["versus_parent"] = {}
-        results["speed_pairs"] = pairs
-        headline = ["## Does faster practice transfer to 60 and 80 mm?", ""]
+        results["transfer_pairs"] = pairs
+        headline = ["## Does coaching the missing skill improve 60 and 80 mm crossings?", ""]
         for seed in training_seeds:
-            parent,control,treatment = (f"{arm}-{seed}" for arm in ("demo","steady","pace"))
+            parent,control,treatment = (f"{arm}-{seed}" for arm in ("demo","fixed","coach"))
             for name in (control,treatment):
                 if name in data:
                     results["versus_parent"][name] = contrast(parent,name)
@@ -175,17 +195,19 @@ def compare(root, labels, comparison):
                 return (check["broad_delta"]>=-40 and
                         all(check["gates"][k] for k in ("heading","effort","saturation")) and
                         all(v>=-.03*families[k] for k,v in check["family_delta"].items()))
-            d["advance"] = (d["tall_delta"]>=13 and d["tall_vs_parent"]>0 and
+            d["physical_delta"] = sum(results[treatment][str(h)]["physical_pass"]-
+                                      results[control][str(h)]["physical_pass"] for h in (60,80))
+            d["advance"] = (d["physical_delta"]>0 and d["tall_delta"]>=13 and d["tall_vs_parent"]>0 and
                             sum(v>0 for v in d["tall_blocks"])>=3 and
                             all(change(ref,h)>=-6 for ref in (control,parent) for h in (28,40,80)) and
                             retained(d) and retained(results["versus_parent"][treatment]))
-            headline += [f"Seed {seed} · pace vs steady at 60 + 80 mm {d['tall_delta']:+d}/256 "
-                         f"· vs parent {d['tall_vs_parent']:+d}/256 · strict pulse vs steady {d['broad_delta']:+d}/2048 "
+            headline += [f"Seed {seed} · coach vs fixed at 60 + 80 mm {d['tall_delta']:+d}/256 "
+                         f"· physical vs fixed {d['physical_delta']:+d}/256 · in lane vs parent {d['tall_vs_parent']:+d}/256 · strict pulse vs fixed {d['broad_delta']:+d}/2048 "
                          f"· 80 mm target met {d['target80']} · advance {d['advance']}", ""]
         if len(pairs)==len(training_seeds):
-            results["advance_pace"] = all(d["advance"] for d in pairs.values())
-            headline += ["Advance faster practice to a cold-start test." if results["advance_pace"]
-                         else "Faster practice did not clear both pairs. Keep the current recipe.", ""]
+            results["advance_coach"] = all(d["advance"] for d in pairs.values())
+            headline += ["Advance adaptive coaching to a cold-start test." if results["advance_coach"]
+                         else "Adaptive coaching did not clear both pairs. No automatic promotion.", ""]
         else:
             headline += ["Incomplete cohort. No school conclusion yet.", ""]
         lines=headline+lines

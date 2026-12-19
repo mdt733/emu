@@ -234,6 +234,7 @@ class EnvState(NamedTuple):
     skill_uphill_birth_bonus: Any
     skill_scaffold_birth_code: Any  # generation*25 + up_level*5 + forward_level, -1 outside adaptive practice
     skill_transfer_birth_variant: Any  # nominal 0, varied 1..26, -1 outside transfer practice
+    transfer_progress: Any
     skill_stair_approach_seen: Any
     skill_stair_contact_seen: Any
     skill_stair_foot_streak: Any
@@ -1619,11 +1620,12 @@ class EmuMJXEnv(TaskSampler):
         # practice / zero credit, not an invalid all-zero distribution.
         # Explicit partial vectors still fail rather than silently filling.
         params = dict(params)
+        uphill_teacher=self.skill_adaptive_uphill or getattr(self,"transfer_school",False)
         for prefix,enabled,default in (
                 ('skill_practice_weight_',self.skill_practice_recovery_share>0.,1./6),
-                ('skill_uphill_weight_',self.skill_adaptive_uphill,1./6),
-                ('skill_uphill_stage_',self.skill_adaptive_uphill,0.),
-                ('skill_uphill_bonus_',self.skill_adaptive_uphill,0.)):
+                ('skill_uphill_weight_',uphill_teacher,1./6),
+                ('skill_uphill_stage_',uphill_teacher,0.),
+                ('skill_uphill_bonus_',uphill_teacher,0.)):
             names=[prefix+str(i) for i in range(6)]
             present=[name in params for name in names]
             if any(present) and not all(present):
@@ -1688,10 +1690,10 @@ class EmuMJXEnv(TaskSampler):
                 (self.skill_practice_recovery_share==0. and np.any(practice!=0.))):
             raise ValueError('Invalid recovery practice distribution')
         uw,us,ub=slope[31:37],slope[37:43],slope[43:49]
-        if self.skill_adaptive_uphill:
+        if uphill_teacher:
             if (not np.isfinite(slope[31:49]).all() or np.any(uw<1./12-1e-6) or
                     np.any(uw>7./12+1e-6) or not np.isclose(uw.sum(),1.,atol=1e-6) or
-                    not np.isin(us,range(6 if getattr(self,'skill_uphill_profile','ladder')=='engagement' else 4)).all() or not np.isin(ub,[0.,1.,2.,3.,4.]).all() or
+                    not np.isin(us,range(6 if getattr(self,'transfer_school',False) or getattr(self,'skill_uphill_profile','ladder')=='engagement' else 4)).all() or not np.isin(ub,[0.,1.,2.,3.,4.]).all() or
                     np.any((us==0.)!=(ub==0.))):
                 raise ValueError('Invalid adaptive uphill teacher packet')
         elif np.any(slope[31:49]!=0.):
@@ -2190,18 +2192,28 @@ class EmuMJXEnv(TaskSampler):
                 traverse_streak=stair_state[4],traversed=stair_state[5],
                 controlled_mask=(state.skill_uphill_id>=0 if self.skill_uphill_profile in ('engagement','discovery','lift-discovery','style-discovery','scaffold-control','scaffold-train','scaffold-adaptive','scaffold-transfer') else None),
                 world_vx=data.qvel[:,0])
+        progress=state.transfer_progress
         if self.skill_uphill_reference_share>0.:
-            from .live_skill_uphill import assigned_prerequisite_payment
-            credit=assigned_prerequisite_payment(jnp,state.skill_uphill_id,
-                state.skill_uphill_birth_stage,state.skill_uphill_birth_bonus,
-                state.skill_stair_feet_seen,stair_state[3],state.skill_stair_traversed,
-                stair_state[5],terminal_fail,
-                previous_approach=state.skill_stair_approach_seen,next_approach=stair_state[0],
-                previous_contact=state.skill_stair_contact_seen,next_contact=stair_state[1])
+            if getattr(self,"transfer_school",False):
+                from .transfer_school import advance
+                progress,credit=advance(jnp,progress,state.skill_uphill_id,
+                    state.skill_uphill_birth_stage,state.skill_uphill_birth_bonus,
+                    academy["skill_first_top_feet"],data.qpos[:,:2],data.qvel[:,0],
+                    jnp.arctan2(stair_rot[:,1,0],stair_rot[:,0,0]),
+                    metrics["gravity_z"],metrics["support"],metrics["bad_contact"],terminal_fail)
+            else:
+                from .live_skill_uphill import assigned_prerequisite_payment
+                credit=assigned_prerequisite_payment(jnp,state.skill_uphill_id,
+                    state.skill_uphill_birth_stage,state.skill_uphill_birth_bonus,
+                    state.skill_stair_feet_seen,stair_state[3],state.skill_stair_traversed,
+                    stair_state[5],terminal_fail,
+                    previous_approach=state.skill_stair_approach_seen,next_approach=stair_state[0],
+                    previous_contact=state.skill_stair_contact_seen,next_contact=stair_state[1])
             reward=reward+credit
             ep_return=ep_return+credit
             terms={**terms,'uphill_prerequisite':credit}
         stepped = state._replace(
+            transfer_progress=progress,
             skill_stair_approach_seen=stair_state[0],skill_stair_contact_seen=stair_state[1],
             skill_stair_foot_streak=stair_state[2],skill_stair_feet_seen=stair_state[3],
             skill_stair_traverse_streak=stair_state[4],skill_stair_traversed=stair_state[5],
@@ -2283,6 +2295,9 @@ class EmuMJXEnv(TaskSampler):
             timeout=timeout, terminal_fail=terminal_fail, done=done,
             transition_active=transition_active,
             cmd_resampled=cmd_resampled, fall_payment=fall_payment)
+        if getattr(self,"transfer_school",False):
+            out_metrics.update(transfer_phase=progress[1],transfer_turn=progress[3],transfer_paid=credit,
+                transfer_new=(progress[1]==5)&(state.transfer_progress[1]<5))
         if self.gen2:
             out_metrics['gen2_coached']=coached.astype(jnp.float32)
             out_metrics['gen2_aid_bw']=jnp.linalg.norm(aid,axis=1)/bw
@@ -3429,10 +3444,11 @@ class EmuMJXEnv(TaskSampler):
         academy_active=self._academy_birth(keys,params,focus_id,specialist_active,
             task[:,T.athletic_rehearsal])
         from .live_skill_uphill import uphill_assignment,uphill_task,UP_APPROACH_M,birth_credit,UP_STAGE_NAMES,assigned_speed,assigned_lift
+        uphill_teacher=self.skill_adaptive_uphill or getattr(self,"transfer_school",False)
         uphill_id=uphill_assignment(jax,jnp,keys,academy_active,params[P.specialist_mix],
             self.skill_uphill_reference_share,self.skill_uphill_practice_share,
-            params[P.skill_uphill_weight_0:P.skill_uphill_weight_5+1] if self.skill_adaptive_uphill else None)
-        if self.skill_adaptive_uphill:
+            params[P.skill_uphill_weight_0:P.skill_uphill_weight_5+1] if uphill_teacher else None)
+        if uphill_teacher:
             stages=params[P.skill_uphill_stage_0:P.skill_uphill_stage_5+1]
             bonuses=params[P.skill_uphill_bonus_0:P.skill_uphill_bonus_5+1]
         else:
@@ -3601,6 +3617,8 @@ class EmuMJXEnv(TaskSampler):
             skill_uphill_birth_stage=uphill_stage,skill_uphill_birth_bonus=uphill_bonus,
             skill_scaffold_birth_code=scaffold_code,
             skill_transfer_birth_variant=transfer_variant,
+            transfer_progress=(jnp.zeros((self.num_envs,2),dtype=jnp.int32),izeros,izeros,
+                               jnp.zeros((self.num_envs,),dtype=jnp.bool_)) if getattr(self,"transfer_school",False) else (),
             skill_stair_approach_seen=jnp.zeros((self.num_envs,),dtype=jnp.bool_),
             skill_stair_contact_seen=jnp.zeros((self.num_envs,),dtype=jnp.bool_),
             skill_stair_foot_streak=jnp.zeros((self.num_envs,2),dtype=jnp.int32),

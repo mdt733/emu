@@ -100,6 +100,7 @@ def probe(actor_path, folder, cpu=False, challenge=False):
                                        and row["best_forward_progress_m"] < .02)
             row["fell_short"] = int(not row["survived"] and row["best_forward_progress_m"] < c.approach_mm/1000)
             if challenge:
+                row["work_j"]=float(result["positive_servo_shaft_work_j"][i])
                 row.update(exam.score(tr,i,row["trace_safe"] and row["survived"]))
             rows.append(row)
         if challenge:
@@ -107,12 +108,12 @@ def probe(actor_path, folder, cpu=False, challenge=False):
             # height when available, with their exact source row identifiers.
             selected = {}
             for i, r in enumerate(rows[-n:]):
-                kind = "pass" if r["dynamic_pass"] else "short" if r["before_edge"] else "other"
+                kind = "pass" if r["dynamic_pass"] else "drift" if r["physical_pass"] else "short" if r["before_edge"] else "other"
                 selected.setdefault((r["physical_mm"], kind), i)
             ids = list(selected.values())
             np.savez_compressed(folder/f"review-{seed}.npz", world=ids, **{
                 k:tr[k][:,ids] for k in ("live_before","post_qpos","target_contact",
-                    "heading_rad","gravity_z","torque_nm","foot_xyz","actor_action")})
+                    "heading_rad","gravity_z","support_proxy","bad_contact","root_xyz","torque_nm","foot_xyz","actor_action")})
         elif seed == SEEDS[0]:
             # First pair per cell, including time before the first supported top contact.
             np.savez_compressed(folder / "first100.npz", **{
@@ -231,6 +232,9 @@ def report(root, labels):
             headline.append(f"| {label} | {hard}/384 | {broad}/2048 | {scores['resilience'][0]}/256 | "
                             f"{scores['slope'][0]}/384 |")
         headline.append("")
+    if "transfer_pairs" in decision and (root/"paired-school.json").is_file():
+        from emu.transfer_school import lesson_report as transfer_report
+        headline.extend(transfer_report(root,labels))
     atomic(root/"decision.json", json.dumps(decision, indent=2))
     lessons=root/"runs/gen2-s735/lessons.csv"
     if "student" in labels and lessons.exists():
@@ -250,7 +254,7 @@ def pack(root):
     tmp = dest.with_suffix(".part")
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
         for pattern in ("*.json", "*.csv", "*.md", "*.log", "*/pulse.zip", "*/*.csv",
-                        "*/*.npz", "*/*.json", "runs/*/practice.csv", "runs/*/metrics.csv", "runs/*/lessons.csv", "runs/*/*.json", "*.emupolicy"):
+                        "*/*.npz", "*/*.json", "runs/*/transfer.csv", "runs/*/recovery-*mm.npz", "runs/*/practice.csv", "runs/*/metrics.csv", "runs/*/lessons.csv", "runs/*/*.json", "*.emupolicy"):
             for p in sorted(root.glob(pattern)):
                 z.write(p, p.relative_to(root))
     tmp.replace(dest)
@@ -367,7 +371,7 @@ def paired_batch(root, revision, baseline_only):
         raise ValueError("Frozen main actor changed")
     spec=dict(schema=school.SCHEMA, source=revision, runs=school.RUNS, recipe=school.RECIPE,
               training_seeds=school.SEEDS, parent_source=school.SOURCE, checkpoints=school.CHECKPOINTS,
-              parent_actors=school.ACTORS, practice_speeds=school.SPEEDS, examples=HISTORICAL_DEMO, total=school.TOTAL,
+              parent_actors=school.ACTORS, practice_speeds=school.SPEEDS, practice_mm=school.HEIGHTS, examples=HISTORICAL_DEMO, total=school.TOTAL,
               baseline=digest(BASE), pulse_seed=62021, challenge_seeds=exam.SEEDS, seeds=SEEDS,
               trials=[c._asdict() for c in exam.trials()], conditions=[c._asdict() for c in panel()])
     text=json.dumps(spec,indent=2)
@@ -418,7 +422,7 @@ def paired_batch(root, revision, baseline_only):
 def verify_cohort(z):
     from emu import paired_school as school
     decision=json.loads(z.read("decision.json"))
-    if set(decision["speed_pairs"])!={str(s) for s in school.SEEDS}:
+    if set(decision["transfer_pairs"])!={str(s) for s in school.SEEDS}:
         raise ValueError("Missing matched pair")
     for name,target in school.RUNS.items():
         prefix=f"runs/{name}/"
@@ -436,6 +440,9 @@ def verify_cohort(z):
             seen=any(int(r[key])>0 for r in delivered.values())
             if seen!=(int(key[1:])/100 in school.SPEEDS[name.split("-")[0]]):
                 raise ValueError(f"Wrong practice exposure for {name} at {key}")
+        evidence = list(csv.DictReader(io.StringIO(z.read(prefix+"transfer.csv").decode())))
+        from emu.transfer_school import verify_lessons
+        verify_lessons(evidence, delivered, name.startswith("coach-"))
         if hashlib.sha256(z.read(f"{name}.emupolicy")).hexdigest()!=json.loads(z.read(f"{name}.json"))["actor"]:
             raise ValueError(f"Wrong policy in archive for {name}")
         for item in ("pulse.zip","challenge.csv","worlds.csv"):

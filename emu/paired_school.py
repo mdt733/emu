@@ -1,4 +1,4 @@
-"""Matched continuations of two replay students. Only practice commands change."""
+"""Matched continuations of two replay students. Both use the same height and speed grids."""
 from pathlib import Path
 import json
 
@@ -7,8 +7,8 @@ from .school import RECIPE, FACULTY_FILENAME, HISTORICAL_DEMO, HISTORICAL_ROWS, 
 SEEDS = (735, 736)
 BATCH = 4096 * 32
 BASE = 1236 * BATCH
-FINAL = BASE + 160 * BATCH
-SCHEMA = "emu_paired_pace_v1"
+FINAL = BASE + 240 * BATCH
+SCHEMA = "emu_paired_transfer_v1"
 SOURCE = "a69961630b0676ec7077cda38ba6b3df3818bb38"
 STUDY = "emu-gen2-" + SOURCE[:12]
 CHECKPOINTS = {
@@ -19,7 +19,8 @@ ACTORS = {
     "demo-735": "e40cf56c95697c46caa8764dccde16d9b99e890ba53c779a94cbad3733cc9b20",
     "demo-736": "b7616da39f51aecfdc0b19dced09cfd4e0020e1339a3e92f53a921cb6bcbe929",
 }
-SPEEDS = {"steady": [.10,.16,.25], "pace": [.10,.16,.25,.40,.45]}
+HEIGHTS = (28, 40, 48, 56, 64, 80)
+SPEEDS = {arm: [.10,.16,.25,.40,.45] for arm in ("fixed","coach")}
 RUNS = {f"{arm}-{seed}": FINAL for seed in SEEDS for arm in SPEEDS}
 TOTAL = len(RUNS)*(FINAL-BASE)
 
@@ -88,7 +89,7 @@ def options(config, step, meta):
         raise ValueError("Wrong paired checkpoint")
     weight=.30
     settings=dict(schema=SCHEMA,arm=arm,seed=config.seed,vary_lift=True,
-                  practice_speeds_mps=SPEEDS[arm],exploration_floor=.10,demo_weight=weight)
+                  practice_heights_mm=list(HEIGHTS),practice_speeds_mps=SPEEDS[arm],exploration_floor=.10,demo_weight=weight)
     path=run.parent.parent/FACULTY_FILENAME
     if sha(path)!=HISTORICAL_DEMO:
         raise ValueError("Teaching file changed")
@@ -102,7 +103,7 @@ def record_practice(run,step,metrics):
     import numpy as np
     practice=np.asarray(metrics["skill_uphill_id"])>=6
     speed=np.asarray(metrics["target_cmd_vx"])[practice]
-    counts=[int(np.count_nonzero(np.abs(speed-v)<1e-5)) for v in SPEEDS["pace"]]
+    counts=[int(np.count_nonzero(np.abs(speed-v)<1e-5)) for v in SPEEDS["fixed"]]
     if sum(counts)!=len(speed):
         raise ValueError("Unexpected practice command")
     path=run/"practice.csv"

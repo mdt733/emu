@@ -453,6 +453,8 @@ def train(args: TrainingConfig) -> int:
             obs_meta['movement_lab']=lab_options
             env.movement_lab_lift=lab_options['vary_lift']
             if paired:
+                env.transfer_school=True
+                env.skill_uphill_practice_heights=tuple(h/1000 for h in paired_school.HEIGHTS)
                 env.skill_uphill_practice_speeds=tuple(lab_options["practice_speeds_mps"])
             if lab_options.get("schema") in (school_schema,momentum_schema,retention_schema,cold_learning_schema,frontier_schema,outcome_schema):
                 env.skill_uphill_practice_heights=tuple(h/1000 for h in lab_options["practice_heights_mm"])
@@ -580,7 +582,22 @@ def train(args: TrainingConfig) -> int:
         scaffold_teacher=continued_teacher
         print(f'{LOG_PREFIX} V6: restored registered adaptive scaffold teacher at {resumed_step:,}',flush=True)
     elif scaffold_teacher is not None and (same_run_resume or paired) and resumed_payload is not None:
-        scaffold_teacher=AdaptiveScaffold.from_state_dict(parent_meta.get('adaptive_scaffold_teacher'),resumed_step)
+        if paired:
+            from .transfer_school import TransferTeacher, save_examples
+            if resumed_step==paired_school.BASE:
+                # New heights and new graduation criteria invalidate prior votes.
+                from .live_skill_uphill import UP_BRIDGE_HEIGHTS_M
+                old=AdaptiveScaffold.from_state_dict(parent_meta['adaptive_scaffold_teacher'],resumed_step)
+                scaffold_teacher=TransferTeacher()
+                for i,h in enumerate(env.skill_uphill_practice_heights):
+                    if h in UP_BRIDGE_HEIGHTS_M:
+                        j=UP_BRIDGE_HEIGHTS_M.index(h)
+                        scaffold_teacher.table[i][:2]=old.table[j][:2]
+                        scaffold_teacher.history[i]=old.history[j]
+            else:
+                scaffold_teacher=TransferTeacher.from_state_dict(parent_meta['adaptive_scaffold_teacher'],resumed_step)
+        else:
+            scaffold_teacher=AdaptiveScaffold.from_state_dict(parent_meta.get('adaptive_scaffold_teacher'),resumed_step)
         if lab_options and lab_options.get('schema') in (school_schema,cold_learning_schema):
             old=parent_meta.get('movement_lab',{}).get('practice_heights_mm')
             new=lab_options['practice_heights_mm']
@@ -602,7 +619,7 @@ def train(args: TrainingConfig) -> int:
     def restore_teachers(m):
         return (RecoveryTeacher.from_state_dict(m.get('live_recovery_teacher'),m['step']) if teacher is not None else None,
                 UphillTeacher.from_state_dict(m.get('live_uphill_teacher'),m['step'],args.skill_uphill_profile) if uphill_teacher is not None else None,
-                 AdaptiveScaffold.from_state_dict(m.get('adaptive_scaffold_teacher'),m['step']) if scaffold_teacher is not None else None)
+                 type(scaffold_teacher).from_state_dict(m.get('adaptive_scaffold_teacher'),m['step']) if scaffold_teacher is not None else None)
 
     def params_with_field(
         step: int, *, teaching_field: CapabilityField | None = None,
@@ -706,6 +723,8 @@ def train(args: TrainingConfig) -> int:
         if scaffold_teacher is not None:
             active_scaffold=scaffold_teacher if teaching_teacher is None else teaching_teacher[2]
             d[scaffold_key]=active_scaffold.packet()
+            if paired:
+                active_scaffold.packet_into(d)
         elif args.skill_uphill_profile in scaffold_profiles:
             d['skill_scaffold_gain']=school_gain(step,args.skill_uphill_profile)
         if args.gen2:
@@ -862,7 +881,7 @@ def train(args: TrainingConfig) -> int:
                     recovery_bins=RECOVERY_BINS, edge_directions=EDGE_DIRS,
                     field_evidence_from_taught=args.field_evidence_from_taught,
                     uphill_profile=args.skill_uphill_profile,
-                    practice_override=env.skill_uphill_practice_heights if lab_options and lab_options.get('schema') in (school_schema,momentum_schema,retention_schema,cold_learning_schema,frontier_schema,outcome_schema) else None,
+                    practice_override=env.skill_uphill_practice_heights if paired or lab_options and lab_options.get('schema') in (school_schema,momentum_schema,retention_schema,cold_learning_schema,frontier_schema,outcome_schema) else None,
                     speed_override=getattr(env,'skill_uphill_practice_speeds',None),
                     approach_override=getattr(env,'skill_transfer_approaches',None))
                 if args.live_skill_observer else None)
@@ -910,7 +929,11 @@ def train(args: TrainingConfig) -> int:
                 with (run_dir/'live_skills'/('teacher-'+observer.path.name)).open('a',encoding='utf-8') as f:
                     f.write(json.dumps(dict(step=step,policy_epoch=observer.epoch,**plan),allow_nan=False)+'\n')
         if scaffold_teacher is not None:
-            decisions=scaffold_teacher.observe(observer.last_scaffold_counts)
+            if paired:
+                decisions=scaffold_teacher.lessons(rollout_metrics,step,run_dir,lab_options["arm"]=="coach")
+                save_examples(run_dir,step,rollout_metrics,raw_obs)
+            else:
+                decisions=scaffold_teacher.observe(observer.last_scaffold_counts)
             if decisions:
                 import json
                 with (run_dir/'live_skills'/('scaffold-teacher-'+observer.path.name)).open('a',encoding='utf-8') as f:

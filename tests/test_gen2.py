@@ -96,7 +96,7 @@ def test_evidence_and_resume(tmp_path, monkeypatch):
                 (folder/f"review-{seed}.npz").touch()
             gen2.write_rows(folder/"challenge.csv", [
                 dict(**c._asdict(), seed=seed, rep=rep, fell_short=0,
-                     approach_tail_vx=.23, supported_both=1, safe_cross=0, dynamic_pass=1, survived=1, before_edge=0)
+                     physical_pass=1, work_j=2., lateral_peak_m=.1, speed_mae_mps=.08, approach_tail_vx=.23, supported_both=1, safe_cross=0, dynamic_pass=1, survived=1, before_edge=0)
                 for seed in gen2.exam.SEEDS for rep in range(2) for c in gen2.exam.trials()])
         else:
             (folder/"first100.npz").touch()
@@ -121,13 +121,13 @@ def test_evidence_and_resume(tmp_path, monkeypatch):
     for name in labels[1:]:
         shutil.copytree(tmp_path/"student",tmp_path/name)
     gen2.report(tmp_path,labels[:-1])
-    assert "advance_pace" not in json.loads((tmp_path/"decision.json").read_text())
+    assert "advance_coach" not in json.loads((tmp_path/"decision.json").read_text())
     gen2.report(tmp_path,labels)
     cohort=json.loads((tmp_path/"decision.json").read_text())
     assert cohort["demo-735"]["audit"]["slope"]["walking_only"]==384
     assert cohort["demo-736"]["audit"]["step"]["strict_only"]==512
-    assert not cohort["advance_pace"]
-    assert cohort["speed_pairs"]["735"]["tall_delta"]==0
+    assert not cohort["advance_coach"]
+    assert cohort["transfer_pairs"]["735"]["tall_delta"]==0
     (tmp_path/"checkpoints").mkdir()
     (tmp_path/"checkpoints/final.pkl").touch()
     gen2.pack(tmp_path)
@@ -149,6 +149,11 @@ def test_walk_away_requires_balance_forward_motion_and_both_feet():
     tr["target_contact"][[20,22],0,0] = 1
     tr["target_contact"][[30,32],0,1] = 1
     assert gen2.exam.score(tr,0,True)["dynamic_pass"]
+    tr["root_xyz"][:,0,1] = .98
+    drift=gen2.exam.score(tr,0,True)
+    assert drift["physical_pass"] and not drift["dynamic_pass"]
+    assert not gen2.exam.score(tr,0,False)["physical_pass"]
+    tr["root_xyz"][:,0,1] = .5
     assert not gen2.exam.score(tr,0,False)["dynamic_pass"]
     for key,value in (("target_contact",0),("heading_rad",np.pi),("support_proxy",0)):
         assert not gen2.exam.score({**tr,key:np.full_like(tr[key],value)},0,True)["dynamic_pass"]

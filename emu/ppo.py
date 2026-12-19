@@ -656,6 +656,8 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             traj['metrics']['academy_finish_new'].reshape((batch_size,))))
         new_state = PPOState(params, opt_state, state.env_state, state.obs, key)
         rollout_metrics = traj['metrics']
+        if getattr(env,'transfer_school',False):
+            rollout_metrics = {**rollout_metrics, 'transfer_action':traj['action']}
         # Mean exploration std, so a run can show directly whether
         # entropy is shrinking through a collapse (a real, literature-
         # documented risk in policy-gradient methods -- see LOG_STD_MIN's
