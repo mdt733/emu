@@ -5,7 +5,7 @@ import numpy as np
 
 from .gen2 import Cell
 
-SEEDS = (90313, 90329, 90347, 90359)
+SEEDS = (95101, 95107, 95111, 95131)
 HEIGHTS = (28, 40, 60, 80)
 
 
@@ -205,9 +205,9 @@ def compare(root, labels, comparison):
                          f"· physical vs fixed {d['physical_delta']:+d}/256 · in lane vs parent {d['tall_vs_parent']:+d}/256 · strict pulse vs fixed {d['broad_delta']:+d}/2048 "
                          f"· 80 mm target met {d['target80']} · advance {d['advance']}", ""]
         if len(pairs)==len(training_seeds):
-            results["advance_coach"] = all(d["advance"] for d in pairs.values())
-            headline += ["Advance adaptive coaching to a cold-start test." if results["advance_coach"]
-                         else "Adaptive coaching did not clear both pairs. No automatic promotion.", ""]
+            results["stair_checks_passed"] = all(d["advance"] for d in pairs.values())
+            headline += ["Both pairs passed the separate stair checks." if results["stair_checks_passed"]
+                         else "The separate stair checks did not pass in both pairs.", ""]
         else:
             headline += ["Incomplete cohort. No school conclusion yet.", ""]
         lines=headline+lines

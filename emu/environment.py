@@ -2296,6 +2296,9 @@ class EmuMJXEnv(TaskSampler):
             transition_active=transition_active,
             cmd_resampled=cmd_resampled, fall_payment=fall_payment)
         if getattr(self,"transfer_school",False):
+            from .transfer_school import mixed_worlds
+            out_metrics["mixed_world"]=mixed_worlds(jnp,state.carpet_seed,state.academy_active,
+                state.skill_reference_id,state.clean_refresher_birth,state.cross_stair_birth)
             out_metrics.update(transfer_phase=progress[1],transfer_turn=progress[3],transfer_paid=credit,
                 transfer_new=(progress[1]==5)&(state.transfer_progress[1]<5))
         if self.gen2:
@@ -3236,6 +3239,10 @@ class EmuMJXEnv(TaskSampler):
             slope,up,down=(jnp.where(reference,0.,x) for x in (slope,up,down))
             cross_stair_birth=cross_stair_birth & ~reference
             clean_birth=clean_birth & ~reference
+        if getattr(self,"transfer_school",False):
+            from .transfer_school import mixed_worlds, varied_envelope
+            mask=mixed_worlds(jnp,seeds,academy,reference_id,clean_birth,cross_stair_birth)
+            slope,up,down=varied_envelope(jnp,seeds,mask,slope,up,down)
         xprof,yprof=carpet_make_profiles(jnp,seeds,up,down)
         if self.skill_uphill_reference_share>0.:
             from .live_skill_uphill import assigned_height
@@ -3258,6 +3265,9 @@ class EmuMJXEnv(TaskSampler):
             up=jnp.zeros_like(up)
             down=jnp.zeros_like(down)
             slope=jnp.zeros_like(slope)
+        if getattr(self,"trail",None) is not None:
+            xprof=self.trail["profile"]
+            slope=self.trail["grade"]
         xy=jnp.floor(data.qpos[:,:2]/CARPET_TILE_M).astype(jnp.int32)
         window=carpet_midpoint_anchor(jnp,data.qpos[:,:2])
         centers,heights,_=carpet_generate_window(
@@ -3456,6 +3466,10 @@ class EmuMJXEnv(TaskSampler):
             stages=jnp.full((6,),stage,dtype=jnp.int32)
             bonuses=jnp.full((6,),4. if stage else 0.,dtype=jnp.float32)
         uphill_stage,uphill_bonus=birth_credit(jnp,uphill_id,stages,bonuses)
+        if getattr(self,"trail_school",False):
+            from .transfer_school import assign_stage
+            draw=jax.vmap(lambda k:jax.random.uniform(jax.random.fold_in(k,50629),()))(keys)
+            uphill_stage,uphill_bonus=assign_stage(jnp,uphill_id,uphill_stage,draw)
         scaffold_code=jnp.full(uphill_id.shape,-1,dtype=jnp.int32)
         if self.skill_uphill_profile in ('scaffold-adaptive','scaffold-transfer'):
             from .adaptive_scaffold import birth_code

@@ -45,6 +45,6 @@ if command -v cmd.exe >/dev/null && command -v wslpath >/dev/null; then
         export EMU_GEN2_DOWNLOADS
     fi
 fi
-echo "Starting Python. Main and two parent exams precede four transfer-school PPO runs (125,829,120 new steps)."
+echo "Starting Python. Main and two parent exams precede four uneven-terrain study PPO runs (125,829,120 new steps)."
 "$python" -u -m scripts.gen2 --paired "$@"
 } </dev/null

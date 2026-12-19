@@ -1,8 +1,8 @@
 {
   "schema": "emu.launch.v1",
   "id": "emu-gen2",
-  "title": "EMU Gen2 \u00b7 transfer school",
-  "description": "Two matched pairs compare uniform practice with coaching based on unaided failures at six heights.",
+  "title": "EMU Gen2 \u00b7 uneven terrain",
+  "description": "Two matched pairs test mixed terrain and protected skill practice over three successive seams and timed pushes.",
   "module": "scripts.gen2",
   "args": [
     "--paired",

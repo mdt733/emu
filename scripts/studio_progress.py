@@ -100,7 +100,7 @@ def progress(focus,students,log,active,log_age=None):
         if current and (current=="champion" or current in ACTORS or (root/f"{current}.json").is_file()):
             phase="Champion exams" if current=="champion" else "Student exams"
             detail=f"Independent exams for {current}"
-            done,count,unit=sum((root/current/f"{stage}.json").exists() for stage in ("panel","challenge")),3,"panels"
+            done,count,unit=sum((root/current/f"{stage}.json").exists() for stage in ("panel","challenge","trails")),4,"panels"
         elif current:
             phase,detail="Student training",f"Paired school · {current}"
             done,count,unit=completed,total,"world steps"

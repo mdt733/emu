@@ -49,7 +49,7 @@ def actor_setup(policy,seed,teacher_name=None,school_receipt=None):
         raise RuntimeError("Movement search actor identity mismatch")
     return params,norm,actor
 
-def evaluator(params,norm,actor,heights,commands,grades=None,kicks=None,*,gen2_probe=None):
+def evaluator(params,norm,actor,heights,commands,grades=None,kicks=None,*,gen2_probe=None,trail_rows=None):
     import jax,jax.numpy as jnp
     from emu.environment import EmuMJXEnv
     from emu.contracts import ROBOT_XML,OBS_SCHEMA_TERRAIN,sensor_observation_contract
@@ -60,7 +60,7 @@ def evaluator(params,norm,actor,heights,commands,grades=None,kicks=None,*,gen2_p
     worlds=len(heights)
     train=actor["training"]; sensor=actor["sensor_settings"];control=actor["control"]
     vi=control.get("velocity_i") or {}
-    env=EmuMJXEnv(str(ROBOT_XML),num_envs=worlds,seed=735,max_episode_steps=700,
+    env=EmuMJXEnv(str(ROBOT_XML),num_envs=worlds,seed=735,max_episode_steps=900 if trail_rows is not None else 700,
         push_max_force_n=.7,observation_schema=OBS_SCHEMA_TERRAIN,
         terrain_step_max_m=.08,unified_capability_focus=True,terrain_carpet=True,
         terrain_carpet_prisms=True,solver_iterations=train.get("solver_iterations"),
@@ -78,6 +78,10 @@ def evaluator(params,norm,actor,heights,commands,grades=None,kicks=None,*,gen2_p
         **{k:v for k,v in sensor.items() if k!="sensor_noise_scale"})
     expected=sensor_observation_contract(sensor,schema=OBS_SCHEMA_TERRAIN,array_only=True)
     if env.sensor_contract!=expected:raise RuntimeError("Search sensor topology mismatch")
+    if trail_rows is not None:
+        from emu import trails
+        env.trail=trails.fixture(jnp,trail_rows)
+        env.exam_fixture_grades=None
     trainer=make_trainer(env,seed=735,lr=PPO_LR,rollout=32,epochs=1,minibatches=1)
     teacher=dict(specialist_mix=0.,athletic_rehearsal_frac=0.,
         regime_frac_steady=1.,regime_frac_transition=0.,regime_frac_resilience=0.,
@@ -85,6 +89,10 @@ def evaluator(params,norm,actor,heights,commands,grades=None,kicks=None,*,gen2_p
         probe_tilt_rad=0.,probe_linvel_mps=0.,probe_angvel_rad_s=0.,
         probe_joint_rad=0.,terrain_exposure=0.,slope_exposure=0.,academy_episode_probability=0.)
     packet=env.params_array(teacher)
+    if trail_rows is not None:
+        return jax.device_get(trainer["evaluate_matrix"](params,packet,jnp.asarray(norm["mean"]),
+            jnp.asarray(norm["std"]),jnp.asarray(commands),jnp.ones(worlds,dtype=bool),
+            jax.random.PRNGKey(trails.SEED),trails.HORIZON))
     target=jnp.asarray(heights>0)
     def run(knots,groups,lifts,seed,trace=False,*,birth_keys=None,actor_params=None,capture_frames=None):
         knots=np.asarray(knots,dtype=np.float32);groups=np.asarray(groups,dtype=np.int32)

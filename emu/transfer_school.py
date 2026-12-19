@@ -89,13 +89,23 @@ class TransferTeacher(AdaptiveScaffold):
             n = block.sum()
             if n < WINDOW:
                 continue
-            # Each failure votes for the first missing milestone. Rehearse mastered heights.
-            self.stage[i] = int(np.argmax(block[:5]))+1 if coach and block[5]/n < .75 else 0
+            # Later gates compete on failure given a chance to try.
+            self.stage[i] = missing_stage(block) if coach and block[5]/n<.75 else 0
             if coach:
                 self.priority[i] = 1 + 3*(1-block[5]/n)
             self.rounds[i] += 1
             block.fill(0)
         weights = self.packet_into({})
+        stage=m["skill_uphill_birth_stage"]
+        exposure=np.bincount(stage.ravel().astype(int),minlength=6)[1:]
+        mixed=m.get("mixed_world",np.zeros_like(ids,dtype=bool))
+        if np.any(mixed & (ids>=0)):
+            raise ValueError("Ordinary terrain leaked into stair practice")
+        with (run/"exposure.csv").open("a",newline="") as f:
+            writer=csv.writer(f)
+            if not f.tell():
+                writer.writerow(["step","mixed_frames","mixed_episodes",*GATES])
+            writer.writerow([step,mixed.sum(),(mixed & (m["episode_done"]>.5)).sum(),*exposure])
         path = run/"transfer.csv"
         with path.open("a", newline="") as f:
             writer = csv.writer(f)
@@ -152,7 +162,7 @@ def verify_lessons(rows, steps, coach):
 def lesson_report(root, labels):
     lines = ["## Unaided training attempts", "",
              "Each attempt appears once at its highest milestone. Only recover requires survival to episode end.",
-             "The target is the next lesson at the end of training. Payments include assisted practice.",
+             "The target is the final focus. Each skill also gets a protected share. Payments include assisted practice.",
              "", "| Student | mm | Miss | Commit | Place | Transfer | Both | Recover | Target | Payments |",
              "|---|---:|---:|---:|---:|---:|---:|---:|---|---:|"]
     for name in labels:
@@ -168,3 +178,45 @@ def lesson_report(root, labels):
             lines.append(f"| {name} | {h} | " + " | ".join(map(str, totals[:-1])) +
                          f" | {stage} | {totals[-1]} |")
     return lines+[""]
+
+
+def missing_stage(block):
+    """Conditional failure with two pseudo-successes and two pseudo-failures."""
+    reached=np.cumsum(block[::-1])[::-1][:-1]
+    rates=(block[:5]+2)/(reached+4)
+    return int(np.argmax(np.where(reached>=4,rates,-1)))+1
+
+
+def assign_stage(xp, ids, focus, draw):
+    # Reserve 10% of births per skill. The other half target the current bottleneck.
+    # A zero focus leaves the unreserved half free of extra reward.
+    target=xp.where(draw<.5,5-xp.floor(draw*10).astype(xp.int32),
+                    focus)
+    stage=xp.where(ids>=6,target,0).astype(xp.int32)
+    return stage,xp.where(stage>0,2.,0.)
+
+
+def mixed_worlds(xp,seed,academy,reference,clean,cross):
+    from .terrain_carpet_mjx import hash_float
+    return (~academy & (reference<0) & ~clean & ~cross &
+            (hash_float(xp,0,0,seed,811)<.25))
+
+
+def varied_envelope(xp,seed,mask,slope,up,down):
+    from .terrain_carpet_mjx import hash_float
+    # The generator scales steps up to 1.5x with up to 10% additional jitter.
+    # Keep ordinary practice under its 40 mm ceiling.
+    def draw(salt):
+        return hash_float(xp,0,0,seed,salt)
+    return (xp.where(mask,2.+6.*draw(812),slope),
+            xp.where(mask,.006+.018*draw(813),up),
+            xp.where(mask,.006+.018*draw(814),down))
+
+
+def verify_exposure(rows, steps, coach):
+    index={int(r["step"]): r for r in rows}
+    if set(index)!=set(steps):
+        raise ValueError("Missing curriculum exposure")
+    totals=[sum(int(row[k]) for row in index.values()) for k in ("mixed_frames","mixed_episodes",*GATES)]
+    if not all(totals[:2]) or any(bool(n)!=coach for n in totals[2:]):
+        raise ValueError("Missing mixed terrain or incorrect protected skill assignments")

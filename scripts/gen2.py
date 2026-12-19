@@ -150,7 +150,7 @@ def call(root, name, module, *args):
     print(f"{name} finished in {time.monotonic()-start:.1f}s", flush=True)
 
 
-def run_exam(root, label, actor):
+def run_exam(root, label, actor, *, trails_only=False):
     folder = root / label
     folder.mkdir(exist_ok=True)
     for stage, files, module, args in [
@@ -158,9 +158,13 @@ def run_exam(root, label, actor):
          ["--probe", actor, "--root", folder]),
         ("challenge", ["challenge.csv", *[f"review-{s}.npz" for s in exam.SEEDS]],
          "scripts.gen2", ["--probe", actor, "--root", folder, "--challenge"]),
+        *([("trails", ["trails.csv"], "emu.trails", [actor,folder])]
+          if (root/"paired-school.json").is_file() else []),
         ("pulse", ["pulse.zip"], "scripts.examine_h40_specialties",
          ["--policy", actor, "--output", folder / "pulse.zip", "--seed", 62021]),
     ]:
+        if trails_only and stage!="trails":
+            continue
         seal = folder / (stage + ".json")
         if not seal.exists():
             for f in files:
@@ -220,6 +224,9 @@ def report(root, labels):
             table.append(f"| {key} | {a}/{n} | {b}/{n} | {(b-a)*100/n:+.1f} |")
         lines[2:2] = table + [""]
     decision, headline = exam.compare(root, labels, comparison)
+    if (root/"paired-school.json").is_file():
+        from emu import trails
+        headline=trails.report(root,labels,decision)+headline
     if len(labels)>2 and "student" in labels:
         headline.extend(["## Same-leg comparison", "",
                          "Both historical specialists trained for 346.6M steps. The student trained for 120.1M.",
@@ -254,7 +261,7 @@ def pack(root):
     tmp = dest.with_suffix(".part")
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
         for pattern in ("*.json", "*.csv", "*.md", "*.log", "*/pulse.zip", "*/*.csv",
-                        "*/*.npz", "*/*.json", "runs/*/transfer.csv", "runs/*/recovery-*mm.npz", "runs/*/practice.csv", "runs/*/metrics.csv", "runs/*/lessons.csv", "runs/*/*.json", "*.emupolicy"):
+                        "*/*.npz", "*/*.json", "runs/*/exposure.csv", "runs/*/transfer.csv", "runs/*/recovery-*mm.npz", "runs/*/practice.csv", "runs/*/metrics.csv", "runs/*/lessons.csv", "runs/*/*.json", "*.emupolicy"):
             for p in sorted(root.glob(pattern)):
                 z.write(p, p.relative_to(root))
     tmp.replace(dest)
@@ -364,12 +371,45 @@ def batch(root, revision, baseline_only):
     report(root, ["champion", "student", *references])
 
 
+PRIOR = {
+    735: "e3982b59ead83130caf6f028b0c293a1d8f027651cae5d1cc74b5ebb59bf8ea2",
+    736: "e4c326baa50f14b95fca6e302e95093edcdf1bb8e93708bc70506b1d28f88ab4",
+}
+
+
+def prior_exams(root):
+    previous=root.parent/"emu-gen2-74cca6208e46"
+    for seed,expected in PRIOR.items():
+        filename=f"fixed-{seed}.emupolicy"
+        actor=root/f"prior-{seed}.emupolicy"
+        if not actor.exists():
+            source=previous/filename
+            archive=previous/"results-emu-gen2.zip"
+            if source.is_file():
+                content=source.read_bytes()
+            elif archive.is_file():
+                with zipfile.ZipFile(archive) as z:
+                    content=z.read(filename)
+            else:
+                print(f"Optional historical comparison unavailable for {seed}",flush=True)
+                continue
+            if hashlib.sha256(content).hexdigest()!=expected:
+                raise ValueError(f"Unexpected previous actor for {seed}")
+            tmp=actor.with_suffix(".part")
+            tmp.write_bytes(content)
+            tmp.replace(actor)
+        if digest(actor)!=expected:
+            raise ValueError(f"Historical actor changed for {seed}")
+        run_exam(root,f"prior-{seed}",actor,trails_only=True)
+
+
 def paired_batch(root, revision, baseline_only):
     from emu import paired_school as school
     from emu.policy_export import build_bundle, write_bundle, load_exported_actor_for_exam
     if digest(BASE)!="178c201af661d3172d701a7d1d8a7711f9b2106e1f7058bc4902aa9c64a37c7a":
         raise ValueError("Frozen main actor changed")
-    spec=dict(schema=school.SCHEMA, source=revision, runs=school.RUNS, recipe=school.RECIPE,
+    from emu import trails
+    spec=dict(trail_seed=trails.SEED,trail_frames=trails.HORIZON,trail_worlds=trails.trials(),schema=school.SCHEMA, source=revision, runs=school.RUNS, recipe=school.RECIPE,
               training_seeds=school.SEEDS, parent_source=school.SOURCE, checkpoints=school.CHECKPOINTS,
               parent_actors=school.ACTORS, practice_speeds=school.SPEEDS, practice_mm=school.HEIGHTS, examples=HISTORICAL_DEMO, total=school.TOTAL,
               baseline=digest(BASE), pulse_seed=62021, challenge_seeds=exam.SEEDS, seeds=SEEDS,
@@ -392,6 +432,7 @@ def paired_batch(root, revision, baseline_only):
     pack(root)
     if baseline_only:
         return
+    prior_exams(root)
     for name in school.ACTORS:
         run_exam(root,name,root.parent/school.STUDY/f"{name}.emupolicy")
         labels.append(name)
@@ -443,11 +484,21 @@ def verify_cohort(z):
         evidence = list(csv.DictReader(io.StringIO(z.read(prefix+"transfer.csv").decode())))
         from emu.transfer_school import verify_lessons
         verify_lessons(evidence, delivered, name.startswith("coach-"))
+        from emu.transfer_school import verify_exposure
+        verify_exposure(csv.DictReader(io.StringIO(z.read(prefix+"exposure.csv").decode())),
+                        delivered,name.startswith("coach-"))
         if hashlib.sha256(z.read(f"{name}.emupolicy")).hexdigest()!=json.loads(z.read(f"{name}.json"))["actor"]:
             raise ValueError(f"Wrong policy in archive for {name}")
         for item in ("pulse.zip","challenge.csv","worlds.csv"):
             if not z.getinfo(f"{name}/{item}").file_size:
                 raise ValueError(f"Missing {name} exam")
+    from emu import trails
+    if "advance_trails" not in decision or len(decision["trail_pairs"])!=len(school.SEEDS):
+        raise ValueError("Missing trail comparison")
+    for name in ("champion",*school.ACTORS,*school.RUNS,*(f"prior-{s}" for s in decision["mixed_vs_prior"])):
+        scores=trails.summarize(list(csv.DictReader(io.StringIO(z.read(name+"/trails.csv").decode()))))
+        if scores!=decision["trails"][name]:
+            raise ValueError("Trail results changed")
     if z.testzip() is not None:
         raise RuntimeError("Gen2 archive failed CRC check")
     print(f"Verified both training pairs, four continuations and {school.TOTAL:,} world steps",flush=True)

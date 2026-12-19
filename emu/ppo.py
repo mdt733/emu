@@ -1129,6 +1129,9 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
         tail_start=max(0,horizon-100)  # Last 2s, only on-device sums
         recovery_gravity_limit=jnp.cos(jnp.deg2rad(20.))
         keys=jax.random.split(eval_key,env.num_envs)
+        trail=getattr(env,"trail",None)
+        if trail is not None:
+            keys=jax.vmap(lambda group:jax.random.fold_in(eval_key,group))(trail["group"])
         if lab:
             keys=jax.vmap(lambda group:jax.random.fold_in(eval_key,group))(lab_reset_groups) if lab_birth_keys is None else lab_birth_keys
         es0=env._reset_with_keys(keys,curriculum_params)
@@ -1217,7 +1220,10 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             if lab:
                 from .movement_search import residual_at
                 action=jnp.clip(action+residual_at(jnp,lab_residuals,i),-1.,1.)
-            if scaffold_mode is None:
+            if trail is not None:
+                from .trails import force
+                out=env.step_jit(current,action,curriculum_params,force(jnp,trail,i,live))
+            elif scaffold_mode is None:
                 out=env.step(current,action,curriculum_params)
             else:
                 # All six requests come from the frozen NN, every frame.
@@ -1525,6 +1531,11 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
         if captured is not None:
             result['captured_state']=captured
             result['captured_live']=captured_live
+        if trail is not None:
+            end=finished[0].data.qpos
+            result.update(trail_x=jnp.where(live,end[:,0],0.),trail_y=jnp.where(live,end[:,1]-.5,0.),
+                          trail_turn=walk[1],trail_grade_y=jnp.rad2deg(jnp.arctan(
+                              (hv[:,0,2]-hv[:,0,0])*TILE_SIZE_Z_M/TILE_M)))
         if lab: result['lab_near_traversal']=near_pass
         if mechanical_trace: result['mechanical_trace']=trace
         return result

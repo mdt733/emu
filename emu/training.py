@@ -454,6 +454,7 @@ def train(args: TrainingConfig) -> int:
             env.movement_lab_lift=lab_options['vary_lift']
             if paired:
                 env.transfer_school=True
+                env.trail_school=lab_options["arm"]=="coach"
                 env.skill_uphill_practice_heights=tuple(h/1000 for h in paired_school.HEIGHTS)
                 env.skill_uphill_practice_speeds=tuple(lab_options["practice_speeds_mps"])
             if lab_options.get("schema") in (school_schema,momentum_schema,retention_schema,cold_learning_schema,frontier_schema,outcome_schema):
@@ -589,6 +590,8 @@ def train(args: TrainingConfig) -> int:
                 from .live_skill_uphill import UP_BRIDGE_HEIGHTS_M
                 old=AdaptiveScaffold.from_state_dict(parent_meta['adaptive_scaffold_teacher'],resumed_step)
                 scaffold_teacher=TransferTeacher()
+                if env.trail_school:
+                    scaffold_teacher.stage[:]=5  # Start with recovery before any terminal evidence.
                 for i,h in enumerate(env.skill_uphill_practice_heights):
                     if h in UP_BRIDGE_HEIGHTS_M:
                         j=UP_BRIDGE_HEIGHTS_M.index(h)

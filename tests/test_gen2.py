@@ -120,13 +120,21 @@ def test_evidence_and_resume(tmp_path, monkeypatch):
     labels=["champion",*paired_school.ACTORS,*paired_school.RUNS]
     for name in labels[1:]:
         shutil.copytree(tmp_path/"student",tmp_path/name)
+    from emu import trails
+    (tmp_path/"paired-school.json").write_text("{}")
+    for name in labels:
+        gen2.write_rows(tmp_path/name/"trails.csv",[
+            dict(r,survived=1,final_x=4.,final_offset=.3,tail_speed=.25,support=.7,
+                 bad=0,turned=0,finish=1,grade_x=1,grade_y=2) for r in trails.trials()])
     gen2.report(tmp_path,labels[:-1])
-    assert "advance_coach" not in json.loads((tmp_path/"decision.json").read_text())
+    assert "advance_trails" not in json.loads((tmp_path/"decision.json").read_text())
+    assert "stair_checks_passed" not in json.loads((tmp_path/"decision.json").read_text())
     gen2.report(tmp_path,labels)
     cohort=json.loads((tmp_path/"decision.json").read_text())
     assert cohort["demo-735"]["audit"]["slope"]["walking_only"]==384
     assert cohort["demo-736"]["audit"]["step"]["strict_only"]==512
-    assert not cohort["advance_coach"]
+    assert not cohort["advance_trails"] and len(cohort["trail_pairs"])==2
+    assert not cohort["stair_checks_passed"]
     assert cohort["transfer_pairs"]["735"]["tall_delta"]==0
     (tmp_path/"checkpoints").mkdir()
     (tmp_path/"checkpoints/final.pkl").touch()

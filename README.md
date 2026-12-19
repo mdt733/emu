@@ -10,7 +10,7 @@ EMU uses PPO reinforcement learning in MuJoCo/MJX to discover balancing, walking
 
 Launch [Run-EMU-Gen2.bat](Run-EMU-Gen2.bat) on Windows with the existing WSL installation at `~/emu`. From a clean checkout run `python -m scripts.gen2 --paired`. Add `--plan` to inspect the four jobs. [Read the handover](handover.md) for the teaching file, resume procedure and scoring.
 
-Keep the completed WSL study `~/emu-data/studies/emu-gen2-a69961630b06`. Each demo student continues twice on steps from 28 to 80 mm. Fixed uses uniform practice. Coach uses unaided failures to select a missing skill and redistribute practice. Both retain the demonstrations and adaptive support. The four runs add 125,829,120 training steps. Each student faces matched tests against its sibling, its parent and frozen main.
+Keep the completed WSL study `~/emu-data/studies/emu-gen2-a69961630b06`. Both demo students fork twice. All four students encounter irregular steps on sloping ground. Coach adds conditional skill selection and protected practice of every climbing phase. The main test is 16 seconds of continuous walking over three successive seams, with matched unpushed and left/right push trials. The batch adds 125,829,120 training steps and optionally rechecks two frozen controls from the previous study.
 
 ## Frozen showcase: H40 120M
 
