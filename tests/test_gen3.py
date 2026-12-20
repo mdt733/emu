@@ -94,12 +94,23 @@ def test_wide_detour_is_valid_but_turn_or_fall_fails():
         trail_turn=[False, True, False],
         mean_support=np.ones(3),
         final2s_horizontal_speed_mps=np.ones(3),
+        transition_initial_vx_mps=np.full(3, 0.3),
+        transition_final_vx_mps=np.full(3, 0.3),
         trail_x=[4.0, 4.0, 4.0],
         trail_y=[1.2, 0.01, 0],
     )
     rows = study.scores("pilot", data)
     assert [r["finish"] for r in rows] == [1, 0, 0]
     assert rows[0]["offset_m"] == 1.2 and rows[2]["offset_m"] is None
+    data["trail_turn"][1] = False
+    data["trail_x"][1] = 2.7
+    assert study.scores("pilot", data)[1]["finish"] == 1
+    data["trail_x"][1] = 4.0
+    data["transition_stop_speed_mps"][1] = 0.25
+    assert study.scores("pilot", data)[1]["finish"] == 0
+    data["transition_stop_speed_mps"][1] = 0.0
+    data["transition_final_vx_mps"][1] = 0.0
+    assert study.scores("pilot", data)[1]["finish"] == 0
 
 
 def test_no_progress_bonus_beyond_command_or_during_stop():

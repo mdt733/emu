@@ -88,6 +88,9 @@ with no loose stones, holes or deformable soil.
   at least 3.4 m, sustained motion in the last two seconds (mean speed at least
   0.12 m/s), mean support at least 0.4 and bad contact on at most 2% of frames.
   Starting X ranges from 0.54 to 0.86 m. A wide detour is allowed.
+  Stop-and-restart trials replace the distance threshold with three checks.
+  Mean forward speed must reach 0.15 m/s in both moving thirds, and mean
+  horizontal speed must stay at or below 0.10 m/s in the middle third.
 * **80 mm walk-away** uses the dedicated first-ledge trials. Both feet must
   independently show real top contacts on the first plateau for at least two
   samples each. EMU must continue upright beyond the ledge for 51 frames,

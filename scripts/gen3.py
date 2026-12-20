@@ -215,13 +215,26 @@ def scores(name, out):
             and data["bad_contact_fraction"][i] <= 0.02
             and data["final2s_horizontal_speed_mps"][i] >= 0.12
         )
+        # A commanded pause consumes a third of the walk. Judge the three
+        # requested motions directly so ignoring the stop cannot win on distance.
+        mission = data["trail_x"][i] >= 3.4
+        if case == "stop_go":
+            mission = (
+                data["transition_initial_vx_mps"][i] >= 0.15
+                and data["transition_stop_speed_mps"][i] <= 0.10
+                and data["transition_final_vx_mps"][i] >= 0.15
+            )
         rows.append(
             {
                 "model": name,
                 "case": case,
                 "world": i,
                 "survived": int(live),
-                "finish": int(good and data["trail_x"][i] >= 3.4),
+                "finish": int(good and mission),
+                "initial_vx": float(data["transition_initial_vx_mps"][i])
+                if live
+                else None,
+                "final_vx": float(data["transition_final_vx_mps"][i]) if live else None,
                 "walkaway": int(data["walkaway_supported"][i]),
                 "turned": int(data["trail_turn"][i]),
                 "frames": int(data["first_life_frames"][i]),
