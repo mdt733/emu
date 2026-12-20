@@ -3127,7 +3127,7 @@ class EmuMJXEnv(TaskSampler):
         return model
 
     def _carpet_birth(self,data,keys,params,focus_id,specialist_active,
-                      task,birth_root_z,academy_active,reference_id=None,uphill_id=None):
+                      task,birth_root_z,academy_active,reference_id=None,uphill_id=None,course=None):
         """The same four real triangle-pair tiles for ALL six roles.
 
         A foundation episode has zero terrain difficulty. Every specialist
@@ -3205,9 +3205,11 @@ class EmuMJXEnv(TaskSampler):
             up=jnp.zeros_like(up)
             down=jnp.zeros_like(down)
             slope=jnp.zeros_like(slope)
-        if getattr(self,"trail",None) is not None:
-            xprof=self.trail["profile"]
-            slope=self.trail["grade"]
+        if course is None:
+            course=getattr(self,"trail",None)
+        if course is not None:
+            xprof=course["profile"]
+            slope=course["grade"]
         xy=jnp.floor(data.qpos[:,:2]/CARPET_TILE_M).astype(jnp.int32)
         window=carpet_midpoint_anchor(jnp,data.qpos[:,:2])
         centers,heights,_=carpet_generate_window(
@@ -3341,7 +3343,7 @@ class EmuMJXEnv(TaskSampler):
             count>0,some_reset,lambda _:data,operand=None)
 
     def _reset_with_keys(self, keys, params, carryover_qvel=None,
-                         reset_mask=None):
+                         reset_mask=None, *, course=None):
         """Reset only selected worlds with independent keys and saved teacher packets.
 
         Shares the same physical birth process as _reset_impl; a terminating
@@ -3435,6 +3437,8 @@ class EmuMJXEnv(TaskSampler):
             # centred in Y. Kicks are velocity initial conditions, not
             # phantom impulses/reward flags. Non-exam births unaffected.
             distance_m=.22 if self.gen2_probe is None else self.probe_distance
+            if course is not None:
+                distance_m=course["approach"]
             qpos=data.qpos.at[:,0].set(CARPET_TILE_M-distance_m).at[:,1].set(.5*CARPET_TILE_M)
             qvel=data.qvel.at[:,0].add(self.exam_fixture_kicks)
             data=data.replace(qpos=qpos,qvel=qvel)
@@ -3474,7 +3478,7 @@ class EmuMJXEnv(TaskSampler):
         birth_root_z=data.qpos[:,2]
         data,carpet=self._carpet_birth(
             data,keys,params,focus_id,specialist_active,task,
-            birth_root_z,academy_active,reference_id,uphill_id)
+            birth_root_z,academy_active,reference_id,uphill_id,course)
         ctrl = data.ctrl
         ctrl = ctrl.at[:, :ACTION_DIM].set(self.home_target)
         data = data.replace(ctrl=ctrl)

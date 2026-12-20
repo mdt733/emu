@@ -17,6 +17,7 @@ def evaluator(
     *,
     gen2_probe=None,
     trail_rows=None,
+    return_matrix=False,
 ):
     import jax, jax.numpy as jnp
     from emu.environment import EmuMJXEnv
@@ -97,6 +98,12 @@ def evaluator(
         academy_episode_probability=0.0,
     )
     packet = env.params_array(teacher)
+    if return_matrix:
+        if trail_rows is None:
+            raise ValueError("Dynamic courses require a trail environment")
+        return trainer["evaluate_matrix"], (
+            params, packet, jnp.asarray(norm["mean"]), jnp.asarray(norm["std"])
+        )
     if trail_rows is not None:
         return jax.device_get(
             trainer["evaluate_matrix"](

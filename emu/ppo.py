@@ -1044,7 +1044,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                         world_commands, target_mask, eval_key, horizon,
                         program_codes=None, snapshot_frame=None, mechanical_trace=False,
                         lab_residuals=None, lab_reset_groups=None, lab_lifts=None, lab_trace=False,
-                        lab_birth_keys=None, lab_capture_frames=None):
+                        lab_birth_keys=None, lab_capture_frames=None, *, course=None, adapter=None):
         """Read-only heterogeneous 2048-world physical capability screen.
 
         One shared REAL eight-prism MJX batch / frozen actor. Each world
@@ -1097,12 +1097,16 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
         tail_start=max(0,horizon-100)  # Last 2s, only on-device sums
         recovery_gravity_limit=jnp.cos(jnp.deg2rad(20.))
         keys=jax.random.split(eval_key,env.num_envs)
-        trail=getattr(env,"trail",None)
+        trail=getattr(env,"trail",None) if course is None else course
+        if adapter is not None:
+            from . import gen3
+            if course is None or lab or mechanical_trace or snapshot_frame is not None:
+                raise ValueError("Gen3 requires an independent trail rollout")
         if trail is not None:
             keys=jax.vmap(lambda group:jax.random.fold_in(eval_key,group))(trail["group"])
         if lab:
             keys=jax.vmap(lambda group:jax.random.fold_in(eval_key,group))(lab_reset_groups) if lab_birth_keys is None else lab_birth_keys
-        es0=env._reset_with_keys(keys,curriculum_params)
+        es0=env._reset_with_keys(keys,curriculum_params,course=course)
         initial_xy=es0.data.qpos[:,:2]
         measured_birth_vx=es0.data.qvel[:,0]
         # Independently check the actual eight-mesh topology's two tile
@@ -1130,6 +1134,8 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                  BASE_OBS_FIELDS.index('cmd_yaw'))
 
         def frame_step(i,carry):
+            if adapter is not None:
+                carry,memory=carry
             (es,live,fall_frame,lead_seen,foot_streak,feet_seen,
              stable_streak,complete,best_progress,valid_frames,
              speed_error,yaw_error,support_sum,gravity_sum,
@@ -1151,6 +1157,9 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                               jnp.where(i<b_end,0.,-.8*commands[:,0])),
                     jnp.zeros((n,)),jnp.zeros((n,))),axis=1),
                 commands)
+            if course is not None:
+                middle=(i>=a_end) & (i<b_end)
+                cmd_now=jnp.where(middle,course["middle"],commands)
             # Maintain *different* operator instructions in the same
             # JAX program; bypass random command resampling without
             # changing the actual deployable observation format.
@@ -1183,8 +1192,10 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                 cmd_hold_left=jnp.full_like(es.cmd_hold_left,1000000000),
                 raw_velocity_command=cmd_now[:,:2])
             ob=hist.reshape((n,obs_dim))
-            action=jnp.clip(mlp(params['pi'],
-                normalize_obs(ob,obs_mean,obs_std,obs_norm_mask)),-1.,1.)
+            normalized=normalize_obs(ob,obs_mean,obs_std,obs_norm_mask)
+            action=jnp.clip(mlp(params['pi'],normalized),-1.,1.)
+            if adapter is not None:
+                action,memory,sample=gen3.act(adapter,i,normalized,action,memory)
             if lab:
                 from .movement_search import residual_at
                 action=jnp.clip(action+residual_at(jnp,lab_residuals,i),-1.,1.)
@@ -1219,6 +1230,14 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                        (feet[:,:,0] < 2.*TILE_M) &
                        (feet[:,:,1]>=0.) & (feet[:,:,1]<TILE_M))
             valid_feet=top_feet & in_target & healthy[:,None]
+            if course is not None:
+                # Recycled tile IDs change with lateral travel. Check physical
+                # support on any prism over the first plateau in world X.
+                grounded=jnp.any(jnp.stack(tuple(
+                    supported_tile_foot_pairs(jnp,c.geom1,c.geom2,c.dist,c.frame,
+                        g,foot_geoms,bottom,top) for g in env.carpet_prism_geom_ids)),axis=0)
+                valid_feet=grounded & (feet[:,:,0]>=TILE_M) & (
+                    feet[:,:,0]<2*TILE_M) & healthy[:,None]
             lead_seen=lead_seen | (target_mask & jnp.any(
                 valid_feet,axis=1))
             foot_streak=jnp.where(valid_feet,foot_streak+1,0)
@@ -1241,8 +1260,9 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             counts,turned,age,start_x,support_count,passed=walk
             counts=counts+valid_feet.astype(jnp.int32)
             turned=turned | (healthy & (jnp.cos(m['physical_heading_rad_after_step'])<=0))
+            in_lane=True if course is not None else (jnp.abs(xy[:,1]-.5*TILE_M)<=.35)
             eligible=(healthy & target_mask & jnp.all(counts>=2,axis=1) &
-                      (xy[:,0]>=TILE_M+.45) & (jnp.abs(xy[:,1]-.5*TILE_M)<=.35) &
+                      (xy[:,0]>=TILE_M+.45) & in_lane &
                       (m['gravity_z']>=.85) & clean_contact)
             # Non-overlapping 51-sample windows bound memory on the broad panel.
             start_x=jnp.where(age==0,xy[:,0],start_x)
@@ -1351,6 +1371,9 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                     slip_sum,energy_sum,tail_motion,tail_yaw,tail_frames,
                     quiet_streak,quiet_max,transition_a,transition_b,
                     transition_c,near_streak,near_pass,relaxed_streak,relaxed_pass,max_goal_streak,walk)
+            if adapter is not None:
+                reward=gen3.reward(m,cmd_now,xy[:,0]-es.data.qpos[:,0],live_next)
+                return (next_carry,memory),dict(sample,live=live,reward=reward)
             if lab_capture_frames is not None: return next_carry,current
             if not mechanical_trace: return next_carry
             # Record the actual post-integration state only on healthy
@@ -1393,7 +1416,11 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
         snapshot=None
         trace=None
         captured=None
-        if lab_capture_frames is not None:
+        if adapter is not None:
+            hidden=jnp.zeros((n,gen3.WIDTH),jnp.float32)
+            (finished,_),samples=jax.lax.scan(
+                lambda c,i:frame_step(i,c),(beginning,hidden),jnp.arange(horizon))
+        elif lab_capture_frames is not None:
             def capture_step(i,carry):
                 old,bank,valid=carry
                 new,current=frame_step(i,old)
@@ -1490,6 +1517,8 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             result['captured_state']=captured
             result['captured_live']=captured_live
         if trail is not None:
+            if adapter is not None:
+                result["samples"]=samples
             end=finished[0].data.qpos
             result.update(trail_x=jnp.where(live,end[:,0],0.),trail_y=jnp.where(live,end[:,1]-.5,0.),
                           trail_turn=walk[1],trail_grade_y=jnp.rad2deg(jnp.arctan(

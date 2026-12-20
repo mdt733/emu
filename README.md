@@ -1,5 +1,7 @@
 # EMU · A little robot learning to walk
 
+**Research branch** · [Gen3 trail pilot and one-click training instructions](GEN3.md)
+
 EMU is a simulated biped with a 40 cm hip height, six servos and two small round feet. It has to keep moving to balance. What happens when one foot lands higher than expected, the ground tilts sideways, or a push arrives halfway through a step?
 
 ![EMU senses the ground, chooses six motor commands and learns from the resulting motion](docs/images/emu-architecture.svg)

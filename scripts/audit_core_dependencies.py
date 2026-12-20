@@ -43,7 +43,7 @@ OWNED_BACKEND: dict[str, tuple[str, ...]] = {
     "state_and_exams": ("checkpoint_io", "results", "console_dashboard", "evaluation", "prism_exam", "physical_capability_exam", "step_autopsy"),
     "delivery": ("policy_export", "viewer_server", "capability_viewer"),
     "diagnostics": ("doctor", "initial_audit", "robot_weight"),
-    "school": ("school", "transfer_school", "movement_search", "adaptive_scaffold", "scaffold_school", "scaffold_guard", "scaffold_transfer", "live_skill_ledger", "live_skill_observer", "live_skill_reference", "live_skill_stairs", "live_skill_uphill", "live_skill_uphill_review", "live_skill_teacher", "live_skill_uphill_teacher"),
+    "school": ("school", "gen3", "transfer_school", "movement_search", "adaptive_scaffold", "scaffold_school", "scaffold_guard", "scaffold_transfer", "live_skill_ledger", "live_skill_observer", "live_skill_reference", "live_skill_stairs", "live_skill_uphill", "live_skill_uphill_review", "live_skill_teacher", "live_skill_uphill_teacher"),
     "qualification": ("gen2", "crossing_exam", "trails"),
 }
 RETIRED_BACKEND = frozenset((
