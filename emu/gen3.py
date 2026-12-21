@@ -1,125 +1,156 @@
-"""Gen3 pilot. A bounded, recurrent correction to the frozen Gen2 reflex."""
+"""Gen3 recurrent actor. No trained parameters, normalizers or demonstrations."""
 
 import jax
 import jax.numpy as jnp
-import optax
 
 WIDTH = 32
-CHUNK = 32
-SIGMA = 0.22
-LIMIT = 0.15
 
 
-def init(key):
-    a, b = jax.random.split(key)
+def init(key, hidden=256):
+    a, b, c = jax.random.split(key, 3)
     return {
         "inputs": jax.random.normal(a, (90, 3 * WIDTH)) / 90**0.5,
         "recurrent": jax.random.normal(b, (WIDTH, 3 * WIDTH)) / WIDTH**0.5,
         "bias": jnp.zeros(3 * WIDTH).at[:WIDTH].set(1.5),
-        "head": jnp.zeros((WIDTH, 7)),
-        "offset": jnp.zeros(7),
+        "projection": jax.random.normal(c, (WIDTH, hidden)) * (0.3 / WIDTH**0.5),
     }
 
 
-def cell(p, h, x, remember):
-    """The zero-history control still has the same four-frame Gen2 reflex."""
+def actor(params, obs, h, remember):
+    """Fuse the latest sensor frame's GRU features into the first policy layer."""
+    p = params["gru"]
     h = h * remember
+    x = jnp.clip(obs[..., -90:], -5.0, 5.0)
     z, r, u = jnp.split(x @ p["inputs"] + p["bias"], 3, axis=-1)
     hz, hr, hu = jnp.split(h @ p["recurrent"], 3, axis=-1)
     keep = jax.nn.sigmoid(z + hz)
-    proposal = jnp.tanh(u + jax.nn.sigmoid(r + hr) * hu)
-    h = keep * h + (1 - keep) * proposal
-    y = h @ p["head"] + p["offset"]
-    return h, (y[..., :6], y[..., 6])
+    h = keep * h + (1 - keep) * jnp.tanh(u + jax.nn.sigmoid(r + hr) * hu)
+    first, *rest = params["pi"]
+    y = jnp.tanh(obs @ first["w"] + first["b"] + h @ p["projection"])
+    for layer in rest[:-1]:
+        y = jnp.tanh(y @ layer["w"] + layer["b"])
+    return y @ rest[-1]["w"] + rest[-1]["b"], h
 
 
-def act(adapter, frame, normalized, reflex, hidden):
-    params, remember, noise, key = adapter
-    x = jnp.clip(normalized[:, -90:], -5.0, 5.0)
-    h, (mean, value) = cell(params, hidden, x, remember)
-    eps = jax.random.normal(jax.random.fold_in(key, frame), mean.shape)
-    raw = mean + noise * SIGMA * eps
-    action = jnp.clip(reflex + LIMIT * jnp.tanh(raw), -1.0, 1.0)
-    # Score the sampled latent Gaussian. Clipping the physical command must
-    # never change the action used to reconstruct the likelihood ratio.
-    return action, h, {"x": x, "h": hidden, "raw": raw, "mean": mean, "value": value}
+def clear(h, done):
+    return jnp.where(done[..., None] > 0.5, 0.0, h)
 
 
-def reward(m, cmd, dx, alive):
-    # 20 ms frames. Progress in world X cannot be earned by spinning.
-    tracking = jnp.abs(m["vx"] - cmd[:, 0]) + 0.15 * jnp.abs(m["yaw_rate"] - cmd[:, 2])
-    forward = jnp.clip(dx * 50, -0.6, cmd[:, 0])
-    heading = jnp.cos(m["physical_heading_rad_after_step"])
-    return jnp.where(
-        alive,
-        0.04 * (0.25 + forward + 0.25 * heading - tracking - m["bad_contact"]),
-        -1.0,
+def sequence(params, obs, initial, done, remember):
+    """Replay whole world histories in time order from their rollout boundary."""
+
+    def step(h, row):
+        x, d = row
+        action, h = actor(params, x, h, remember)
+        return clear(h, d), action
+
+    return jax.lax.scan(step, initial, (obs, done))
+
+
+def lessons(arm, progress, ability):
+    """Progress and demonstrated balance jointly limit the lesson envelope."""
+    level = min(progress, ability)
+    terrain = min(1.0, max(0.0, (level - (0.34 if arm == "late" else 0.18)) / 0.62))
+    grade = terrain * 10.0
+    height = 0.08 * terrain**1.4
+    path = arm in ("paths", "combined")
+    mix = arm in ("mixed", "combined")
+    weights = (
+        (0.17, 0.15, 0.13, 0.22, 0.18, 0.15)
+        if path
+        else (0.2, 0.15, 0.14, 0.25, 0.12, 0.14)
+    )
+    return dict(
+        steady_difficulty=level,
+        posture_difficulty=level * 0.7,
+        resilience_difficulty=level,
+        transition_difficulty=level,
+        regime_frac_steady=1.0 - 0.42 * level,
+        regime_frac_transition=0.23 * level,
+        regime_frac_resilience=0.19 * level,
+        frontier_push_n=0.7 * level,
+        specialist_mix=min(1.0, terrain * 2),
+        steering_attention=float(path),
+        athletic_rehearsal_frac=0.12 * level,
+        terrain_exposure=0.75 * terrain,
+        terrain_height_m=height,
+        slope_exposure=0.8 * terrain,
+        slope_max_deg=grade,
+        cross_stair_blend=terrain if mix else 0.0,
+        academy_episode_probability=0.22 * terrain,
+        academy_height_up_m=max(0.003, height),
+        academy_height_down_m=max(0.003, height * 0.8),
+        **{
+            "focus_weight_" + k: v
+            for k, v in zip(
+                ("command", "resilience", "slope", "step", "transition", "control"),
+                weights,
+            )
+        },
     )
 
 
-def targets(batch):
-    """Finite route ends and falls both terminate. Never bootstrap a new life."""
-    v, live = batch["value"], batch["live"]
+def classroom(n):
+    from .contracts import ROBOT_XML
+    from .environment import EmuMJXEnv
+    from .ppo import make_trainer, update_running_stats
+    from .training_config import PPO_EPOCHS, PPO_LR, ppo_minibatches_for_envs
 
-    def step(carry, row):
-        following, future = carry
-        value, reward_t, valid = row
-        delta = reward_t + 0.99 * following - value
-        adv = jnp.where(valid, delta + 0.99 * 0.95 * future, 0.0)
-        return (jnp.where(valid, value, 0.0), adv), adv
-
-    zero = jnp.zeros_like(v[0])
-    _, adv = jax.lax.scan(step, (zero, zero), (v, batch["reward"], live), reverse=True)
-    count = jnp.maximum(live.sum(), 1)
-    centered = jnp.where(live, adv - adv.sum() / count, 0.0)
-    scale = jnp.sqrt((centered**2).sum() / count + 1e-8)
-    return dict(batch, advantage=centered / scale, target=adv + v)
-
-
-def objective(p, b, remember):
-    _, (mean, value) = jax.lax.scan(
-        lambda h, x: cell(p, h, x, remember), b["h"][0], b["x"]
+    env = EmuMJXEnv(
+        str(ROBOT_XML),
+        num_envs=n,
+        seed=735,
+        terrain_step_max_m=0.08,
+        push_max_force_n=0.7,
+        phase_speed_gain=1.25,
+        pitch_command_max_deg=8.0,
+        unified_capability_focus=True,
+        terrain_carpet=True,
+        terrain_carpet_prisms=True,
+        academy_stream=True,
+        academy_height_cap_m=0.08,
+        ordinary_step_cap_m=0.045,
+        terrain_lesson="coherent-careful",
+        science_step_approach_m=0.22,
+        science_step_goal_weight=0.12,
+        science_step_velocity_relief=0.55,
+        science_bilateral_support_bonus=6.0,
+        science_followthrough_bonus=7.0,
     )
-    log_ratio = 0.5 * jnp.sum(
-        ((b["raw"] - b["mean"]) ** 2 - (b["raw"] - mean) ** 2) / SIGMA**2, axis=-1
+    trainer = make_trainer(
+        env,
+        seed=735,
+        lr=PPO_LR,
+        rollout=32,
+        epochs=PPO_EPOCHS,
+        minibatches=ppo_minibatches_for_envs(n),
+        recurrent=True,
     )
-    ratio = jnp.exp(jnp.minimum(log_ratio, 10.0))
-    adv = b["advantage"]
-    policy = -jnp.minimum(ratio * adv, jnp.clip(ratio, 0.8, 1.2) * adv)
-    loss = policy + 0.5 * (value - b["target"]) ** 2
-    return jnp.where(b["live"], loss, 0.0).sum() / jnp.maximum(b["live"].sum(), 1)
 
-
-optimizer = optax.chain(optax.clip_by_global_norm(0.5), optax.adam(3e-4))
-
-
-@jax.jit
-def update(p, state, samples, remember, key):
-    """Shuffle whole contiguous sequences. Carry the recorded state into each."""
-    t, n = samples["live"].shape
-    assert t % CHUNK == 0
-    size = t * n // CHUNK
-    batches = max(1, size // 256)
-    assert size % batches == 0
-
-    def pack(x):
-        return (
-            x.reshape(t // CHUNK, CHUNK, n, *x.shape[2:])
-            .swapaxes(0, 1)
-            .reshape(CHUNK, size, *x.shape[2:])
+    @jax.jit
+    def update(state, packet, norm, lr):
+        mean, var, count = norm
+        state, m, aux, obs, _ = trainer["train_update"](
+            state, packet, mean, jnp.sqrt(var), lr
         )
+        norm = update_running_stats(mean, var, count, obs)
+        result = {
+            k: aux[k]
+            for k in (
+                "approx_kl_final",
+                "rollout_reward_mean",
+                "action_clip_frac",
+                "exploration_std_mean",
+            )
+        }
+        result.update(
+            falls=jnp.mean(m["episode_fell"]),
+            speed=jnp.mean(m["vx"]),
+            error=jnp.mean(jnp.abs(m["vx"] - m["cmd_vx"])),
+            support=jnp.mean(m["support"]),
+            academy=jnp.mean(m["academy_active"]),
+            gravity=jnp.mean(m["gravity_z"]),
+        )
+        return state, norm, result
 
-    bank = jax.tree.map(pack, targets(samples))
-
-    def learn(carry, ids):
-        weights, opt = carry
-        b = jax.tree.map(lambda x: x[:, ids], bank)
-        loss, grad = jax.value_and_grad(objective)(weights, b, remember)
-        delta, opt = optimizer.update(grad, opt, weights)
-        return (optax.apply_updates(weights, delta), opt), loss
-
-    order = jax.vmap(lambda k: jax.random.permutation(k, size))(
-        jax.random.split(key, 3)
-    )
-    (p, state), losses = jax.lax.scan(learn, (p, state), order.reshape(3 * batches, -1))
-    return p, state, losses.mean()
+    return env, trainer["fresh_weights"], update

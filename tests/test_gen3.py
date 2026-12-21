@@ -9,77 +9,90 @@ from emu.terrain_carpet_mjx import PROFILE_HALF
 from scripts import gen3 as study
 
 
-def test_zero_head_and_memory_control():
-    key = jax.random.PRNGKey(735)
-    p = model.init(key)
-    h = jnp.ones((2, model.WIDTH))
-    x = jnp.ones((2, 360))
-    base = jnp.linspace(-1.0, 1.0, 12).reshape(2, 6)
-    action, stored, _ = model.act((p, 1.0, 0.0, key), 1, x, base, h)
-    np.testing.assert_array_equal(action, base)
-    zero, _ = model.cell(p, h * 0, x[:, -90:], 1.0)
-    reset, _ = model.cell(p, h, x[:, -90:], 0.0)
-    np.testing.assert_array_equal(zero, reset)
-    assert not np.allclose(stored, reset)
-    noisy, _, _ = model.act((p, 1.0, 1.0, key), 1, x, base, h)
-    assert np.max(np.abs(noisy - base)) <= model.LIMIT
-    assert np.abs(noisy).max() <= 1.0
-
-
-def test_dead_tail_cannot_affect_live_advantages():
-    b = {
-        "value": jnp.array([[1.0], [2.0], [3.0], [4.0]]),
-        "reward": jnp.array([[0.2], [-1.0], [0.5], [0.6]]),
-        "live": jnp.array([[True], [True], [False], [False]]),
+def actor_params():
+    return {
+        "gru": model.init(jax.random.PRNGKey(0), 8),
+        "pi": [
+            {"w": jnp.zeros((360, 8)), "b": jnp.zeros(8)},
+            {"w": jnp.eye(8, 6), "b": jnp.zeros(6)},
+        ],
     }
-    a = model.targets(b)
-    changed = model.targets(
-        dict(b, value=b["value"].at[2:].set(200), reward=b["reward"].at[2:].set(-200))
+
+
+def test_sequence_has_per_world_memory_and_no_reset_leakage():
+    p = actor_params()
+    x = jax.random.normal(jax.random.PRNGKey(1), (7, 2, 360))
+    h = jnp.zeros((2, 32))
+    done = jnp.zeros((7, 2)).at[3, 0].set(1.0)
+    end, y = model.sequence(p, x, h, done, 1.0)
+    _, reset = model.sequence(p, x, h, done, 0.0)
+    np.testing.assert_allclose(y[4, 0], reset[4, 0], atol=1e-6)
+    assert not np.allclose(y[4, 1], reset[4, 1])
+    first, _ = model.sequence(p, x[:4], h, done[:4], 1.0)
+    last, tail = model.sequence(p, x[4:], first, done[4:], 1.0)
+    np.testing.assert_allclose(y[4:], tail, atol=1e-6)
+    np.testing.assert_allclose(end, last, atol=1e-6)
+    gradient = jax.grad(lambda u: model.sequence(p, u, h, done, 1.0)[1][5].sum())(x)
+    assert np.linalg.norm(gradient[1, 1]) > 0
+    assert np.linalg.norm(gradient[1, 0]) == 0
+
+
+def test_fresh_training_has_no_actor_dependency_and_restores(tmp_path):
+    import optax
+
+    def fresh(seed):
+        key = jax.random.PRNGKey(seed)
+        p = actor_params()
+        p["gru"] = model.init(key, 8)
+        return p, optax.adam(0.001).init(p), key
+
+    a, b, log = study.learner("memory-735", tmp_path, fresh)
+    c, _, _ = study.learner("reset-735", tmp_path, fresh)
+    assert not log
+    for x, y in zip(jax.tree.leaves(a), jax.tree.leaves(c)):
+        np.testing.assert_array_equal(x, y)
+    np.testing.assert_array_equal(a[1][0], 0)
+    np.testing.assert_array_equal(a[1][1], 1)
+    study.save(tmp_path / "memory-735.npz", a, b, [{"round": 1}])
+    p, opt, log = study.learner("memory-735", tmp_path, fresh)
+    assert log == [{"round": 1}]
+    for x, y in zip(jax.tree.leaves((a, b)), jax.tree.leaves((p, opt))):
+        np.testing.assert_array_equal(x, y)
+
+
+def test_training_curriculum_and_exam_isolation():
+    for arm in study.ARMS:
+        flat = model.lessons(arm, 0, 1)
+        mature = model.lessons(arm, 1, 1)
+        assert flat["terrain_exposure"] == flat["specialist_mix"] == 0
+        assert mature["academy_height_up_m"] == 0.08
+        assert (
+            abs(sum(v for k, v in mature.items() if k.startswith("focus_weight_")) - 1)
+            < 1e-6
+        )
+    assert (
+        model.lessons("memory", 0.3, 1)["terrain_exposure"]
+        > model.lessons("late", 0.3, 1)["terrain_exposure"]
     )
-    assert float(a["target"][1, 0]) == -1.0
-    np.testing.assert_array_equal(a["advantage"], changed["advantage"])
-    np.testing.assert_array_equal(a["advantage"][2:], 0.0)
-
-
-def test_update_and_optimizer_checkpoint(tmp_path):
-    key = jax.random.PRNGKey(42)
-    p = model.init(key)
-    x = jax.random.normal(key, (64, 4, 90))
-    samples = {
-        "x": x,
-        "h": jnp.zeros((64, 4, model.WIDTH)),
-        "raw": x[:, :, :6] * model.SIGMA,
-        "mean": jnp.zeros((64, 4, 6)),
-        "reward": x[:, :, 0],
-        "live": jnp.ones((64, 4), bool),
-        "value": jnp.zeros((64, 4)),
-    }
-    opt = model.optimizer.init(p)
-    trained, state, loss = model.update(p, opt, samples, 1.0, key)
-    assert np.isfinite(loss) and np.linalg.norm(trained["head"][:, :6]) > 0
-    path = tmp_path / "pilot.npz"
-    study.save(path, trained, state, [{"round": 1}])
-    restored, resumed, ledger = study.restore(path, p, opt)
-    assert ledger == [{"round": 1}]
-    for a, b in zip(
-        jax.tree.leaves((trained, state)), jax.tree.leaves((restored, resumed))
-    ):
-        np.testing.assert_array_equal(a, b)
-
-
-def test_matched_course_ablation_and_unseen_obstacle():
-    cmd, mix = study.routes(study.EXAM, 384)
-    same, short = study.routes(study.EXAM, 384, single=True)
-    np.testing.assert_array_equal(cmd, same)
-    for k in mix.keys() - {"profile"}:
-        np.testing.assert_array_equal(mix[k], short[k])
-    i = PROFILE_HALF
-    np.testing.assert_array_equal(
-        mix["profile"][:, : i + 2], short["profile"][:, : i + 2]
+    assert model.lessons("combined", 1, 0.3)["terrain_height_m"] < 0.02
+    _, mix = study.routes(study.EXAM, 384)
+    assert np.allclose(
+        np.diff(mix["profile"][11::12, PROFILE_HALF + 2 : PROFILE_HALF + 4], axis=1),
+        0.08,
     )
-    assert np.all(np.diff(short["profile"][:, i + 1 :], axis=1) == 0)
-    assert np.allclose(np.diff(mix["profile"][11::12, i + 2 : i + 4], axis=1), 0.08)
-    assert not np.array_equal(mix["profile"], study.routes(7350000, 384)[1]["profile"])
+    np.testing.assert_array_equal(mix["middle"][9::12, 2], -mix["final"][9::12, 2])
+    assert np.all(mix["start"][9::12] >= 330)
+
+
+def test_scheduler_protects_depth_and_exams():
+    slow = study.roster(28000, 120, study.BLOCK)
+    fast = study.roster(28000, 22, study.BLOCK)
+    assert 3 <= len(slow) < len(fast) <= 16
+    for names, cost in [(slow, 120), (fast, 22)]:
+        target = study.remaining_rounds(28000, cost, names, [0] * len(names), False)
+        assert target * study.BLOCK >= study.MIN_STEPS
+        assert (target + 2) * len(names) * cost < 28000
+        assert study.remaining_rounds(300, cost, names, [2] * len(names), True) < 3
 
 
 def test_wide_detour_is_valid_but_turn_or_fall_fails():
@@ -113,17 +126,6 @@ def test_wide_detour_is_valid_but_turn_or_fall_fails():
     assert study.scores("pilot", data)[1]["finish"] == 0
 
 
-def test_no_progress_bonus_beyond_command_or_during_stop():
-    metrics = {
-        "vx": jnp.array([0.0, 0.3]),
-        "yaw_rate": 0.0,
-        "bad_contact": 0.0,
-        "physical_heading_rad_after_step": 0.0,
-    }
-    rewards = model.reward(metrics, jnp.zeros((2, 3)), jnp.array([0.0, 0.006]), True)
-    assert rewards[0] > rewards[1]
-
-
 def test_paired_counts_are_split_by_situation():
     rows = [
         {
@@ -147,3 +149,10 @@ def test_paired_counts_are_split_by_situation():
     result = study.situations(rows + candidate, rows)
     assert len(result) == 24
     assert result[1]["gained"] == 1 and result[3]["lost"] == 1
+    paired = study.contrasts(
+        [dict(r, model="reset-735") for r in rows]
+        + [dict(r, model="memory-735") for r in candidate],
+        ["memory-735", "reset-735"],
+    )
+    assert len(paired) == 13
+    assert paired[0]["net"] == 0 and paired[1]["net"] == 1 and paired[2]["net"] == -1

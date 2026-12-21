@@ -1,4 +1,4 @@
-"""Paired Gen3 pilot. Run from a clean checkout with python -m scripts.gen3 run."""
+"""Overnight Gen3 study. Run from a clean checkout with python -m scripts.gen3 run."""
 
 import argparse
 import csv
@@ -15,8 +15,13 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / "showcase/champion.emupolicy"
-WORLDS, FRAMES, ROUNDS = 384, 640, 10
-ARMS = ("reset", "memory", "single")
+WORLDS, UPDATES = 2048, 16
+BLOCK = WORLDS * 32 * UPDATES
+EXAM_WORLDS, FRAMES = 384, 640
+SECONDS = 8 * 3600
+MIN_STEPS = 40_000_000
+MAX_STEPS = 180_000_000
+ARMS = ("memory", "reset", "paths", "mixed", "adaptive", "slow", "combined", "late")
 SEEDS = (735, 736)
 EXAM = 910038
 CASES = (
@@ -36,7 +41,7 @@ CASES = (
 SUMMARY = "EMU-gen3-summary.zip"
 
 
-def routes(seed, n, single=False):
+def routes(seed, n):
     """Return a fixed-shape physical course and a command schedule per world."""
     from emu.terrain_carpet_mjx import PROFILE_HALF
 
@@ -59,20 +64,28 @@ def routes(seed, n, single=False):
     for k, limit in enumerate((16, 35, 28, 48, 24), 7):
         mask = case == k
         lips[mask] = rng.integers(-limit, limit + 1, (mask.sum(), 7))
-    # Tall ledge after two unremarkable steps. Reserve the tallest for the exam.
-    lips[case == 11, 2] = 80 if seed == EXAM else 60
-    if single:
-        lips[:, 1:] = 0
+    lips[case == 11, 2] = 80
     indices = np.clip(np.arange(-PROFILE_HALF, PROFILE_HALF), 0, 7)
     profile = np.pad(lips.cumsum(axis=1), ((0, 0), (1, 0)))[:, indices]
+    start = rng.integers(35, 310, n, dtype=np.int32)
+    approach = rng.uniform(0.14, 0.46, n).astype(np.float32)
+    final = cmd.copy()
+    # A bend followed by countersteering. On the test panel the shove
+    # arrives later and the turn is sharper than in practice.
+    mask = (case == 8) | (case == 9)
+    middle[mask, 2] = rng.choice([-1, 1], mask.sum()) * 0.16
+    final[mask, 2] = -middle[mask, 2]
+    middle[mask, 0] *= 0.75
+    start[case == 9] = rng.integers(330, 470, (case == 9).sum())
     return cmd, {
+        "final": final,
         "profile": profile.astype(np.float32) / 1000,
         "grade": grade,
         "group": np.arange(n, dtype=np.int32),
         "middle": middle,
         "push": push,
-        "start": rng.integers(35, 310, n, dtype=np.int32),
-        "approach": rng.uniform(0.14, 0.46, n).astype(np.float32),
+        "start": start,
+        "approach": approach,
     }
 
 
@@ -91,22 +104,26 @@ def build(n):
     )
 
 
-def rollout(engine, seed, n, frames, adapter=None, single=False):
+def rollout(engine, n, frames, weights, remember):
     import jax
 
     from emu.terrain_carpet_mjx import PROFILE_HALF
 
-    fn, args = engine
-    cmd, course = routes(seed, n, single)
+    fn, (_, packet, _, _) = engine
+    params, mean, std = weights
+    cmd, course = routes(EXAM, n)
     start = perf_counter()
     out = fn(
-        *args,
+        params,
+        packet,
+        mean,
+        std,
         cmd,
         np.ones(n, bool),
-        jax.random.PRNGKey(seed),
+        jax.random.PRNGKey(EXAM),
         frames,
         course=course,
-        adapter=adapter,
+        adapter=np.float32(remember),
     )
     jax.block_until_ready(out)
     seconds = perf_counter() - start
@@ -145,61 +162,6 @@ def restore(path, weights, state):
         return p, opt, json.loads(str(z["history"]))
 
 
-def train(engine, root, arm, seed, n, frames, rounds):
-    import jax
-
-    from emu import gen3 as model
-
-    name = f"{arm}-{seed}"
-    path = root / (name + ".npz")
-    p = model.init(jax.random.PRNGKey(seed))
-    p, opt, history = restore(path, p, model.optimizer.init(p))
-    remember = float(arm != "reset")
-    print(f"{name} | {len(history)}/{rounds} PPO rounds already saved", flush=True)
-    for i in range(len(history), rounds):
-        birth = 10000 * seed + i
-        noise, shuffle = jax.random.split(jax.random.PRNGKey(birth + 50000000))
-        out, elapsed = rollout(
-            engine, birth, n, frames, (p, remember, 1.0, noise), single=arm == "single"
-        )
-        batch = out["samples"]
-        start = perf_counter()
-        previous = p["head"][:, :6]
-        p, opt, loss = model.update(p, opt, batch, remember, shuffle)
-        loss = float(loss)
-        update_time = perf_counter() - start
-        delta = float(np.linalg.norm(p["head"][:, :6] - previous))
-        valid = int(batch["live"].sum())
-        if not delta > 0 or not valid:
-            raise RuntimeError("No actor learning or no valid samples")
-        history.append(
-            {
-                "name": name,
-                "round": i + 1,
-                "steps": n * frames,
-                "valid": valid,
-                "loss": loss,
-                "actor_delta": delta,
-                "simulation_s": elapsed,
-                "update_s": update_time,
-            }
-        )
-        save(path, p, opt, history)
-        eta = (rounds - i - 1) * (elapsed + update_time) / 60
-        print(
-            f"{name} {i + 1}/{rounds} | {valid:,} live frames | actor Δ {delta:.5f}"
-            f" | {n * frames / elapsed:,.0f} steps/s | arm ETA ~{eta:.1f} min",
-            flush=True,
-        )
-    np.savez(
-        root / (name + "-adapter.npz"),
-        **p,
-        remember=remember,
-        base_sha256=hashlib.sha256(BASE.read_bytes()).hexdigest(),
-    )
-    return (p, remember, 0.0, jax.random.PRNGKey(0)), history
-
-
 def scores(name, out):
     """Keep course outcomes separate from the first ledge and from route fidelity."""
     data = {k: np.asarray(v) for k, v in out.items() if k != "samples"}
@@ -224,9 +186,30 @@ def scores(name, out):
                 and data["transition_stop_speed_mps"][i] <= 0.10
                 and data["transition_final_vx_mps"][i] >= 0.15
             )
+        # The examiner also records how many apparent successes the old
+        # lateral cutoff would discard. It never changes physical climb credit.
+        heading = float(data["heading_mae"][i]) if "heading_mae" in data else None
+        turn = (
+            float(data["turn_response"][i])
+            if live and "turn_response" in data
+            else None
+        )
+        back = (
+            float(data["return_response"][i])
+            if live and "return_response" in data
+            else None
+        )
+        if case in ("bend", "rough", "push"):
+            mission = mission and live and heading <= 0.30 and turn >= 0.06
+            if case != "bend":
+                mission = mission and back >= 0.08
         rows.append(
             {
                 "model": name,
+                "heading_mae": heading,
+                "turn_response": turn,
+                "return_response": back,
+                "wide_finish": int(good and mission and abs(data["trail_y"][i]) > 0.75),
                 "case": case,
                 "world": i,
                 "survived": int(live),
@@ -255,7 +238,7 @@ def scores(name, out):
 
 def describe(rows, baseline):
     def avg(k, subset=rows):
-        vals = [r[k] for r in subset if r[k] is not None]
+        vals = [r[k] for r in subset if r.get(k) is not None]
         return round(float(np.mean(vals)), 4) if vals else None
 
     if [r["world"] for r in rows] != [r["world"] for r in baseline]:
@@ -264,6 +247,8 @@ def describe(rows, baseline):
     return {
         "model": rows[0]["model"],
         "n": len(rows),
+        "wide_finishes": sum(r.get("wide_finish", 0) for r in rows),
+        "heading_mae": avg("heading_mae"),
         "finished": sum(r["finish"] for r in rows),
         "gained": diff.count(1),
         "lost": diff.count(-1),
@@ -291,6 +276,53 @@ def situations(records, baseline):
     return result
 
 
+def contrasts(records, names):
+    """Compare schools within seeds. Coach is irrelevant to these differences."""
+    groups = {}
+    for row in records:
+        groups.setdefault(row["model"], []).append(row)
+    result = []
+    for name in names:
+        arm, seed = name.split("-")
+        reference = "memory-" + seed
+        pairs = (
+            [(name, reference)]
+            if arm != "memory"
+            else [(name, "reset-" + seed), (name, name + "-erased")]
+        )
+        if name + "-mid" in groups:
+            pairs.append((name, name + "-mid"))
+        for candidate, control in pairs:
+            if control not in groups or (arm == "reset" and control == reference):
+                continue
+            for case in ("all", *CASES):
+
+                def panel(label, case=case):
+                    return [
+                        r for r in groups[label] if case == "all" or r["case"] == case
+                    ]
+
+                a, b = panel(candidate), panel(control)
+                info = describe(a, b)
+                result.append(
+                    {
+                        "candidate": candidate,
+                        "control": control,
+                        "case": case,
+                        "n": len(a),
+                        "gained": info["gained"],
+                        "lost": info["lost"],
+                        "net": info["gained"] - info["lost"],
+                        "survival_delta": info["survived"]
+                        - sum(r["survived"] for r in b),
+                        "speed_error_delta": round(
+                            info["speed_mae"] - describe(b, b)["speed_mae"], 4
+                        ),
+                    }
+                )
+    return result
+
+
 def write_csv(path, rows):
     with path.open("w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0]))
@@ -298,94 +330,319 @@ def write_csv(path, rows):
         writer.writerows(rows)
 
 
+def roster(seconds, round_s, steps):
+    """Buy depth before breadth. Reserve two exams per learner and erased controls."""
+    import math
+
+    floor = math.ceil(MIN_STEPS / steps)
+    capacity = int(max(0, seconds - 420) / (1.08 * round_s))
+    count = max(3, min(len(ARMS) * len(SEEDS), (capacity - 3) // (floor + 2)))
+    return [f"{arm}-{seed}" for seed in SEEDS for arm in ARMS][:count]
+
+
+def remaining_rounds(seconds, round_s, names, counts, halfway):
+    """Only admit a full matched cycle, including any unfinished cycle."""
+    exams = (
+        len(names) * (1 if halfway else 2)
+        + 1
+        + sum(name.startswith("memory-") for name in names)
+    )
+    available = int(max(0, seconds - 420) / (round_s * 1.04)) - exams
+    return min(MAX_STEPS // BLOCK, (available + sum(counts)) // len(names))
+
+
+def atomic_json(path, obj):
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(obj, indent=2, allow_nan=False))
+    temp.replace(path)
+
+
+def learner(name, root, fresh):
+    import jax.numpy as jnp
+
+    arm, seed = name.split("-")
+    p, opt, key = fresh(int(seed))
+    if arm == "slow":
+        p["gru"]["bias"] = p["gru"]["bias"].at[:32].set(3.0)
+    norm = (jnp.zeros(360), jnp.ones(360), jnp.float32(0.0001))
+    return restore(root / (name + ".npz"), (p, norm), (opt, key))
+
+
+def train_one(engine, root, name, state, n, updates, depth):
+    import jax
+    import jax.numpy as jnp
+
+    from emu import gen3 as model
+    from emu import training_config as cfg
+    from emu.ppo import PPOState
+    from emu.training_health import TrainingHealth
+
+    env, _, update = engine
+    arm, seed = name.split("-")
+    (p, norm), (opt, key), history = state
+    i = len(history)
+    start = perf_counter()
+    prev = history[-1] if i else {}
+    lr = prev.get("lr", cfg.PPO_LR_SCALE_INIT)
+    ability = prev.get("next_ability", 0.24) if arm in ("adaptive", "combined") else 1.0
+    progress = min(1.0, i / max(1, 0.85 * depth))
+    lesson = model.lessons(arm, progress, ability)
+    packet = env.params_array(lesson)
+    # Deliberate block boundary. Reset live worlds and memory together. PPO
+    # bootstraps the last transition before reset. No stale worlds on resume.
+    es = env.reset_jit(jax.random.PRNGKey(int(seed) * 10000 + i), packet)
+    h = (jnp.zeros((n, model.WIDTH)), jnp.float32(arm != "reset"))
+    s = PPOState(p, opt, es, env.obs(es), key, h)
+    samples = []
+    for _ in range(updates):
+        s, norm, m = update(s, packet, norm, jnp.float32(lr))
+        m = jax.device_get(m)
+        lr = TrainingHealth.adjust_learning_rate(
+            lr,
+            approx_kl=float(m["approx_kl_final"]),
+            target_kl=cfg.PPO_TARGET_KL,
+            factor=cfg.PPO_LR_ADJUST,
+            min_scale=cfg.PPO_LR_SCALE_MIN,
+            max_scale=cfg.PPO_LR_SCALE_MAX,
+        )
+        samples.append(m)
+    means = {k: float(np.mean([m[k] for m in samples])) for k in samples[0]}
+    change = float(np.linalg.norm(s.params["pi"][-1]["w"] - p["pi"][-1]["w"]))
+    recurrent_change = float(
+        np.linalg.norm(s.params["gru"]["inputs"] - p["gru"]["inputs"])
+    )
+    if not change > 0 or not recurrent_change > 0:
+        raise RuntimeError(f"{name} missing actor or GRU updates")
+    falls = means["falls"] * 1000
+    ability = min(
+        1.0,
+        max(
+            0.24,
+            min(ability, progress + 0.12)
+            + (
+                0.09
+                if falls < 4 and means["gravity"] > 0.89
+                else -0.04
+                if falls > 10
+                else 0.01
+            ),
+        ),
+    )
+    row = dict(
+        name=name,
+        round=i + 1,
+        steps=n * 32 * updates,
+        actor_delta=change,
+        gru_delta=recurrent_change,
+        lr=lr,
+        level=lesson["steady_difficulty"],
+        height_mm=1000 * lesson["academy_height_up_m"],
+        next_ability=ability,
+        total_s=perf_counter() - start,
+        **means,
+    )
+    history.append(row)
+    weights = (s.params, norm)
+    state = (s.opt_state, s.key)
+    save(root / (name + ".npz"), weights, state, history)
+    print(
+        f"{name} block {i + 1} | {(i + 1) * row['steps']:,} steps | actor Δ {change:.4f}"
+        f" | {falls:.2f} falls/1k | {row['height_mm']:.0f} mm ceiling"
+        f" | {row['steps'] / row['total_s']:,.0f} steps/s incl PPO",
+        flush=True,
+    )
+    return weights, state, history
+
+
+def policy(weights):
+    p, (mean, var, _) = weights
+    return {"pi": p["pi"], "gru": p["gru"]}, mean, np.sqrt(np.asarray(var))
+
+
+def examine(engine, root, label, weights, n, frames, remember):
+    path = root / (label + "-exam.json")
+    if path.exists():
+        return json.loads(path.read_text())
+    start = perf_counter()
+    out, _ = rollout(engine, n, frames, weights, remember)
+    rows = scores(label, out)
+    result = {"rows": rows, "seconds": perf_counter() - start}
+    atomic_json(path, result)
+    print(f"Exam {label} | {sum(r['finish'] for r in rows)}/{n} finished", flush=True)
+    return result
+
+
 def study(root, revision, smoke):
     import jax
 
     from emu import gen3 as model
 
-    n, frames, rounds = (12, 32, 1) if smoke else (WORLDS, FRAMES, ROUNDS)
-    seeds = SEEDS[:1] if smoke else SEEDS
-    budget = n * frames * rounds * len(ARMS) * len(seeds)
-    print(f"Gen3 {revision} | {budget:,} scheduled training steps | {root}", flush=True)
-    print("Building MJX and warming both kernels. No PPO updates yet.", flush=True)
-    engine = build(n)
-    key = jax.random.PRNGKey(0)
-    zero = (model.init(key), 1.0, 0.0, key)
-    for label, adapter in (("Coach", None), ("GRU", zero)):
-        print(f"Compiling {label} rollout...", flush=True)
-        rollout(engine, 810, n, frames, adapter)
-    _, single_s = rollout(engine, 811, n, frames, single=True)
-    _, route_s = rollout(engine, 811, n, frames)
-    _, recurrent_s = rollout(engine, 811, n, frames, zero)
-    rate = route_s / recurrent_s
-    timing = {
-        "single_s": single_s,
-        "route_s": route_s,
-        "recurrent_s": recurrent_s,
-        "relative_rate": rate,
-        "meets_target": rate >= 0.85,
-    }
+    n, updates = (8, 2) if smoke else (WORLDS, UPDATES)
+    block = n * 32 * updates
+    clock = root / "schedule.json"
+    schedule = (
+        json.loads(clock.read_text())
+        if clock.exists()
+        else {
+            "revision": revision,
+            "elapsed": 0.0,
+            "names": [],
+            "phase": "training",
+            "midpoint": 0,
+        }
+    )
+    if schedule["revision"] != revision:
+        raise RuntimeError("Conflicting study revision")
+    start = perf_counter()
+    prior = schedule["elapsed"]
+
+    def tick():
+        schedule["elapsed"] = prior + perf_counter() - start
+        atomic_json(clock, schedule)
+        return SECONDS - schedule["elapsed"]
+
     print(
-        f"Warm steps/s | single {n * frames / single_s:,.0f} | mixed {n * frames / route_s:,.0f}"
-        f" | mixed + memory collection {n * frames / recurrent_s:,.0f} ({rate:.1%})",
+        f"Gen3 {revision} | {root} | {n} worlds × {updates} PPO updates/block",
         flush=True,
     )
-    if rate < 0.85:
-        print("Throughput below 85% target. Continuing pilot and recording the miss.")
-    out, _ = rollout(engine, EXAM, n, frames)
-    baseline = scores("Coach-735", out)
-    print(f"Coach-735 | finished {sum(r['finish'] for r in baseline)}/{n}", flush=True)
-    records = baseline.copy()
-    summaries = [describe(baseline, baseline)]
-    log = []
-    previous = 0
-    for seed in seeds:
-        for arm in ARMS:
-            path = root / f"{arm}-{seed}.npz"
-            if path.exists():
-                with np.load(path) as z:
-                    previous += len(json.loads(str(z["history"])))
-            adapter, history = train(engine, root, arm, seed, n, frames, rounds)
-            log.extend(history)
-            variants = {f"{arm}-{seed}": adapter}
-            if arm == "memory":
-                variants[f"memory-{seed}-erased"] = (adapter[0], 0.0, 0.0, key)
-            for name, candidate in variants.items():
-                out, _ = rollout(engine, EXAM, n, frames, candidate)
-                rows = scores(name, out)
-                records.extend(rows)
-                result = describe(rows, baseline)
-                summaries.append(result)
-                print(
-                    f"{name} | finished {result['finished']}/{n}"
-                    f" | gained {result['gained']} lost {result['lost']} vs Coach",
-                    flush=True,
+    print("Building MJX. The first PPO round includes compilation.", flush=True)
+    engine = model.classroom(n)
+    names = schedule["names"] or [f"{a}-735" for a in ARMS[:3]]
+    states = {name: learner(name, root, engine[1]) for name in names}
+    initial = sum(len(s[2]) for s in states.values())
+    if initial:
+        print(f"Restored {initial} completed training blocks", flush=True)
+    # The first block includes compilation. Time the next two blocks.
+    for name in names[:3]:
+        if not states[name][2]:
+            states[name] = train_one(
+                engine, root, name, states[name], n, updates, schedule.get("depth", 1)
+            )
+            tick()
+    if not schedule["names"]:
+        cost = max(states[k][2][-1]["total_s"] for k in names[1:])
+        names = roster(tick(), cost, block) if not smoke else [f"{a}-735" for a in ARMS]
+        schedule.update(
+            names=names,
+            calibration_s=cost,
+            depth=max(
+                2, remaining_rounds(tick(), cost, names, [0] * len(names), False)
+            ),
+        )
+        tick()
+        for name in names:
+            if name not in states:
+                states[name] = learner(name, root, engine[1])
+    print("Matched learners | " + ", ".join(names), flush=True)
+    mid = schedule["midpoint"]
+    while schedule["phase"] == "training":
+        counts = [len(states[k][2]) for k in names]
+        recent = [
+            h["total_s"]
+            for _, _, hist in states.values()
+            for h in hist[-4:]
+            if h["round"] > 1
+        ]
+        cost = (
+            float(np.median(recent))
+            if len(recent) >= len(names)
+            else schedule["calibration_s"]
+        )
+        left = tick()
+        target = 1 if smoke else remaining_rounds(left, cost, names, counts, mid)
+        # Always finish a cycle interrupted by a power loss or timing drift.
+        target = max(max(counts), target)
+        print(
+            f"Remaining {left / 3600:.2f} h | estimated {target} rounds each"
+            f" ({target * block:,} steps/learner) including time for exams",
+            flush=True,
+        )
+        if min(counts) == max(counts):
+            if not mid and min(counts) >= max(2, target // 2) and min(counts) < target:
+                mid = min(counts)
+                for name in names:
+                    save(root / (name + "-mid.npz"), states[name][0], (), [])
+                schedule["midpoint"] = mid
+                tick()
+            if min(counts) >= target:
+                schedule.update(phase="exams", rounds=target)
+                tick()
+                break
+        for name in names:
+            if len(states[name][2]) == min(counts):
+                states[name] = train_one(
+                    engine,
+                    root,
+                    name,
+                    states[name],
+                    n,
+                    updates,
+                    schedule.get("depth", 1),
                 )
-    if sum(r["steps"] for r in log) != budget:
+                tick()
+
+    # Training ends before Coach or any held-out trial is opened.
+    del engine
+    jax.clear_caches()
+    n, frames = (12, 32) if smoke else (EXAM_WORLDS, FRAMES)
+    print("Training complete. Compiling the independent physical exam.", flush=True)
+    engine = build(n)
+    coach, _, mean, std = engine[1]
+    # A zero projection leaves Coach's first layer unchanged.
+    gru = jax.tree.map(np.zeros_like, model.init(jax.random.PRNGKey(0)))
+    base = ({"pi": coach["pi"], "gru": gru}, mean, std)
+    baseline = examine(engine, root, "Coach-735", base, n, frames, False)
+    records = baseline["rows"].copy()
+    summaries = [describe(records, records)]
+    log = []
+    digest = hashlib.sha256(BASE.read_bytes()).hexdigest()
+    for name, (p, _, history) in states.items():
+        log.extend(history)
+        remember = not name.startswith("reset-")
+        variants = [(name, policy(p), remember)]
+        if name.startswith("memory-"):
+            variants.append((name + "-erased", policy(p), False))
+        if mid:
+            earlier, _, _ = restore(root / (name + "-mid.npz"), p, ())
+            variants.append((name + "-mid", policy(earlier), remember))
+        for label, weights, keep in variants:
+            rows = examine(engine, root, label, weights, n, frames, keep)["rows"]
+            records.extend(rows)
+            result = describe(rows, baseline["rows"])
+            summaries.append(result)
+            print(
+                f"{label} vs Coach | gained {result['gained']} lost {result['lost']}"
+                f" | 80 mm {result['up80_walkaway']}/{result['up80_trials']}",
+                flush=True,
+            )
+            tick()
+    budget = schedule["rounds"] * len(names) * block
+    if sum(r["steps"] for r in log) != budget or not budget:
         raise RuntimeError("Incomplete training ledger")
-    report = {
-        "revision": revision,
-        "smoke": smoke,
-        "device": str(jax.devices()[0]),
-        "jax": jax.__version__,
-        "base_sha256": hashlib.sha256(BASE.read_bytes()).hexdigest(),
-        "steps": budget,
-        "valid": sum(r["valid"] for r in log),
-        "timing": timing,
-        "exam_seed": EXAM,
-        "summaries": summaries,
-    }
+    report = dict(
+        schedule,
+        smoke=smoke,
+        device=str(jax.devices()[0]),
+        jax=jax.__version__,
+        coach_sha256=digest,
+        steps=budget,
+        updates=len(log) * updates,
+        exam_seed=EXAM,
+        summaries=summaries,
+    )
     folder = root / "SEND-THIS"
     folder.mkdir(exist_ok=True)
+    write_csv(root / "contrasts.csv", contrasts(records, names))
     write_csv(root / "training.csv", log)
     write_csv(root / "exam.csv", records)
     write_csv(root / "comparison.csv", summaries)
-    write_csv(root / "situations.csv", situations(records, baseline))
+    write_csv(root / "situations.csv", situations(records, baseline["rows"]))
     (root / "results.json").write_text(json.dumps(report, indent=2, allow_nan=False))
     archive = folder / SUMMARY
     tmp = archive.with_suffix(".tmp")
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
         for file in (
+            "contrasts.csv",
             "training.csv",
             "exam.csv",
             "comparison.csv",
@@ -393,17 +650,13 @@ def study(root, revision, smoke):
             "results.json",
         ):
             z.write(root / file, file)
-        for arm in ARMS:
-            for seed in seeds:
-                file = f"{arm}-{seed}-adapter.npz"
-                z.write(root / file, file)
     with zipfile.ZipFile(tmp) as z:
         if z.testzip() is not None:
             raise RuntimeError("ZIP verification failed")
     tmp.replace(archive)
     print(
-        f"Verified {len(log)} rounds | {budget:,} steps ({report['valid']:,} live)"
-        f" | {(len(log) - previous) * n * frames:,} new this invocation"
+        f"Verified {len(log)} rounds | {budget:,} steps ({report['updates']:,} PPO updates)"
+        f" | {(len(log) - initial) * block:,} new this invocation"
     )
     print(f"Results verified | {archive} ({archive.stat().st_size:,} bytes)")
 
@@ -414,9 +667,14 @@ def completed(root, revision):
         return False
     with zipfile.ZipFile(archive) as z:
         report = json.loads(z.read("results.json"))
-        expected = WORLDS * FRAMES * ROUNDS * len(ARMS) * len(SEEDS)
-        files = {"training.csv", "exam.csv", "comparison.csv", "situations.csv"}
-        files.update(f"{arm}-{seed}-adapter.npz" for arm in ARMS for seed in SEEDS)
+        expected = BLOCK * report["rounds"] * len(report["names"])
+        files = {
+            "contrasts.csv",
+            "training.csv",
+            "exam.csv",
+            "comparison.csv",
+            "situations.csv",
+        }
         if (
             report["revision"] != revision
             or report["steps"] != expected
@@ -436,10 +694,16 @@ def main():
     mode = parser.parse_args().mode
     os.chdir(ROOT)
     if mode == "plan":
-        print(
-            f"{ARMS} × {SEEDS} × {ROUNDS} rounds × {WORLDS} worlds × {FRAMES} frames"
-            f" = {len(ARMS) * len(SEEDS) * ROUNDS * WORLDS * FRAMES:,} steps. Plan only."
-        )
+        print("8 h target including compilation, PPO and exams. Plan only.")
+        for rate in (3500, 10000, 25000):
+            size = BLOCK
+            names = roster(SECONDS - 300, size / rate, size)
+            rounds = remaining_rounds(
+                SECONDS - 300, size / rate, names, [0] * len(names), False
+            )
+            print(
+                f"{rate:,} steps/s | {len(names)} learners × {rounds * size:,} steps = {rounds * size * len(names):,}"
+            )
         return
     smoke = mode == "smoke"
     if not smoke and subprocess.check_output(["git", "status", "--porcelain"]):

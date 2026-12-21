@@ -178,6 +178,7 @@ class PPOState(NamedTuple):
     env_state: Any
     obs: Any
     key: Any
+    memory: Any = None
 
 
 def parameter_group_labels(_params):
@@ -186,7 +187,10 @@ def parameter_group_labels(_params):
     Optax explicitly permits this tree to be a prefix of the parameter tree,
     so the labels apply recursively to every leaf below ``pi`` and ``vf``.
     """
-    return {'pi': 'policy', 'vf': 'value', 'log_std': 'policy'}
+    labels={'pi': 'policy', 'vf': 'value', 'log_std': 'policy'}
+    if 'gru' in _params:
+        labels['gru']='policy'
+    return labels
 
 
 def expected_param_shapes(obs_dim: int = OBS_DIM, action_dim: int = ACTION_DIM):
@@ -202,11 +206,15 @@ def expected_param_shapes(obs_dim: int = OBS_DIM, action_dim: int = ACTION_DIM):
 
 def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, minibatches: int,
                  entropy_cost: float = 0.002, value_cost: float = 0.5,
-                 exploration_floor: float = PPO_STD_MIN, lab_replay=None):
+                 exploration_floor: float = PPO_STD_MIN, lab_replay=None, recurrent=False):
     import jax
     import jax.numpy as jnp
     import optax
 
+    if recurrent:
+        from . import gen3
+        if lab_replay is not None or env.num_envs % minibatches:
+            raise ValueError("Sequence PPO requires whole worlds and no replay")
     if not PPO_STD_MIN<=exploration_floor<=PPO_STD_MAX:
         raise ValueError('Invalid lab exploration floor')
     replay = None if lab_replay is None else tuple(jnp.asarray(v,dtype=jnp.float32) for v in lab_replay)
@@ -243,6 +251,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
     def init_params(k):
         k1,k2,k3 = jax.random.split(k, 3)
         return {
+            **({'gru':gen3.init(jax.random.fold_in(k,301),PPO_HIDDEN_SIZES[0])} if recurrent else {}),
             'pi': init_mlp(k1, action_dim, out_scale=0.01),
             'vf': init_mlp(k2, 1, out_scale=1.0),
             'log_std': jnp.full((action_dim,), PPO_LOG_STD_INIT, dtype=jnp.float32),
@@ -340,17 +349,27 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
         max_consecutive_errors=PPO_MAX_CONSECUTIVE_NONFINITE,
     )
 
-    def make_initial_state(curriculum_params):
-        key = jax.random.PRNGKey(int(seed))
+    def fresh_weights(run_seed):
+        key = jax.random.PRNGKey(int(run_seed))
         key, pk, ek = jax.random.split(key, 3)
         params = init_params(pk)
         opt_state = optimiser.init(params)
-        env_state, obs = env.reset(curriculum_params)
-        return PPOState(params, opt_state, env_state, obs, ek)
+        return params,opt_state,ek
 
-    def policy_sample(params, obs, key, obs_mean, obs_std):
+    def make_initial_state(curriculum_params):
+        params,opt_state,ek=fresh_weights(seed)
+        env_state, obs = env.reset(curriculum_params)
+        memory=(jnp.zeros((env.num_envs,gen3.WIDTH)),jnp.float32(1)) if recurrent else None
+        return PPOState(params, opt_state, env_state, obs, ek,memory)
+
+    def policy_sample(params, obs, key, obs_mean, obs_std,memory):
         norm_obs = normalize_obs(obs, obs_mean, obs_std, obs_norm_mask)
-        mean, value = apply(params, norm_obs)
+        if recurrent:
+            mean,h=gen3.actor(params,norm_obs,*memory)
+            value=mlp(params['vf'],norm_obs)[...,0]
+        else:
+            mean,value=apply(params,norm_obs)
+            h=None
         std = jnp.exp(eff_log_std(params))
         raw = mean + std * jax.random.normal(key, mean.shape, dtype=jnp.float32)
         action = jnp.clip(raw, -1.0, 1.0)
@@ -359,13 +378,13 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
         # old/new log-probabilities attached to the same random variable.
         # `ppo_action_clip_frac` is logged so late-run saturation remains visible.
         lp = log_prob(params, mean, raw)
-        return action, raw, lp, value
+        return action, raw, lp, value,h
 
     def rollout_once(state: PPOState, curriculum_params, obs_mean, obs_std):
         def one_step(carry, _):
             s, key = carry
             key, ak = jax.random.split(key)
-            action, raw_action, lp, value = policy_sample(s.params, s.obs, ak, obs_mean, obs_std)
+            action, raw_action, lp, value,h = policy_sample(s.params, s.obs, ak, obs_mean, obs_std,s.memory)
             out = env.step(s.env_state, action, curriculum_params)
             trans = {
                 'obs': s.obs,
@@ -385,14 +404,15 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                 'bootstrap_obs': out.bootstrap_obs,
                 'metrics': out.metrics,
             }
-            s2 = PPOState(s.params, s.opt_state, out.state, out.obs, key)
+            memory=(gen3.clear(h,out.done),s.memory[1]) if recurrent else None
+            s2 = PPOState(s.params, s.opt_state, out.state, out.obs, key,memory)
             return (s2, key), trans
         (s2, key2), traj = jax.lax.scan(one_step, (state, state.key), None, length=rollout)
         # Value every transition's true physical next state BEFORE the vec-env
         # auto-reset. This makes timeout bootstrapping exact instead of using
         # V(reset_state), while true physical failures still zero bootstrap.
         _, next_values = apply(s2.params, normalize_obs(traj['bootstrap_obs'], obs_mean, obs_std, obs_norm_mask))
-        s2 = PPOState(s2.params, s2.opt_state, s2.env_state, s2.obs, key2)
+        s2 = s2._replace(key=key2)
         return s2, traj, next_values
 
     def compute_gae(traj, next_values):
@@ -427,7 +447,11 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
         return flat
 
     def loss_fn(params, batch):
-        mean, value = apply(params, batch['obs'])
+        if recurrent:
+            _,mean=gen3.sequence(params,batch['obs'],batch['h'],batch['done'],batch['remember'])
+            value=mlp(params['vf'],batch['obs'])[...,0]
+        else:
+            mean, value = apply(params, batch['obs'])
         new_logp = log_prob(params, mean, batch['action'])
         # `jnp.exp(new_logp - old_logp)` is unbounded. Once the policy is
         # under enough stress that new_logp drifts far from old_logp for
@@ -494,8 +518,13 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
 
     def update_minibatch(carry, mb_idx):
         params, opt_state, flat, perm, stopped, lr_scale = carry
-        ids = jax.lax.dynamic_slice(perm, (mb_idx * mb_size,), (mb_size,))
-        batch = {k: v[ids] for k, v in flat.items() if not k.startswith('lab_')}
+        size=mb_size//rollout if recurrent else mb_size
+        ids=jax.lax.dynamic_slice(perm,(mb_idx*size,),(size,))
+        if recurrent:
+            batch={k:v[:,ids] for k,v in flat.items() if k not in ('h','remember')}
+            batch.update(h=flat['h'][ids],remember=flat['remember'])
+        else:
+            batch = {k: v[ids] for k, v in flat.items() if not k.startswith('lab_')}
         if replay is not None:
             demo_ids=ids[:min(256,mb_size)]
             demo_ids=demo_ids%len(replay[0])
@@ -532,7 +561,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
     def update_epoch(carry, _):
         params, opt_state, flat, key, stopped, lr_scale = carry
         key, pk = jax.random.split(key)
-        perm = jax.random.permutation(pk, batch_size)
+        perm = jax.random.permutation(pk, env.num_envs if recurrent else batch_size)
         (params, opt_state, _, _, stopped, _), aux = jax.lax.scan(
             update_minibatch, (params, opt_state, flat, perm, stopped, lr_scale), jnp.arange(minibatches))
         aux_mean = {k: jnp.mean(v) for k, v in aux.items()}
@@ -547,6 +576,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
 
     @jax.jit
     def train_update(state: PPOState, curriculum_params, obs_mean, obs_std, lr_scale):
+        initial_memory=state.memory
         state, traj, next_values = rollout_once(state, curriculum_params, obs_mean, obs_std)
         # This is the exact policy/optimizer state that GENERATED `traj`.
         # Health/checkpoint decisions made from this rollout must save THIS
@@ -556,6 +586,9 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
         adv, ret = compute_gae(traj, next_values)
         traj = {**traj, 'obs': normalize_obs(traj['obs'], obs_mean, obs_std, obs_norm_mask)}
         flat = flatten_rollout(traj, adv, ret)
+        if recurrent:
+            flat={k:v.reshape(rollout,env.num_envs,*v.shape[1:]) for k,v in flat.items()}
+            flat.update(h=initial_memory[0],remember=initial_memory[1],done=traj['done'])
         if replay is not None:
             flat['lab_obs']=normalize_obs(replay[0],obs_mean,obs_std,obs_norm_mask)
         # explained_variance = 1 - Var[ret-value]/Var[ret], the standard
@@ -628,7 +661,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
         aux_mean.update(stair_terminal_credit_stats(
             jnp, raw_adv, traj['reward'].reshape((batch_size,)), raw_val,
             traj['metrics']['academy_finish_new'].reshape((batch_size,))))
-        new_state = PPOState(params, opt_state, state.env_state, state.obs, key)
+        new_state = PPOState(params, opt_state, state.env_state, state.obs, key,state.memory)
         rollout_metrics = traj['metrics']
         if getattr(env,'transfer_school',False):
             rollout_metrics = {**rollout_metrics, 'transfer_action':traj['action']}
@@ -1159,7 +1192,11 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                 commands)
             if course is not None:
                 middle=(i>=a_end) & (i<b_end)
-                cmd_now=jnp.where(middle,course["middle"],commands)
+                cmd_now=jnp.where(middle,course["middle"],
+                                  jnp.where(i>=b_end,course["final"],commands))
+                desired_heading=CONTROL_DT*(
+                    jnp.clip(i+1-a_end,0,b_end-a_end)*course["middle"][:,2] +
+                    jnp.maximum(i+1-b_end,0)*course["final"][:,2])
             # Maintain *different* operator instructions in the same
             # JAX program; bypass random command resampling without
             # changing the actual deployable observation format.
@@ -1193,9 +1230,11 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                 raw_velocity_command=cmd_now[:,:2])
             ob=hist.reshape((n,obs_dim))
             normalized=normalize_obs(ob,obs_mean,obs_std,obs_norm_mask)
-            action=jnp.clip(mlp(params['pi'],normalized),-1.,1.)
             if adapter is not None:
-                action,memory,sample=gen3.act(adapter,i,normalized,action,memory)
+                action,memory=gen3.actor(params,normalized,memory,adapter)
+                action=jnp.clip(action,-1.,1.)
+            else:
+                action=jnp.clip(mlp(params['pi'],normalized),-1.,1.)
             if lab:
                 from .movement_search import residual_at
                 action=jnp.clip(action+residual_at(jnp,lab_residuals,i),-1.,1.)
@@ -1372,8 +1411,10 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                     quiet_streak,quiet_max,transition_a,transition_b,
                     transition_c,near_streak,near_pass,relaxed_streak,relaxed_pass,max_goal_streak,walk)
             if adapter is not None:
-                reward=gen3.reward(m,cmd_now,xy[:,0]-es.data.qpos[:,0],live_next)
-                return (next_carry,memory),dict(sample,live=live,reward=reward)
+                error=m["physical_heading_rad_after_step"]-desired_heading
+                return (next_carry,memory),dict(live=live,
+                    heading_error=jnp.abs(jnp.arctan2(jnp.sin(error),jnp.cos(error))),
+                    yaw_rate=m["yaw_rate"])
             if lab_capture_frames is not None: return next_carry,current
             if not mechanical_trace: return next_carry
             # Record the actual post-integration state only on healthy
@@ -1518,7 +1559,13 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             result['captured_live']=captured_live
         if trail is not None:
             if adapter is not None:
-                result["samples"]=samples
+                result["heading_mae"]=jnp.where(samples["live"],samples.pop("heading_error"),0.).sum(0)/denom
+                # A straight walk can have small average heading error on a
+                # shallow bend. Require a measured response to each turn.
+                yaw=samples.pop("yaw_rate")
+                result["turn_response"]=jnp.mean(yaw[a_end:b_end],axis=0)*jnp.sign(course["middle"][:,2])
+                result["return_response"]=jnp.mean(yaw[b_end:],axis=0)*jnp.sign(course["final"][:,2])
+
             end=finished[0].data.qpos
             result.update(trail_x=jnp.where(live,end[:,0],0.),trail_y=jnp.where(live,end[:,1]-.5,0.),
                           trail_turn=walk[1],trail_grade_y=jnp.rad2deg(jnp.arctan(
@@ -1537,6 +1584,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
 
     return {
         'make_initial_state': make_initial_state,
+        'fresh_weights': fresh_weights,
         'train_update': train_update,
         # Only the opt-in full-GPU diagnostic compiles this entry point.
         # Exact actor/action/physics/sensors/telemetry and bootstrap
