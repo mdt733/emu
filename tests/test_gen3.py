@@ -22,10 +22,10 @@ def actor_params():
 def test_sequence_has_per_world_memory_and_no_reset_leakage():
     p = actor_params()
     x = jax.random.normal(jax.random.PRNGKey(1), (7, 2, 360))
-    h = jnp.zeros((2, 32))
+    h = jnp.zeros((2, model.WIDTH))
     done = jnp.zeros((7, 2)).at[3, 0].set(1.0)
     end, y = model.sequence(p, x, h, done, 1.0)
-    _, reset = model.sequence(p, x, h, done, 0.0)
+    _, reset = model.sequence(p, x, h, done, -1.0)
     np.testing.assert_allclose(y[4, 0], reset[4, 0], atol=1e-6)
     assert not np.allclose(y[4, 1], reset[4, 1])
     first, _ = model.sequence(p, x[:4], h, done[:4], 1.0)
@@ -46,35 +46,38 @@ def test_fresh_training_has_no_actor_dependency_and_restores(tmp_path):
         p["gru"] = model.init(key, 8)
         return p, optax.adam(0.001).init(p), key
 
-    a, b, log = study.learner("memory-735", tmp_path, fresh)
-    c, _, _ = study.learner("reset-735", tmp_path, fresh)
+    a, b, log = study.learner("long-735", tmp_path, fresh)
+    c, _, _ = study.learner("slow-735", tmp_path, fresh)
     assert not log
-    for x, y in zip(jax.tree.leaves(a), jax.tree.leaves(c)):
-        np.testing.assert_array_equal(x, y)
+    np.testing.assert_array_equal(a[0]["gru"]["inputs"], c[0]["gru"]["inputs"])
+    assert a[0]["gru"]["bias"][0] == 4.5 and c[0]["gru"]["bias"][0] == 3.0
+    assert model.memory_mask("dual").sum() == 64
+    assert model.memory_mask("slow").sum() == 32
     np.testing.assert_array_equal(a[1][0], 0)
     np.testing.assert_array_equal(a[1][1], 1)
-    study.save(tmp_path / "memory-735.npz", a, b, [{"round": 1}])
-    p, opt, log = study.learner("memory-735", tmp_path, fresh)
+    study.save(tmp_path / "long-735.npz", a, b, [{"round": 1}])
+    p, opt, log = study.learner("long-735", tmp_path, fresh)
     assert log == [{"round": 1}]
     for x, y in zip(jax.tree.leaves((a, b)), jax.tree.leaves((p, opt))):
         np.testing.assert_array_equal(x, y)
 
 
 def test_training_curriculum_and_exam_isolation():
-    for arm in study.ARMS:
-        flat = model.lessons(arm, 0, 1)
-        mature = model.lessons(arm, 1, 1)
-        assert flat["terrain_exposure"] == flat["specialist_mix"] == 0
-        assert mature["academy_height_up_m"] == 0.08
-        assert (
-            abs(sum(v for k, v in mature.items() if k.startswith("focus_weight_")) - 1)
-            < 1e-6
-        )
-    assert (
-        model.lessons("memory", 0.3, 1)["terrain_exposure"]
-        > model.lessons("late", 0.3, 1)["terrain_exposure"]
+    start = model.start_teacher()
+    assert model.lessons(0, start)["academy_episode_probability"] == 0
+    m = {"falls": 0.001, "gravity": 0.96, "academy": 0.0}
+    ready = model.advance(start, m)
+    assert ready["ready"]
+    assert model.lessons(1, ready)["academy_episode_probability"] == 0.15
+    m.update(
+        academy=0.15, attempts=100, lead=90, both=70, walk=45, ordinary_falls=0.001
     )
-    assert model.lessons("combined", 1, 0.3)["terrain_height_m"] < 0.02
+    assert model.advance(ready, m)["height"] == 12
+    m.update(walk=0)
+    assert model.advance(ready, m)["height"] == 4
+    assert model.advance(ready, m)["share"] > 0.15
+    m.update(ordinary_falls=0.01)
+    assert model.advance(ready, m)["share"] < 0.15
     _, mix = study.routes(study.EXAM, 384)
     assert np.allclose(
         np.diff(mix["profile"][11::12, PROFILE_HALF + 2 : PROFILE_HALF + 4], axis=1),
@@ -85,14 +88,39 @@ def test_training_curriculum_and_exam_isolation():
 
 
 def test_scheduler_protects_depth_and_exams():
-    slow = study.roster(28000, 120, study.BLOCK)
-    fast = study.roster(28000, 22, study.BLOCK)
-    assert 3 <= len(slow) < len(fast) <= 16
-    for names, cost in [(slow, 120), (fast, 22)]:
-        target = study.remaining_rounds(28000, cost, names, [0] * len(names), False)
-        assert target * study.BLOCK >= study.MIN_STEPS
-        assert (target + 2) * len(names) * cost < 28000
-        assert study.remaining_rounds(300, cost, names, [2] * len(names), True) < 3
+    names = study.roster()
+    assert len(names) == 6 and len(set(names)) == 6
+    for cost in (120, 34, 10):
+        target = study.remaining_rounds(28000, cost, names, [0] * 6, False)
+        assert target * study.BLOCK <= 140_000_000
+        assert (target * 6 + 19) * cost < 28000
+        assert study.remaining_rounds(300, cost, names, [2] * 6, True) < 3
+
+
+def test_evidence_carries_between_updates_but_not_between_lives():
+    def feed(flags, top, x, done):
+        one = jnp.ones((1, 1))
+        m = {
+            "lesson_top": jnp.array([[top]], bool),
+            "lesson_progress": one * x,
+            "academy_active": one,
+            "lesson_height": one * 0.04,
+            "episode_done": one * done,
+            "support": one,
+            "gravity_z": one,
+            "bad_contact": one * 0,
+            "episode_fell": one * 0,
+        }
+        return model.evidence(flags, m, 0.04)
+
+    f, a = feed(jnp.zeros((1, 6), bool), [1, 0], 0.0, 0)
+    assert a["lead"] == a["attempts"] == 1
+    f, b = feed(f, [0, 1], 0.1, 0)
+    assert b["both"] == 1 and b["attempts"] == 0
+    f, c = feed(f, [0, 1], 0.4, 1)
+    assert c["walk"] == 1
+    _, d = feed(f, [0, 1], 0.4, 0)
+    assert d["walk"] == 0 and d["attempts"] == 1
 
 
 def test_wide_detour_is_valid_but_turn_or_fall_fails():
@@ -150,9 +178,9 @@ def test_paired_counts_are_split_by_situation():
     assert len(result) == 24
     assert result[1]["gained"] == 1 and result[3]["lost"] == 1
     paired = study.contrasts(
-        [dict(r, model="reset-735") for r in rows]
-        + [dict(r, model="memory-735") for r in candidate],
-        ["memory-735", "reset-735"],
+        [dict(r, model="slow-735") for r in rows]
+        + [dict(r, model="long-735") for r in candidate],
+        ["long-735", "slow-735"],
     )
     assert len(paired) == 13
     assert paired[0]["net"] == 0 and paired[1]["net"] == 1 and paired[2]["net"] == -1

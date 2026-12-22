@@ -15,13 +15,12 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / "showcase/champion.emupolicy"
-WORLDS, UPDATES = 2048, 16
-BLOCK = WORLDS * 32 * UPDATES
+WORLDS, UPDATES = 1024, 16
+BLOCK = WORLDS * 64 * UPDATES
 EXAM_WORLDS, FRAMES = 384, 640
 SECONDS = 8 * 3600
-MIN_STEPS = 40_000_000
-MAX_STEPS = 180_000_000
-ARMS = ("memory", "reset", "paths", "mixed", "adaptive", "slow", "combined", "late")
+MAX_STEPS = 140_000_000
+ARMS = ("slow", "long", "dual")
 SEEDS = (735, 736)
 EXAM = 910038
 CASES = (
@@ -123,7 +122,7 @@ def rollout(engine, n, frames, weights, remember):
         jax.random.PRNGKey(EXAM),
         frames,
         course=course,
-        adapter=np.float32(remember),
+        adapter=np.asarray(remember, dtype=np.float32),
     )
     jax.block_until_ready(out)
     seconds = perf_counter() - start
@@ -284,16 +283,14 @@ def contrasts(records, names):
     result = []
     for name in names:
         arm, seed = name.split("-")
-        reference = "memory-" + seed
-        pairs = (
-            [(name, reference)]
-            if arm != "memory"
-            else [(name, "reset-" + seed), (name, name + "-erased")]
-        )
+        reference = "slow-" + seed
+        pairs = [(name, name + "-erased")]
+        if arm != "slow":
+            pairs.append((name, reference))
         if name + "-mid" in groups:
             pairs.append((name, name + "-mid"))
         for candidate, control in pairs:
-            if control not in groups or (arm == "reset" and control == reference):
+            if control not in groups:
                 continue
             for case in ("all", *CASES):
 
@@ -330,23 +327,13 @@ def write_csv(path, rows):
         writer.writerows(rows)
 
 
-def roster(seconds, round_s, steps):
-    """Buy depth before breadth. Reserve two exams per learner and erased controls."""
-    import math
-
-    floor = math.ceil(MIN_STEPS / steps)
-    capacity = int(max(0, seconds - 420) / (1.08 * round_s))
-    count = max(3, min(len(ARMS) * len(SEEDS), (capacity - 3) // (floor + 2)))
-    return [f"{arm}-{seed}" for seed in SEEDS for arm in ARMS][:count]
+def roster():
+    return [f"{arm}-{seed}" for seed in SEEDS for arm in ARMS]
 
 
 def remaining_rounds(seconds, round_s, names, counts, halfway):
     """Only admit a full matched cycle, including any unfinished cycle."""
-    exams = (
-        len(names) * (1 if halfway else 2)
-        + 1
-        + sum(name.startswith("memory-") for name in names)
-    )
+    exams = len(names) * (1 if halfway else 2) + 1 + len(names)
     available = int(max(0, seconds - 420) / (round_s * 1.04)) - exams
     return min(MAX_STEPS // BLOCK, (available + sum(counts)) // len(names))
 
@@ -362,8 +349,12 @@ def learner(name, root, fresh):
 
     arm, seed = name.split("-")
     p, opt, key = fresh(int(seed))
-    if arm == "slow":
-        p["gru"]["bias"] = p["gru"]["bias"].at[:32].set(3.0)
+    bias = p["gru"]["bias"]
+    if arm == "dual":
+        bias = bias.at[32:64].set(4.5)
+    else:
+        bias = bias.at[:32].set(3.0 if arm == "slow" else 4.5)
+    p["gru"]["bias"] = bias
     norm = (jnp.zeros(360), jnp.ones(360), jnp.float32(0.0001))
     return restore(root / (name + ".npz"), (p, norm), (opt, key))
 
@@ -384,18 +375,19 @@ def train_one(engine, root, name, state, n, updates, depth):
     start = perf_counter()
     prev = history[-1] if i else {}
     lr = prev.get("lr", cfg.PPO_LR_SCALE_INIT)
-    ability = prev.get("next_ability", 0.24) if arm in ("adaptive", "combined") else 1.0
+    teacher = prev.get("teacher", model.start_teacher())
     progress = min(1.0, i / max(1, 0.85 * depth))
-    lesson = model.lessons(arm, progress, ability)
+    lesson = model.lessons(progress, teacher)
     packet = env.params_array(lesson)
     # Deliberate block boundary. Reset live worlds and memory together. PPO
     # bootstraps the last transition before reset. No stale worlds on resume.
     es = env.reset_jit(jax.random.PRNGKey(int(seed) * 10000 + i), packet)
-    h = (jnp.zeros((n, model.WIDTH)), jnp.float32(arm != "reset"))
+    h = (jnp.zeros((n, model.WIDTH)), model.memory_mask(arm))
     s = PPOState(p, opt, es, env.obs(es), key, h)
+    flags = jnp.zeros((n, 6), dtype=bool)
     samples = []
     for _ in range(updates):
-        s, norm, m = update(s, packet, norm, jnp.float32(lr))
+        s, norm, m, flags = update(s, packet, norm, jnp.float32(lr), flags)
         m = jax.device_get(m)
         lr = TrainingHealth.adjust_learning_rate(
             lr,
@@ -414,30 +406,23 @@ def train_one(engine, root, name, state, n, updates, depth):
     if not change > 0 or not recurrent_change > 0:
         raise RuntimeError(f"{name} missing actor or GRU updates")
     falls = means["falls"] * 1000
-    ability = min(
-        1.0,
-        max(
-            0.24,
-            min(ability, progress + 0.12)
-            + (
-                0.09
-                if falls < 4 and means["gravity"] > 0.89
-                else -0.04
-                if falls > 10
-                else 0.01
-            ),
-        ),
-    )
+    for field in ("attempts", "approach", "lead", "both", "walk"):
+        means[field] = sum(int(m[field]) for m in samples)
+    next_teacher = model.advance(teacher, means)
+    expected = round(n * lesson["academy_episode_probability"]) / n
+    if abs(means["academy"] - expected) > 1e-5:
+        raise RuntimeError("Stair frame allocation mismatch")
     row = dict(
         name=name,
         round=i + 1,
-        steps=n * 32 * updates,
+        steps=n * 64 * updates,
         actor_delta=change,
         gru_delta=recurrent_change,
         lr=lr,
         level=lesson["steady_difficulty"],
         height_mm=1000 * lesson["academy_height_up_m"],
-        next_ability=ability,
+        teacher=next_teacher,
+        share=expected,
         total_s=perf_counter() - start,
         **means,
     )
@@ -447,7 +432,7 @@ def train_one(engine, root, name, state, n, updates, depth):
     save(root / (name + ".npz"), weights, state, history)
     print(
         f"{name} block {i + 1} | {(i + 1) * row['steps']:,} steps | actor Δ {change:.4f}"
-        f" | {falls:.2f} falls/1k | {row['height_mm']:.0f} mm ceiling"
+        f" | {falls:.2f} falls/1k | {row['height_mm']:.0f} mm | stairs {means['academy']:.1%} | continued {means['walk']}/{means['attempts']}"
         f" | {row['steps'] / row['total_s']:,.0f} steps/s incl PPO",
         flush=True,
     )
@@ -478,7 +463,7 @@ def study(root, revision, smoke):
     from emu import gen3 as model
 
     n, updates = (8, 2) if smoke else (WORLDS, UPDATES)
-    block = n * 32 * updates
+    block = n * 64 * updates
     clock = root / "schedule.json"
     schedule = (
         json.loads(clock.read_text())
@@ -521,7 +506,7 @@ def study(root, revision, smoke):
             tick()
     if not schedule["names"]:
         cost = max(states[k][2][-1]["total_s"] for k in names[1:])
-        names = roster(tick(), cost, block) if not smoke else [f"{a}-735" for a in ARMS]
+        names = roster() if not smoke else [f"{a}-735" for a in ARMS]
         schedule.update(
             names=names,
             calibration_s=cost,
@@ -591,17 +576,23 @@ def study(root, revision, smoke):
     # A zero projection leaves Coach's first layer unchanged.
     gru = jax.tree.map(np.zeros_like, model.init(jax.random.PRNGKey(0)))
     base = ({"pi": coach["pi"], "gru": gru}, mean, std)
-    baseline = examine(engine, root, "Coach-735", base, n, frames, False)
+    baseline = examine(
+        engine, root, "Coach-735", base, n, frames, model.memory_mask("dual")
+    )
     records = baseline["rows"].copy()
     summaries = [describe(records, records)]
     log = []
     digest = hashlib.sha256(BASE.read_bytes()).hexdigest()
     for name, (p, _, history) in states.items():
-        log.extend(history)
-        remember = not name.startswith("reset-")
-        variants = [(name, policy(p), remember)]
-        if name.startswith("memory-"):
-            variants.append((name + "-erased", policy(p), False))
+        log.extend(
+            {k: v for k, v in item.items() if k != "teacher"} for item in history
+        )
+        arm = name.split("-")[0]
+        remember = model.memory_mask(arm)
+        variants = [
+            (name, policy(p), remember),
+            (name + "-erased", policy(p), model.memory_mask(arm, True)),
+        ]
         if mid:
             earlier, _, _ = restore(root / (name + "-mid.npz"), p, ())
             variants.append((name + "-mid", policy(earlier), remember))
@@ -695,9 +686,9 @@ def main():
     os.chdir(ROOT)
     if mode == "plan":
         print("8 h target including compilation, PPO and exams. Plan only.")
-        for rate in (3500, 10000, 25000):
+        for rate in (3500, 10000, 25000, 31500):
             size = BLOCK
-            names = roster(SECONDS - 300, size / rate, size)
+            names = roster()
             rounds = remaining_rounds(
                 SECONDS - 300, size / rate, names, [0] * len(names), False
             )

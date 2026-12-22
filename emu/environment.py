@@ -2515,6 +2515,10 @@ class EmuMJXEnv(TaskSampler):
                     ('safe_crossed',stepped.academy_goal_transfer_ready &
                                     ~terminal_fail))},
             'academy_active':state.academy_active.astype(jnp.float32),
+            **(dict(lesson_top=academy['skill_first_top_feet'],
+                    lesson_height=state.academy_birth_lip_m,
+                    lesson_progress=data.qpos[:,0]-jnp.floor(state.academy_goal_xy[:,0]))
+               if getattr(self,"reserved_steps",False) else {}),
             # Episode-local cross-specialty stair assignment is preserved
             # through the same real first-life physics as normal roles.
             'cross_stair_birth':state.cross_stair_birth.astype(jnp.float32),
@@ -2974,6 +2978,8 @@ class EmuMJXEnv(TaskSampler):
         # Rehearsal preserves its genuine fast command; it is a cohort
         # of the SAME policy, never another actor or terrain implementation.
         active=active & (task[:,T.athletic_rehearsal]<.5)
+        if getattr(self,"reserved_steps",False):
+            active=active | self._reserved_steps(params)
         jax=self.jax
         is_step=active & (focus==STEP)
         is_slope=active & (focus==SLOPE)
@@ -3101,6 +3107,11 @@ class EmuMJXEnv(TaskSampler):
         return task,active
 
     # --- New lesson births and physical rolling-tile reset ------------------
+    def _reserved_steps(self,params):
+        # All resets in a lane keep the same lesson for the entire PPO block.
+        return self.jnp.arange(self.num_envs)<self.jnp.round(
+            self.num_envs*params[P.academy_episode_probability])
+
     def _academy_birth(self, keys, params, focus_id,
                        specialist_active, athletic_rehearsal):
         """Assign a real prism STEP cohort; old three-slab bodies are gone.
@@ -3109,6 +3120,8 @@ class EmuMJXEnv(TaskSampler):
         Academy birth fractions, but no longer create unused platform poses.
         """
         jnp,jax=self.jnp,self.jax
+        if getattr(self,"reserved_steps",False):
+            return self._reserved_steps(params)
         if not self.academy_stream:
             return jnp.zeros((self.num_envs,),dtype=jnp.bool_)
         u=jax.vmap(lambda k:jax.random.uniform(
@@ -3190,6 +3203,18 @@ class EmuMJXEnv(TaskSampler):
             mask=mixed_worlds(jnp,seeds,academy,reference_id,clean_birth,cross_stair_birth)
             slope,up,down=varied_envelope(jnp,seeds,mask,slope,up,down)
         xprof,yprof=carpet_make_profiles(jnp,seeds,up,down)
+        if getattr(self,"reserved_steps",False):
+            # One clean ledge per reserved birth. Keep recovery and stretch
+            # examples while measuring the exact frontier independently.
+            draw=jnp.mod(seeds,10)
+            height=params[P.academy_height_up_m]
+            rise=jnp.where(draw<2,height*.65,
+                jnp.where(draw==2,jnp.minimum(.08,height+.008),height))
+            tile=jnp.floor(data.qpos[:,0]/CARPET_TILE_M)
+            coord=jnp.arange(xprof.shape[1])-xprof.shape[1]//2
+            xprof=jnp.where(academy[:,None],(coord[None,:]>tile[:,None])*rise[:,None],xprof)
+            yprof=jnp.where(academy[:,None],0.,yprof)
+            up,down,slope=(jnp.where(academy,0.,v) for v in (up,down,slope))
         if self.skill_uphill_reference_share>0.:
             from .live_skill_uphill import assigned_height
             exact=uphill_id>=0
@@ -3367,6 +3392,11 @@ class EmuMJXEnv(TaskSampler):
         data = self._make_batched_data()
         task = self._sample_task(task_keys, params)
         focus_id = self._focus_for_birth(keys, params)
+        if getattr(self,"reserved_steps",False):
+            reserved=self._reserved_steps(params)
+            focus_id=jnp.where(reserved,STEP,focus_id)
+            task=task.at[:,T.athletic_rehearsal].set(jnp.where(
+                reserved,0.,task[:,T.athletic_rehearsal]))
         task, specialist_active = self._specialist_task(
             task, keys, params, focus_id)
         if self.stillness_birth_frac > 0.:
@@ -3999,6 +4029,11 @@ class EmuMJXEnv(TaskSampler):
                 jnp.broadcast_to(goal_slot[:,None,None],(self.num_envs,1,2)),axis=1)[:,0,:]
             first_top_feet=(goal_pairs & healthy[:,None] &
                             jnp.all(foot_cell==goal_cell[:,None,:],axis=2))
+        if getattr(self,"reserved_steps",False):
+            # Contact on the upper surface even if the robot moved sideways.
+            edge=jnp.floor(state.academy_goal_xy[:,0])
+            first_top_feet=(jnp.any(top_contacts_by_tile,axis=1) &
+                (foot_xyz[:,:,0]>=edge[:,None]) & healthy[:,None])
         return dict(
             skill_first_top_feet=first_top_feet,
             confirmed_tile=jnp.where(confirmed[:,None],root,previous),
