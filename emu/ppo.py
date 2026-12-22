@@ -1141,6 +1141,10 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             keys=jax.vmap(lambda group:jax.random.fold_in(eval_key,group))(lab_reset_groups) if lab_birth_keys is None else lab_birth_keys
         es0=env._reset_with_keys(keys,curriculum_params,course=course)
         initial_xy=es0.data.qpos[:,:2]
+        # Long approaches may target the second seam. Keep the legacy first
+        # seam for every other examiner and use the same contact test.
+        walk_edge=(course["walk_edge"] if course is not None and "walk_edge" in course
+                   else jnp.full((env.num_envs,),TILE_M))
         measured_birth_vx=es0.data.qvel[:,0]
         # Independently check the actual eight-mesh topology's two tile
         # *source* surfaces AT the exact shared boundary before evaluation.
@@ -1275,8 +1279,8 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                 grounded=jnp.any(jnp.stack(tuple(
                     supported_tile_foot_pairs(jnp,c.geom1,c.geom2,c.dist,c.frame,
                         g,foot_geoms,bottom,top) for g in env.carpet_prism_geom_ids)),axis=0)
-                valid_feet=grounded & (feet[:,:,0]>=TILE_M) & (
-                    feet[:,:,0]<2*TILE_M) & healthy[:,None]
+                valid_feet=grounded & (feet[:,:,0]>=walk_edge[:,None]) & (
+                    feet[:,:,0]<walk_edge[:,None]+TILE_M) & healthy[:,None]
             lead_seen=lead_seen | (target_mask & jnp.any(
                 valid_feet,axis=1))
             foot_streak=jnp.where(valid_feet,foot_streak+1,0)
@@ -1301,7 +1305,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             turned=turned | (healthy & (jnp.cos(m['physical_heading_rad_after_step'])<=0))
             in_lane=True if course is not None else (jnp.abs(xy[:,1]-.5*TILE_M)<=.35)
             eligible=(healthy & target_mask & jnp.all(counts>=2,axis=1) &
-                      (xy[:,0]>=TILE_M+.45) & in_lane &
+                      (xy[:,0]>=walk_edge+.45) & in_lane &
                       (m['gravity_z']>=.85) & clean_contact)
             # Non-overlapping 51-sample windows bound memory on the broad panel.
             start_x=jnp.where(age==0,xy[:,0],start_x)

@@ -46,38 +46,29 @@ def test_fresh_training_has_no_actor_dependency_and_restores(tmp_path):
         p["gru"] = model.init(key, 8)
         return p, optax.adam(0.001).init(p), key
 
-    a, b, log = study.learner("long-735", tmp_path, fresh)
-    c, _, _ = study.learner("slow-735", tmp_path, fresh)
+    a, b, log = study.learner("progress-736", tmp_path, fresh)
+    c, _, _ = study.learner("standard-736", tmp_path, fresh)
     assert not log
     np.testing.assert_array_equal(a[0]["gru"]["inputs"], c[0]["gru"]["inputs"])
-    assert a[0]["gru"]["bias"][0] == 4.5 and c[0]["gru"]["bias"][0] == 3.0
-    assert model.memory_mask("dual").sum() == 64
-    assert model.memory_mask("slow").sum() == 32
+    assert a[0]["gru"]["bias"][0] == 4.5 and c[0]["gru"]["bias"][0] == 4.5
+    assert model.memory_mask().sum() == 32
+    assert model.memory_mask(True).sum() == -32
     np.testing.assert_array_equal(a[1][0], 0)
     np.testing.assert_array_equal(a[1][1], 1)
-    study.save(tmp_path / "long-735.npz", a, b, [{"round": 1}])
-    p, opt, log = study.learner("long-735", tmp_path, fresh)
+    study.save(tmp_path / "progress-736.npz", a, b, [{"round": 1}])
+    p, opt, log = study.learner("progress-736", tmp_path, fresh)
     assert log == [{"round": 1}]
     for x, y in zip(jax.tree.leaves((a, b)), jax.tree.leaves((p, opt))):
         np.testing.assert_array_equal(x, y)
 
 
 def test_training_curriculum_and_exam_isolation():
-    start = model.start_teacher()
-    assert model.lessons(0, start)["academy_episode_probability"] == 0
-    m = {"falls": 0.001, "gravity": 0.96, "academy": 0.0}
-    ready = model.advance(start, m)
-    assert ready["ready"]
-    assert model.lessons(1, ready)["academy_episode_probability"] == 0.15
-    m.update(
-        academy=0.15, attempts=100, lead=90, both=70, walk=45, ordinary_falls=0.001
-    )
-    assert model.advance(ready, m)["height"] == 12
-    m.update(walk=0)
-    assert model.advance(ready, m)["height"] == 4
-    assert model.advance(ready, m)["share"] > 0.15
-    m.update(ordinary_falls=0.01)
-    assert model.advance(ready, m)["share"] < 0.15
+    for arm in study.ARMS:
+        assert model.lessons(0, arm)["academy_episode_probability"] == 0
+        late = model.lessons(1, arm)
+        assert late["academy_episode_probability"] == 0.30
+        assert late["academy_height_up_m"] == 0.08
+        assert late["treatment"] == arm
     _, mix = study.routes(study.EXAM, 384)
     assert np.allclose(
         np.diff(mix["profile"][11::12, PROFILE_HALF + 2 : PROFILE_HALF + 4], axis=1),
@@ -89,12 +80,12 @@ def test_training_curriculum_and_exam_isolation():
 
 def test_scheduler_protects_depth_and_exams():
     names = study.roster()
-    assert len(names) == 6 and len(set(names)) == 6
+    assert names == ["standard-736", "relief-736", "progress-736"]
     for cost in (120, 34, 10):
-        target = study.remaining_rounds(28000, cost, names, [0] * 6, False)
-        assert target * study.BLOCK <= 140_000_000
-        assert (target * 6 + 19) * cost < 28000
-        assert study.remaining_rounds(300, cost, names, [2] * 6, True) < 3
+        target = study.remaining_rounds(28000, cost, names, [0] * 3)
+        assert target * study.BLOCK <= 210_000_000
+        assert (target * 3 + 14) * cost < 28000
+        assert study.remaining_rounds(300, cost, names, [2] * 3) < 3
 
 
 def test_evidence_carries_between_updates_but_not_between_lives():
@@ -178,9 +169,56 @@ def test_paired_counts_are_split_by_situation():
     assert len(result) == 24
     assert result[1]["gained"] == 1 and result[3]["lost"] == 1
     paired = study.contrasts(
-        [dict(r, model="slow-735") for r in rows]
-        + [dict(r, model="long-735") for r in candidate],
-        ["long-735", "slow-735"],
+        [dict(r, model="standard-736") for r in rows]
+        + [dict(r, model="progress-736") for r in candidate],
+        ["progress-736", "standard-736"],
     )
     assert len(paired) == 13
     assert paired[0]["net"] == 0 and paired[1]["net"] == 1 and paired[2]["net"] == -1
+
+
+def test_passage_profile_is_bounded_and_revisitable():
+    from emu.passage import profile
+
+    seeds = jnp.arange(256)
+    x, grade = profile(jnp, seeds, 0.08, 10)
+    np.testing.assert_array_equal(x, profile(jnp, seeds, 0.08, 10)[0])
+    assert (grade >= 0).all() and (grade <= 10).all()
+    assert (x[:, : PROFILE_HALF + 1] == 0).all()
+    delta = np.diff(x[:, PROFILE_HALF : PROFILE_HALF + 9], axis=1)
+    np.testing.assert_array_equal(np.unique(np.rint(delta[:, 0] * 1000)), [-55, 44, 80])
+    assert delta.min() >= -0.05501 and delta.max() <= 0.08001
+    assert (
+        (delta[:, 1:] == 0).any()
+        and (delta[:, 1:] < 0).any()
+        and (delta[:, 1:] > 0).any()
+    )
+
+
+def test_no_relief_for_ordinary_or_invalid_worlds_and_no_backtrack_farming():
+    from emu.passage import TREATMENTS, payment
+
+    active = np.array([1, 1, 0, 1], bool)
+    bad = np.array([0, 0, 0, 1], bool)
+    dx = np.array([0.01, -0.01, 0.01, 0.01])
+
+    def pay(arm):
+        return payment(np, active, bad, np.full(4, -100.0), dx, TREATMENTS[arm])
+
+    np.testing.assert_array_equal(pay("standard")[0], [-100] * 4)
+    np.testing.assert_array_equal(pay("relief")[0], [-25, -25, -100, -100])
+    np.testing.assert_array_equal(pay("progress")[0], [-100] * 4)
+    np.testing.assert_allclose(pay("progress")[1], [0.45, -0.45, 0, 0])
+
+
+def test_runups_match_birth_and_move_only_the_ledge():
+    cmd, course = study.runups(384)
+    for row in (cmd, course["approach"], course["group"]):
+        np.testing.assert_array_equal(row, np.repeat(row[::12], 12, axis=0))
+    assert (course["grade"] == 0).all() and (course["push"] == 0).all()
+    heights = course["profile"][:, PROFILE_HALF : PROFILE_HALF + 4]
+    expected = np.tile(np.repeat([0, 28, 32, 36, 48, 80], 2), 32)
+    np.testing.assert_array_equal(np.rint(heights[:, 2] * 1000), expected)
+    np.testing.assert_array_equal(heights[1::2, 1], 0)
+    np.testing.assert_array_equal(heights[::2, 1], heights[::2, 2])
+    np.testing.assert_array_equal(course["walk_edge"], np.tile([1, 2], 192))

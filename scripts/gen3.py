@@ -19,9 +19,9 @@ WORLDS, UPDATES = 1024, 16
 BLOCK = WORLDS * 64 * UPDATES
 EXAM_WORLDS, FRAMES = 384, 640
 SECONDS = 8 * 3600
-MAX_STEPS = 140_000_000
-ARMS = ("slow", "long", "dual")
-SEEDS = (735, 736)
+MAX_STEPS = 210_000_000
+ARMS = ("standard", "relief", "progress")
+SEEDS = (736,)
 EXAM = 910038
 CASES = (
     "flat",
@@ -85,7 +85,96 @@ def routes(seed, n):
         "push": push,
         "start": start,
         "approach": approach,
+        "walk_edge": np.ones(n, np.float32),
     }
+
+
+def runups(n):
+    """Twelve copies of each birth with the same speed, noise and start pose."""
+    from emu.terrain_carpet_mjx import PROFILE_HALF
+
+    if n % 12:
+        raise ValueError("Run-up exam needs groups of 12")
+    cmd, course = routes(EXAM + 1, n)
+    group = np.arange(n, dtype=np.int32) // 12
+    first = group * 12
+    cmd = cmd[first]
+    edge = (1 + np.arange(n) % 2).astype(np.float32)
+    height = np.tile(np.repeat([0, 28, 32, 36, 48, 80], 2), n // 12)
+    x = np.arange(2 * PROFILE_HALF) - PROFILE_HALF
+    profile = (x[None, :] >= edge[:, None]) * height[:, None]
+    course.update(
+        group=group,
+        walk_edge=edge,
+        middle=cmd,
+        final=cmd,
+        approach=course["approach"][first],
+        profile=profile.astype(np.float32) / 1000,
+    )
+    course["grade"].fill(0)
+    course["push"].fill(0)
+    return cmd, course
+
+
+def approach_exam(engine, root, label, weights, n, frames, remember):
+    from emu.terrain_carpet_mjx import PROFILE_HALF
+
+    path = root / (label + "-runups.json")
+    if path.exists():
+        return json.loads(path.read_text())["rows"]
+    panel = runups(n)
+    _, course = panel
+    out, _ = rollout(engine, n, frames, weights, remember, panel)
+    data = {
+        k: np.asarray(out[k])
+        for k in (
+            "best_forward_progress_m",
+            "lead_foot_top",
+            "both_feet_top_five",
+            "walkaway_supported",
+            "survived",
+            "trail_turn",
+            "first_life_frames",
+            "trail_x",
+        )
+    }
+    if not all(np.isfinite(v).all() for v in data.values()):
+        raise ValueError("Non-finite run-up exam")
+    rows = []
+    for i in range(n):
+        distance = float(course["walk_edge"][i] - 1 + course["approach"][i])
+        peak = float(data["best_forward_progress_m"][i])
+        rows.append(
+            {
+                "model": label,
+                "group": int(course["group"][i]),
+                "height_mm": round(
+                    float(course["profile"][i, PROFILE_HALF + 2]) * 1000
+                ),
+                "runup": "long" if distance > 1 else "short",
+                "distance_m": distance,
+                "speed_mps": float(panel[0][i, 0]),
+                "peak_m": peak,
+                "near": int(peak >= distance - 0.1),
+                "lead": int(data["lead_foot_top"][i]),
+                "both": int(data["both_feet_top_five"][i]),
+                "walk": int(data["walkaway_supported"][i]),
+                "survived": int(data["survived"][i]),
+                "turned": int(data["trail_turn"][i]),
+                "frames": int(data["first_life_frames"][i]),
+                "end_x": float(data["trail_x"][i]) if data["survived"][i] else None,
+            }
+        )
+    atomic_json(path, {"rows": rows})
+    for runup in ("short", "long"):
+        subset = [
+            row for row in rows if row["height_mm"] == 80 and row["runup"] == runup
+        ]
+        print(
+            f"{label} | {runup} run-up 80 mm walk-away {sum(row['walk'] for row in subset)}/{len(subset)}",
+            flush=True,
+        )
+    return rows
 
 
 def build(n):
@@ -103,14 +192,14 @@ def build(n):
     )
 
 
-def rollout(engine, n, frames, weights, remember):
+def rollout(engine, n, frames, weights, remember, panel=None):
     import jax
 
     from emu.terrain_carpet_mjx import PROFILE_HALF
 
     fn, (_, packet, _, _) = engine
     params, mean, std = weights
-    cmd, course = routes(EXAM, n)
+    cmd, course = routes(EXAM, n) if panel is None else panel
     start = perf_counter()
     out = fn(
         params,
@@ -283,9 +372,9 @@ def contrasts(records, names):
     result = []
     for name in names:
         arm, seed = name.split("-")
-        reference = "slow-" + seed
+        reference = "standard-" + seed
         pairs = [(name, name + "-erased")]
-        if arm != "slow":
+        if arm != "standard":
             pairs.append((name, reference))
         if name + "-mid" in groups:
             pairs.append((name, name + "-mid"))
@@ -331,9 +420,10 @@ def roster():
     return [f"{arm}-{seed}" for seed in SEEDS for arm in ARMS]
 
 
-def remaining_rounds(seconds, round_s, names, counts, halfway):
+def remaining_rounds(seconds, round_s, names, counts):
     """Only admit a full matched cycle, including any unfinished cycle."""
-    exams = len(names) * (1 if halfway else 2) + 1 + len(names)
+    # Final, erased, midpoint and run-up per learner, plus two Coach panels.
+    exams = len(names) * 4 + 2
     available = int(max(0, seconds - 420) / (round_s * 1.04)) - exams
     return min(MAX_STEPS // BLOCK, (available + sum(counts)) // len(names))
 
@@ -347,14 +437,8 @@ def atomic_json(path, obj):
 def learner(name, root, fresh):
     import jax.numpy as jnp
 
-    arm, seed = name.split("-")
+    _, seed = name.split("-")
     p, opt, key = fresh(int(seed))
-    bias = p["gru"]["bias"]
-    if arm == "dual":
-        bias = bias.at[32:64].set(4.5)
-    else:
-        bias = bias.at[:32].set(3.0 if arm == "slow" else 4.5)
-    p["gru"]["bias"] = bias
     norm = (jnp.zeros(360), jnp.ones(360), jnp.float32(0.0001))
     return restore(root / (name + ".npz"), (p, norm), (opt, key))
 
@@ -375,14 +459,13 @@ def train_one(engine, root, name, state, n, updates, depth):
     start = perf_counter()
     prev = history[-1] if i else {}
     lr = prev.get("lr", cfg.PPO_LR_SCALE_INIT)
-    teacher = prev.get("teacher", model.start_teacher())
     progress = min(1.0, i / max(1, 0.85 * depth))
-    lesson = model.lessons(progress, teacher)
+    lesson = model.lessons(progress, arm)
     packet = env.params_array(lesson)
     # Deliberate block boundary. Reset live worlds and memory together. PPO
     # bootstraps the last transition before reset. No stale worlds on resume.
     es = env.reset_jit(jax.random.PRNGKey(int(seed) * 10000 + i), packet)
-    h = (jnp.zeros((n, model.WIDTH)), model.memory_mask(arm))
+    h = (jnp.zeros((n, model.WIDTH)), model.memory_mask())
     s = PPOState(p, opt, es, env.obs(es), key, h)
     flags = jnp.zeros((n, 6), dtype=bool)
     samples = []
@@ -408,7 +491,20 @@ def train_one(engine, root, name, state, n, updates, depth):
     falls = means["falls"] * 1000
     for field in ("attempts", "approach", "lead", "both", "walk"):
         means[field] = sum(int(m[field]) for m in samples)
-    next_teacher = model.advance(teacher, means)
+    for field in (
+        "path_frames",
+        "path_metres",
+        "before_frames",
+        "slow_frames",
+        "backward_frames",
+        "before_falls",
+        "path_falls",
+        "paid_falls",
+        "up_crossings",
+        "down_crossings",
+        "later_crossings",
+    ):
+        means[field] = sum(float(m[field]) for m in samples)
     expected = round(n * lesson["academy_episode_probability"]) / n
     if abs(means["academy"] - expected) > 1e-5:
         raise RuntimeError("Stair frame allocation mismatch")
@@ -421,7 +517,6 @@ def train_one(engine, root, name, state, n, updates, depth):
         lr=lr,
         level=lesson["steady_difficulty"],
         height_mm=1000 * lesson["academy_height_up_m"],
-        teacher=next_teacher,
         share=expected,
         total_s=perf_counter() - start,
         **means,
@@ -432,7 +527,7 @@ def train_one(engine, root, name, state, n, updates, depth):
     save(root / (name + ".npz"), weights, state, history)
     print(
         f"{name} block {i + 1} | {(i + 1) * row['steps']:,} steps | actor Δ {change:.4f}"
-        f" | {falls:.2f} falls/1k | {row['height_mm']:.0f} mm | stairs {means['academy']:.1%} | continued {means['walk']}/{means['attempts']}"
+        f" | {falls:.2f} falls/1k | {row['height_mm']:.0f} mm | paths {means['academy']:.1%} | later lips {means['later_crossings']:.0f} | continued {means['walk']}/{means['attempts']}"
         f" | {row['steps'] / row['total_s']:,.0f} steps/s incl PPO",
         flush=True,
     )
@@ -487,18 +582,18 @@ def study(root, revision, smoke):
         return SECONDS - schedule["elapsed"]
 
     print(
-        f"Gen3 {revision} | {root} | {n} worlds × {updates} PPO updates/block",
+        f"Gen3 continuous routes | Long memory | {revision} | {root} | {n} worlds × {updates} PPO updates/block",
         flush=True,
     )
     print("Building MJX. The first PPO round includes compilation.", flush=True)
     engine = model.classroom(n)
-    names = schedule["names"] or [f"{a}-735" for a in ARMS[:3]]
+    names = schedule["names"] or roster()
     states = {name: learner(name, root, engine[1]) for name in names}
     initial = sum(len(s[2]) for s in states.values())
     if initial:
         print(f"Restored {initial} completed training blocks", flush=True)
     # The first block includes compilation. Time the next two blocks.
-    for name in names[:3]:
+    for name in names:
         if not states[name][2]:
             states[name] = train_one(
                 engine, root, name, states[name], n, updates, schedule.get("depth", 1)
@@ -506,18 +601,12 @@ def study(root, revision, smoke):
             tick()
     if not schedule["names"]:
         cost = max(states[k][2][-1]["total_s"] for k in names[1:])
-        names = roster() if not smoke else [f"{a}-735" for a in ARMS]
         schedule.update(
             names=names,
             calibration_s=cost,
-            depth=max(
-                2, remaining_rounds(tick(), cost, names, [0] * len(names), False)
-            ),
+            depth=max(2, remaining_rounds(tick(), cost, names, [0] * len(names))),
         )
         tick()
-        for name in names:
-            if name not in states:
-                states[name] = learner(name, root, engine[1])
     print("Matched learners | " + ", ".join(names), flush=True)
     mid = schedule["midpoint"]
     while schedule["phase"] == "training":
@@ -534,7 +623,7 @@ def study(root, revision, smoke):
             else schedule["calibration_s"]
         )
         left = tick()
-        target = 1 if smoke else remaining_rounds(left, cost, names, counts, mid)
+        target = 1 if smoke else remaining_rounds(left, cost, names, counts)
         # Always finish a cycle interrupted by a power loss or timing drift.
         target = max(max(counts), target)
         print(
@@ -576,22 +665,23 @@ def study(root, revision, smoke):
     # A zero projection leaves Coach's first layer unchanged.
     gru = jax.tree.map(np.zeros_like, model.init(jax.random.PRNGKey(0)))
     base = ({"pi": coach["pi"], "gru": gru}, mean, std)
-    baseline = examine(
-        engine, root, "Coach-735", base, n, frames, model.memory_mask("dual")
+    baseline = examine(engine, root, "Coach-735", base, n, frames, model.memory_mask())
+    approaches = approach_exam(
+        engine, root, "Coach-735", base, n, frames, model.memory_mask()
     )
     records = baseline["rows"].copy()
     summaries = [describe(records, records)]
     log = []
     digest = hashlib.sha256(BASE.read_bytes()).hexdigest()
     for name, (p, _, history) in states.items():
-        log.extend(
-            {k: v for k, v in item.items() if k != "teacher"} for item in history
+        log.extend(history)
+        remember = model.memory_mask()
+        approaches.extend(
+            approach_exam(engine, root, name, policy(p), n, frames, remember)
         )
-        arm = name.split("-")[0]
-        remember = model.memory_mask(arm)
         variants = [
             (name, policy(p), remember),
-            (name + "-erased", policy(p), model.memory_mask(arm, True)),
+            (name + "-erased", policy(p), model.memory_mask(True)),
         ]
         if mid:
             earlier, _, _ = restore(root / (name + "-mid.npz"), p, ())
@@ -626,6 +716,7 @@ def study(root, revision, smoke):
     write_csv(root / "contrasts.csv", contrasts(records, names))
     write_csv(root / "training.csv", log)
     write_csv(root / "exam.csv", records)
+    write_csv(root / "runups.csv", approaches)
     write_csv(root / "comparison.csv", summaries)
     write_csv(root / "situations.csv", situations(records, baseline["rows"]))
     (root / "results.json").write_text(json.dumps(report, indent=2, allow_nan=False))
@@ -636,6 +727,7 @@ def study(root, revision, smoke):
             "contrasts.csv",
             "training.csv",
             "exam.csv",
+            "runups.csv",
             "comparison.csv",
             "situations.csv",
             "results.json",
@@ -663,6 +755,7 @@ def completed(root, revision):
             "contrasts.csv",
             "training.csv",
             "exam.csv",
+            "runups.csv",
             "comparison.csv",
             "situations.csv",
         }
@@ -686,11 +779,11 @@ def main():
     os.chdir(ROOT)
     if mode == "plan":
         print("8 h target including compilation, PPO and exams. Plan only.")
-        for rate in (3500, 10000, 25000, 31500):
+        for rate in (10000, 20000, 21000, 25000):
             size = BLOCK
             names = roster()
             rounds = remaining_rounds(
-                SECONDS - 300, size / rate, names, [0] * len(names), False
+                SECONDS - 300, size / rate, names, [0] * len(names)
             )
             print(
                 f"{rate:,} steps/s | {len(names)} learners × {rounds * size:,} steps = {rounds * size * len(names):,}"

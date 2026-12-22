@@ -3,7 +3,7 @@
 import jax
 import jax.numpy as jnp
 
-WIDTH = 64
+WIDTH = 32
 
 
 def init(key, hidden=256):
@@ -11,7 +11,7 @@ def init(key, hidden=256):
     return {
         "inputs": jax.random.normal(a, (90, 3 * WIDTH)) / 90**0.5,
         "recurrent": jax.random.normal(b, (WIDTH, 3 * WIDTH)) / WIDTH**0.5,
-        "bias": jnp.zeros(3 * WIDTH).at[:WIDTH].set(1.5),
+        "bias": jnp.zeros(3 * WIDTH).at[:WIDTH].set(4.5),
         "projection": jax.random.normal(c, (WIDTH, hidden)) * (0.3 / WIDTH**0.5),
     }
 
@@ -48,46 +48,17 @@ def sequence(params, obs, initial, done, remember):
     return jax.lax.scan(step, initial, (obs, done))
 
 
-def memory_mask(arm, erase=False):
-    """Zero disables a unit, negative keeps its current input but erases history."""
-    width = 64 if arm == "dual" else 32
-    return jnp.where(jnp.arange(WIDTH) < width, -1.0 if erase else 1.0, 0.0)
+def memory_mask(erase=False):
+    return jnp.full(WIDTH, -1.0 if erase else 1.0)
 
 
-def start_teacher():
-    return {"height": 8, "share": 0.15, "ready": False}
-
-
-def advance(current, metrics):
-    """One block of evidence. Avoid using raw survival as stair mastery."""
-    height, share = current["height"], current["share"]
-    ready = current["ready"] or (metrics["falls"] < 0.004 and metrics["gravity"] > 0.89)
-    if not ready or not metrics["academy"]:
-        return {"height": height, "share": share, "ready": ready}
-    n = metrics["attempts"]
-    if n >= 64:
-        lead = metrics["lead"] / n
-        both = metrics["both"] / n
-        walk = metrics["walk"] / n
-        if walk >= 0.38 and both >= 0.5:
-            height = min(80, height + 4)
-        elif lead < 0.20 or both < 0.12 or walk < 0.06:
-            height = max(4, height - 4)
-    # Increase the share for scarce or difficult examples, but protect gait.
-    target = 0.24 if n < 128 or metrics["walk"] < 0.3 * n else 0.16
-    if metrics["ordinary_falls"] > 0.005:
-        target = 0.10
-    share = max(
-        0.10, min(0.26, share + max(-0.03, min(0.03, target - metrics["academy"])))
-    )
-    return {"height": height, "share": share, "ready": True}
-
-
-def lessons(progress, teacher):
+def lessons(progress, treatment):
+    # A common difficulty clock prevents changes in reward from also changing
+    # the supplied terrain. Revisit easier ground throughout the final stage.
     level = progress
     terrain = min(1.0, max(0.0, (level - 0.15) / 0.65))
-    active = teacher["ready"] and terrain > 0
-    height = teacher["height"] * 0.001
+    height = (8 + 4 * round(18 * terrain)) / 1000
+    share = min(0.30, 1.5 * terrain)
     weights = (0.20, 0.15, 0.16, 0.15, 0.16, 0.18)
     return dict(
         steady_difficulty=level,
@@ -105,9 +76,10 @@ def lessons(progress, teacher):
         slope_exposure=0.8 * terrain,
         slope_max_deg=10 * terrain,
         cross_stair_blend=0.5 * terrain,
-        academy_episode_probability=teacher["share"] if active else 0.0,
+        academy_episode_probability=share,
+        treatment=treatment,
         academy_height_up_m=height,
-        academy_height_down_m=min(0.04, height),
+        academy_height_down_m=min(0.055, height),
         **{
             "focus_weight_" + k: v
             for k, v in zip(
@@ -196,9 +168,7 @@ def classroom(n):
         academy_height_cap_m=0.08,
         ordinary_step_cap_m=0.045,
         terrain_lesson="coherent-careful",
-        science_step_approach_m=0.22,
-        science_step_goal_weight=0.12,
-        science_step_velocity_relief=0.55,
+        stair_survival_curriculum=True,
         science_bilateral_support_bonus=6.0,
         science_followthrough_bonus=7.0,
     )
@@ -240,6 +210,23 @@ def classroom(n):
             gravity=jnp.mean(m["gravity_z"]),
         )
         flags, counts = evidence(flags, m, packet[P.academy_height_up_m])
+        lane = m["academy_active"] > 0.5
+        before = lane & (m["lesson_progress"] < -0.10)
+        settled = before & (m["lesson_age"] >= 50)
+        dx = m["lesson_dx"]
+        result.update(
+            path_frames=lane.sum(),
+            path_metres=jnp.where(lane, dx, 0.0).sum(),
+            before_frames=settled.sum(),
+            slow_frames=(settled & (jnp.abs(dx) < 0.001)).sum(),
+            backward_frames=(settled & (dx < -0.001)).sum(),
+            before_falls=(before & (m["episode_fell"] > 0.5)).sum(),
+            path_falls=(lane & (m["episode_fell"] > 0.5)).sum(),
+            paid_falls=jnp.where(lane, m["reward_weighted_fall_penalty"], 0.0).sum(),
+            up_crossings=m["lesson_up"].sum(),
+            down_crossings=m["lesson_down"].sum(),
+            later_crossings=m["lesson_later"].sum(),
+        )
         ordinary = 1 - m["academy_active"]
         result.update(
             counts,

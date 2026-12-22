@@ -1,6 +1,6 @@
-# Gen3 · How does a walker learn?
+# Gen3 · Learning to keep walking
 
-Can a biped learn to balance faster, follow a bend and keep going when the ground changes underfoot? This branch trains independent walkers from random weights and compares how they learn. **Coach-735 enters only after training ends.** No saved actor, demonstration, observation statistics or optimizer state from another robot enters a learner.
+Does a walker hesitate at a ledge because a fall costs too much, or because moving forward pays too little? This branch trains independent walkers from random weights and compares how they learn. **Coach-735 enters only after training ends.** No saved actor, demonstration, observation statistics or optimizer state from another robot enters a learner.
 
 ## One overnight run
 
@@ -20,45 +20,42 @@ Send **EMU-gen3-summary.zip** from `~/emu-data/studies/gen3-<12-character-commit
 
 The target is eight hours of active runtime including compilation, training and exams. This is a soft target. The runner saves after each block, keeps interrupted time between invocations out of the budget and completes matched cycles even if throughput changes. An interruption can cost the last unfinished block or compilation. Reopening a finished revision verifies its archive and reports zero new steps.
 
-Each block runs 16 PPO updates × 64 frames × 1,024 worlds, or **1,048,576 training steps**. The first three blocks include one compilation and two timing samples. All six learners run in rotation. The runner reserves seven minutes plus an allowance for exams and revises the common finish using recent block timings. Each learner tops out at 133 blocks (139,460,608 steps). At 31,500 steps/s with five minutes of compilation, the estimate is 132 blocks each. The longer sequences may change throughput.
+Each block runs 16 PPO updates × 64 frames × 1,024 worlds, or **1,048,576 training steps**. The first three blocks include one compilation and two timing samples. All three learners run in rotation. The runner reserves seven minutes plus an allowance for 14 exam panels and revises the common finish using recent block timings. At 21,000 steps/s and five minutes of compilation, the estimate is 175 blocks each (183.5 million steps). The ceiling is 200 blocks each.
 
-Run `python -m scripts.gen3 plan` for other rates. The temporary CPU check, `python -u -m scripts.gen3 smoke`, exercises one seed on tiny batches. Its scores are meaningless for walking quality.
+Run `python -m scripts.gen3 plan` for other rates. The temporary CPU check, `python -u -m scripts.gen3 smoke`, runs one tiny foundation block per learner and short exams. It cannot measure walking ability.
 
-## Three ways to remember
+## One memory design, three reward rules
 
-Each design trains from scratch on seeds 735 and 736. The actor gets four frames of sensor and command history. A GRU reads the latest 90 channels and feeds the first motor layer. The critic uses the regular four frames. PPO replays whole sequences in order with gradients spanning 64 frames (1.28 seconds).
+Every learner uses Long, a 32-unit GRU with trainable retention gates initially biased to 4.5. The actor sees four frames of history and the GRU reads the latest 90 channels. PPO replays whole sequences with gradients spanning 64 frames (1.28 seconds). Memory continues across updates and clears on individual resets. Each block starts fresh physical lives, limiting a continuous walk to 20.48 seconds.
 
-| Learner | Active GRU units | Initial retention bias |
-| --- | ---: | --- |
-| slow | 32 | 3.0, the previous study's promising setting |
-| long | 32 | 4.5 to favour longer retention |
-| dual | 64 | 32 at 1.5 and 32 at 4.5, with shared recurrent connections |
+All learners use seed 736 and the same difficulty schedule. They start with identical weights and random streams. Once actions differ, falls and resets can change the routes actually encountered. Compare exposure as well as scores.
 
-These biases train along with the weights. All variants use the same array shapes with unused units masked. Compare long with slow to isolate the bias. Dual changes both capacity and initial timescales. Paired seeds share initial draws and sampling streams. Different behaviour will change what each policy experiences.
+| Learner | Change on continuous routes |
+| --- | --- |
+| standard | Full fall cost and usual command tracking |
+| relief | Pay a quarter of the explicit fall penalty. Invalid physics still pays in full |
+| progress | Full fall cost plus 45 points per metre of signed world-X displacement, clipped to ±4 cm per frame. Backtracking loses points |
 
-Memory carries across updates and clears when a world resets. Each block begins with fresh births and empty memory, limiting continuous training walks to 1,024 frames (20.48 seconds). The last transition retains its value bootstrap. Network weights, optimiser, sampling key, observation statistics and teacher state persist.
+Ordinary worlds retain their normal reward rules. The explicit cost of a fall starts near 135 and drops to 65 after 700 frames. A fall also ends the opportunity to collect future rewards. All three learners retain supported crossing and follow-through rewards. The old fixed destination bonus and special relaxation of forward-speed tracking are off. No controller steers the robot through the obstacle.
 
-## How the teacher allocates terrain
+## A walk across changing ground
 
-Most worlds practise commands, recovery, slopes, transitions, steps and fine control. Ordinary steps are capped at 45 mm. Dedicated uphill practice opens after 15% of the difficulty schedule once a block has fewer than four falls per thousand frames and mean upright alignment above 0.89. Difficulty reaches full scale at about 85% of the initially estimated training depth.
+The shared schedule starts on ordinary ground. Continuous routes open after about 13% of the initial estimated depth and ramp to 30% of parallel worlds. The remaining worlds practise commands, recovery, slopes, moderate steps, transitions and control. Each block verifies the actual route allocation, including early resets.
 
-The teacher reserves 15% of worlds across resets at first. It checks actual frame share every block and stops on a mismatch. The target rises to 24% for scarce or difficult attempts, settles at 16% otherwise and drops to 10% when ordinary falls exceed five per thousand. Allocation moves by at most three percentage points per block.
-
-Each reserved world has one full-width ledge. About 70% of births target the current height, 20% rehearse at 65% of it and 10% stretch 8 mm higher, capped at 80 mm. The teacher starts at 8 mm and counts exact-height attempts, including unfinished lives at block boundaries. Each milestone counts once per life.
-
-- **approach** records the body reaching within 10 cm of the edge or farther.
-- **lead** and **both** record actual upper-surface contacts by either foot and then both feet, in any order. A sideways detour is fine.
-- **walk** requires both contacts and an upright, supported sample at least 35 cm past the edge. The held-out walk-away exam below demands sustained recovery.
-
-With at least 64 attempts, 50% reaching both contacts and 38% continuing earns a 4 mm increase. Below 20% leading contacts, 12% both or 6% continuing, the teacher backs off 4 mm. Otherwise it holds. The range is 4–80 mm. Each learner advances independently using training evidence alone.
+- A new route begins 0.68–1.55 m before its first ledge with a forward command of 0.24–0.44 m/s.
+- The height ceiling increases from 8 to 80 mm in 4 mm increments independently of success. About half the first ledges are at the ceiling, a quarter are at 55% of it, and a quarter are descents capped at 55 mm.
+- Subsequent one-metre boundaries can rise, drop or stay flush. Seeded slopes and cross-slopes vary smoothly between adjacent tiles, with an envelope up to 10°. Passing a ledge does not reset the walk.
+- The generator builds 32 boundaries per route at birth. A rolling two-by-two tile window uses eight physical prisms for collision and the same surfaces for range sensing. Ground beyond the generated profile keeps the last offset. There are no moving stones or deformable materials.
 
 ## Reading the evidence
 
-- **training.csv** tracks every block. Compare falls, speed error, posture, support, course exposure, motor and GRU updates, action saturation, PPO divergence and measured throughput at equal step counts. Compare the task difficulty too. Lower falls on easier ground can be misleading.
-- **contrasts.csv** pairs different schools within the same seed. Start with the all-situations rows. Positive net counts mean more finishes for the candidate. Negative speed error differences mean closer command tracking.
-- **comparison.csv** reports each learner against Coach on the same worlds. The erased exam clears an already trained memory policy's history every frame to measure reliance on it. Midpoint snapshots reveal later gains or regressions.
-- **situations.csv** separates the twelve situations. Read the gains and losses together. A single extra finish on flat ground should not hide a loss on broken ground.
-- **exam.csv** contains individual first lives. Pair rows by world. **results.json** records the revision, active time, calibration, scheduled learners and verified training counts.
+**training.csv** records each block. `attempts`, `approach`, `lead`, `both` and `walk` cover only first ascents at the current ceiling. These count starts, reaching within 10 cm of the edge, upper-surface contact by either foot, contacts by both feet and supported upright progress 35 cm beyond the edge. Starts include lives interrupted by a block boundary.
+
+Across all routes, compare `path_metres`, `path_falls`, `paid_falls`, `up_crossings`, `down_crossings` and `later_crossings` per thousand `path_frames`. The later count measures supported fresh lip crossings at X ≥ 2 m. Before the first obstacle, `before_falls` counts falls more than 10 cm short. After one second of settling, `slow_frames` and `backward_frames` measure near-zero and reverse X speed against `before_frames` using a 0.05 m/s threshold. Slow frames alone cannot establish intent.
+
+**runups.csv** pairs the three final actors and Coach across 32 groups. Each group repeats one starting pose, command and random key with level ground or a 28, 32, 36, 48 or 80 mm rise. The short approach is 14–46 cm. The long one moves the ledge one metre farther away. Contact and walk-away checks move with it. Compare reaching the edge, lead contact, five consecutive contacts per foot, sustained recovery and survival separately. The zero-height condition measures ordinary travel through the same region.
+
+**contrasts.csv** compares each treatment with standard and each final robot with its midpoint and erased-memory versions. **exam.csv** contains the original 384-world panel, **situations.csv** splits it by task, **comparison.csv** compares against Coach and **results.json** records the run budget and counts. Check command accuracy, falls, slip and work alongside climbing. These are single-seed comparisons.
 
 ### Held-out walks
 

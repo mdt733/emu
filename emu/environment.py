@@ -1716,6 +1716,9 @@ class EmuMJXEnv(TaskSampler):
             packed=np.concatenate((packed,np.asarray([gain],dtype=np.float32)))
         elif gain!=0.:
             raise ValueError('Scaffold gain outside registered school')
+        if getattr(self, "reserved_steps", False):
+            from .passage import TREATMENTS
+            packed=np.concatenate((packed,TREATMENTS[params.get("treatment","standard")]))
         return jnp.asarray(packed, dtype=jnp.float32)
 
     def reset(self, params: dict[str, float] | None = None):
@@ -1942,6 +1945,12 @@ class EmuMJXEnv(TaskSampler):
                 reward,terminal_fail,episode_age_steps,self.max_episode_steps,xp=jnp)
             full_fall_payment=fall_payment
 
+        if getattr(self, "reserved_steps", False):
+            from .passage import payment
+            cost,progress=payment(jnp,state.academy_active,physics_diverged,
+                fall_payment,data.qpos[:,0]-state.data.qpos[:,0],params[-2:])
+            reward=reward+(cost-fall_payment)+progress
+            fall_payment=cost
         ep_return = state.ep_return + reward
         ep_len = state.ep_len + 1.0
         ep_vx_sum = state.ep_vx_sum + metrics['vx']
@@ -2517,6 +2526,11 @@ class EmuMJXEnv(TaskSampler):
             'academy_active':state.academy_active.astype(jnp.float32),
             **(dict(lesson_top=academy['skill_first_top_feet'],
                     lesson_height=state.academy_birth_lip_m,
+                    lesson_dx=data.qpos[:,0]-state.data.qpos[:,0],
+                    lesson_age=state.ep_len,
+                    lesson_up=academy['up_new'],
+                    lesson_down=academy['down_new'],
+                    lesson_later=academy['cross_new'] & (data.qpos[:,0]>=2.),
                     lesson_progress=data.qpos[:,0]-jnp.floor(state.academy_goal_xy[:,0]))
                if getattr(self,"reserved_steps",False) else {}),
             # Episode-local cross-specialty stair assignment is preserved
@@ -3057,6 +3071,9 @@ class EmuMJXEnv(TaskSampler):
         centre=jnp.asarray((.04,0.,0.),dtype=jnp.float32)
         desired=jnp.where(auxiliary[:,None],
                           centre+NONFOCUS_STRENGTH*(desired-centre),desired)
+        if getattr(self, "reserved_steps", False):
+            desired=desired.at[:,0].set(jnp.where(
+                self._reserved_steps(params),.24+.20*v,desired[:,0]))
         old_speed=jnp.sqrt(task[:,T.vx]**2+task[:,T.vy]**2)
         new_speed=jnp.sqrt(desired[:,0]**2+desired[:,1]**2)
         base=jnp.clip(task[:,T.phase_rate]-
@@ -3204,17 +3221,12 @@ class EmuMJXEnv(TaskSampler):
             slope,up,down=varied_envelope(jnp,seeds,mask,slope,up,down)
         xprof,yprof=carpet_make_profiles(jnp,seeds,up,down)
         if getattr(self,"reserved_steps",False):
-            # One clean ledge per reserved birth. Keep recovery and stretch
-            # examples while measuring the exact frontier independently.
-            draw=jnp.mod(seeds,10)
-            height=params[P.academy_height_up_m]
-            rise=jnp.where(draw<2,height*.65,
-                jnp.where(draw==2,jnp.minimum(.08,height+.008),height))
-            tile=jnp.floor(data.qpos[:,0]/CARPET_TILE_M)
-            coord=jnp.arange(xprof.shape[1])-xprof.shape[1]//2
-            xprof=jnp.where(academy[:,None],(coord[None,:]>tile[:,None])*rise[:,None],xprof)
+            from .passage import profile
+            path,grade=profile(jnp,seeds,params[P.academy_height_up_m],params[P.slope_max_deg])
+            xprof=jnp.where(academy[:,None],path,xprof)
             yprof=jnp.where(academy[:,None],0.,yprof)
-            up,down,slope=(jnp.where(academy,0.,v) for v in (up,down,slope))
+            up,down=(jnp.where(academy,0.,v) for v in (up,down))
+            slope=jnp.where(academy,grade,slope)
         if self.skill_uphill_reference_share>0.:
             from .live_skill_uphill import assigned_height
             exact=uphill_id>=0
@@ -3472,6 +3484,11 @@ class EmuMJXEnv(TaskSampler):
             qpos=data.qpos.at[:,0].set(CARPET_TILE_M-distance_m).at[:,1].set(.5*CARPET_TILE_M)
             qvel=data.qvel.at[:,0].add(self.exam_fixture_kicks)
             data=data.replace(qpos=qpos,qvel=qvel)
+        if getattr(self, "reserved_steps", False):
+            start=jax.vmap(lambda k:jax.random.uniform(jax.random.fold_in(k,6109),(),
+                minval=-.55,maxval=.32))(keys)
+            data=data.replace(qpos=data.qpos.at[:,0].set(
+                jnp.where(academy_active,start,data.qpos[:,0])))
         # One episode-local collision course. The standard flat path above
         # is bitwise untouched whenever terrain_step_max_m is zero.
         if self.science_step_approach_m > 0.:
@@ -3542,6 +3559,14 @@ class EmuMJXEnv(TaskSampler):
         izeros = jnp.zeros((self.num_envs,), dtype=jnp.int32)
         from .step_goal import destination_from_birth
         goal_xy=destination_from_birth(jnp,data.qpos[:,:2])
+        if getattr(self, "reserved_steps", False):
+            # The first ledge can still be outside the rolling collision window.
+            # Read its signed seam from the same profile that will load it.
+            from .terrain_carpet_mjx import PROFILE_HALF
+            path=carpet["carpet_xprofile"]
+            birth_lip=jnp.where(academy_active,
+                path[:,PROFILE_HALF+1]-path[:,PROFILE_HALF],birth_lip)
+            goal_xy=goal_xy.at[:,0].set(jnp.where(academy_active,1.6,goal_xy[:,0]))
         cmd_target, cmd_ramp_from, cmd_ramp_frac, cmd_ramp_speed, cmd_hold_left = self._init_transition_state(task, params, hold_keys)
         push_force0 = jnp.zeros((self.num_envs, 3), dtype=jnp.float32)
         return EnvState(
@@ -4033,7 +4058,7 @@ class EmuMJXEnv(TaskSampler):
             # Contact on the upper surface even if the robot moved sideways.
             edge=jnp.floor(state.academy_goal_xy[:,0])
             first_top_feet=(jnp.any(top_contacts_by_tile,axis=1) &
-                (foot_xyz[:,:,0]>=edge[:,None]) & healthy[:,None])
+                (foot_xyz[:,:,0]>=edge[:,None]) & (foot_xyz[:,:,0]<edge[:,None]+1.) & healthy[:,None])
         return dict(
             skill_first_top_feet=first_top_feet,
             confirmed_tile=jnp.where(confirmed[:,None],root,previous),
