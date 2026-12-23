@@ -197,6 +197,7 @@
       <div>Forward<strong id="x">—</strong></div>
       <div>Speed<strong id="v">—</strong></div>
       <div>Heading<strong id="yaw">—</strong></div>
+      <div>Sensor depth<strong id="depth">—</strong></div>
       <div>Elapsed<strong id="clock">—</strong></div>
     </footer>
   </main>
@@ -220,6 +221,10 @@
       ><input type="range" id="rise" min="0" max="190" step="1" value="80"
     /></label>
     <label
+      >Roughness <output id="roughnessVal"></output>
+      <input type="range" id="roughness" min="0" max="24" step="1" value="0" />
+    </label>
+    <label
       >Tread depth <output id="treadVal"></output
       ><input type="range" id="tread" min="240" max="1000" step="10" value="320"
     /></label>
@@ -235,6 +240,11 @@
       >Command speed <output id="speedVal"></output
       ><input type="range" id="speed" min=".1" max=".55" step=".01" value=".36"
     /></label>
+    <label
+      >Repeat trial<select id="trial">
+        <option value="-1">Random each reset</option>
+      </select></label
+    >
     <canvas
       id="profile"
       width="500"
@@ -249,11 +259,14 @@
         <option value=".2">Slow motion</option>
       </select></label
     >
-    <p>Drag to orbit · Scroll to zoom · Space to play<br />Changing terrain resets the walk.</p>
+    <p>
+      Drag to orbit · Scroll to zoom · Space to play<br />Numbered trials repeat the cadence and sensor noise.
+      Use Single kerb at 1.10 m and 0.36 m/s for audit settings.
+    </p>
     <p id="info"></p>
     <p>
-      Live MuJoCo simulation. Terrain boxes provide contact and range readings. Foliage is decorative. Use MJX
-      exams for scored results.
+      Live MuJoCo simulation. Trail roughness adds solid patches underfoot. Loose-looking pebbles and foliage
+      are scenery. Use MJX exams for scored results.
     </p>
   </aside>
   <script type="module" src="/src/lab.js"></script>

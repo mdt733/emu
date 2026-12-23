@@ -2,22 +2,81 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { route } from '../src/course.js';
 
-const params = {rise: .19, tread: .24, grade: 12, approach: 1.1, seed: 736};
+const params = { rise: 0.19, tread: 0.24, grade: 12, approach: 1.1, seed: 736 };
 
 test('six physical stair treads agree with the profile at maximum rise', () => {
-  const field = route({...params,mode:'stairs'});
-  assert.equal(field.xml.match(/<geom /g).length,8);
-  assert.equal(field.height(1.099),0);
-  for(let i=0;i<6;i++) {
-    assert.ok(Math.abs(field.height(1.101+i*.24) - (i+1)*.19)<1e-8);
+  const field = route({ ...params, mode: 'stairs' });
+  assert.equal(field.xml.match(/<geom /g).length, 8);
+  assert.equal(field.height(1.099), 0);
+  for (let i = 0; i < 6; i++) {
+    assert.ok(Math.abs(field.height(1.101 + i * 0.24) - (i + 1) * 0.19) < 1e-8);
   }
-  assert.ok(Math.abs(field.height(4)-1.14)<1e-8);
-  assert.equal(route({...params,mode:'drop'}).height(1.11),-.19);
+  assert.ok(Math.abs(field.height(4) - 1.14) < 1e-8);
+  assert.equal(route({ ...params, mode: 'drop' }).height(1.11), -0.19);
 });
 
 test('trail repeats across actor changes and varies with seed', () => {
-  const trail = {...params,mode:'trail'};
+  const trail = { ...params, mode: 'trail' };
   const xml = route(trail).xml;
-  assert.equal(xml,route(trail).xml);
-  assert.notEqual(xml,route({...trail,seed:737}).xml);
+  assert.equal(xml, route(trail).xml);
+  assert.notEqual(xml, route({ ...trail, seed: 737 }).xml);
+});
+
+import { ArrayFlowObserver, actorTerrainDistance } from '../src/sensor.js';
+import fs from 'node:fs';
+import load from '@mujoco/mujoco';
+
+const actor = JSON.parse(
+  fs.readFileSync(new URL('../../../showcase/champion.emupolicy', import.meta.url), 'utf8'),
+);
+const contract = actor.observation.sensor_contract;
+
+test('mixed heights reject the grade without dropping usable depth or ignoring stale range samples', () => {
+  const flow = new ArrayFlowObserver(contract);
+  flow.ring = Array(4).fill({
+    gyro: [0, 0, 0],
+    flow: [-1, 0],
+    flowGyro: [0, 0, 0],
+    flowAge: 0,
+    flowValid: true,
+  });
+  const array = {
+    ranges: contract.tof4x4_rays_body.map((ray, i) => (i < 8 ? -0.29 : -0.37) / ray[2]),
+    valid: Array(16).fill(true),
+    age: 1,
+  };
+  const obs = flow.read([0, 0, -1], array);
+  assert.equal(obs.groundConfidence, 0);
+  assert.ok(Math.abs(obs.depth - 0.4) < 1e-6);
+  assert.ok(Math.abs(obs.velocity[0] - 0.4) < 1e-6);
+  assert.equal(obs.velocityConfidence, 0.875);
+  array.valid = array.valid.map((_, i) => i === 9 || i === 10);
+  assert.ok(Math.abs(flow.read([0, 0, -1], array).depth - 0.4) < 1e-6);
+  array.valid[9] = false;
+  assert.equal(flow.read([0, 0, -1], array).depth, 0);
+});
+
+test('physical patches change the actor ray and contact surface without moving ledges', async () => {
+  const mj = await load();
+  const field = route({ ...params, mode: 'trail', roughness: 0.024 });
+  assert.deepEqual(field.tiles, route({ ...params, mode: 'trail' }).tiles);
+  const p = field.patches.find((p) => p.y < -0.2 && p.cx > 1.2);
+  assert.ok(p);
+  const ground = field.height(p.cx, p.y);
+  assert.ok(Math.abs(ground - p.z - p.rise) < 1e-6);
+  const xml = actor.robot_xml.replace(/<geom\s+name="floor"[^>]*\/>/, field.xml);
+  const m = mj.MjModel.from_xml_string(xml),
+    d = new mj.MjData(m);
+  try {
+    mj.mj_forward(m, d);
+    const ray = actorTerrainDistance([p.cx, p.y, p.z + 0.4], [0, 0, -1], m, d, []);
+    assert.ok(Math.abs(ray - 0.4 + p.rise) < 1e-6);
+    const foot = mj.mj_name2id(m, mj.mjtObj.mjOBJ_GEOM.value, 'r_foot_ball');
+    for (let j = 0; j < 3; j++) d.qpos[j] += [p.cx, p.y, ground + 0.014][j] - d.geom_xpos[3 * foot + j];
+    mj.mj_forward(m, d);
+    assert.ok(d.ncon > 0);
+  } finally {
+    d.delete();
+    m.delete();
+  }
 });

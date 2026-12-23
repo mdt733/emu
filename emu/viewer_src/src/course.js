@@ -5,7 +5,7 @@ function random(seed) {
 }
 
 // A single description drives the physical XML, range rays, surface mesh and graph.
-export function route({ mode, rise, tread, grade, approach, seed }) {
+export function route({ mode, rise, tread, grade, approach, seed, roughness = 0 }) {
   const rand = random(seed),
     tiles = [];
   let x = -4,
@@ -29,11 +29,11 @@ export function route({ mode, rise, tread, grade, approach, seed }) {
     }
   }
   add(10, 0);
-  const height = (u) => {
+  const baseHeight = (u) => {
     const t = tiles.find((t) => u < t.x + t.width) || tiles.at(-1);
     return t.z + t.dz * Math.min(1, Math.max(0, (u - t.x) / t.width));
   };
-  const xml = tiles
+  let xml = tiles
     .map(({ x, z, a, width, dz }, i) => {
       // Local +Z rotates towards -X on an uphill ramp.
       const pos = [x + width / 2 + 0.3 * Math.sin(a), 0, z + dz / 2 - 0.3 * Math.cos(a)];
@@ -50,7 +50,58 @@ export function route({ mode, rise, tread, grade, approach, seed }) {
       );
     })
     .join('\n');
-  return { tiles, xml, height, end: x - 1, seed };
+  // Fixed raised patches. Use a separate seed so the underlying trail
+  // and all ledge locations remain identical when roughness changes.
+  const patches = [],
+    noise = random(seed + 872);
+  if (mode === 'trail' && roughness > 0) {
+    for (const t of tiles.slice(0, -1)) {
+      const left = Math.max(0.3, t.x + 0.18),
+        right = t.x + t.width - 0.18;
+      for (let u = left; u < right; u += 0.19) {
+        for (const lane of [-1, 0, 1]) {
+          if (noise() < 0.33) continue;
+          const cx = u + 0.08 * (noise() - 0.5),
+            y = lane * 0.26 + 0.19 * (noise() - 0.5);
+          const half = 0.038 + 0.045 * noise(),
+            side = 0.04 + 0.065 * noise();
+          const rise = roughness * (0.18 + 0.82 * noise()),
+            a = t.a;
+          // Extrude symmetrically around the local slope, with the lower
+          // half buried. The upper face is exactly rise above the trail.
+          const h = rise * Math.cos(a),
+            z = baseHeight(cx);
+          const yaw = noise() * Math.PI;
+          const rotation = new T.Quaternion().setFromEuler(new T.Euler(0, -a, yaw, 'XYZ'));
+          patches.push({ cx, y, z, half, side, h, a, rise, rotation, yaw });
+          xml +=
+            '<geom name="patch_' +
+            patches.length +
+            '" type="box" pos="' +
+            [cx, y, z].join(' ') +
+            '" quat="' +
+            [rotation.w, rotation.x, rotation.y, rotation.z].join(' ') +
+            '" size="' +
+            [half, side, h].join(' ') +
+            '"/>';
+        }
+      }
+    }
+  }
+  const height = (u, y = 0) => {
+    let top = baseHeight(u);
+    for (const p of patches) {
+      if (Math.abs(u - p.cx) > 0.14 || Math.abs(y - p.y) > 0.14) continue;
+      const dx = (u - p.cx + p.h * Math.sin(p.a)) / Math.cos(p.a),
+        dy = y - p.y;
+      const c = Math.cos(p.yaw),
+        s = Math.sin(p.yaw);
+      if (Math.abs(dx * c + dy * s) <= p.half && Math.abs(dy * c - dx * s) <= p.side)
+        top = Math.max(top, p.z + (u - p.cx) * Math.tan(p.a) + p.rise);
+    }
+    return top;
+  };
+  return { tiles, patches, xml, height, baseHeight, end: x - 1, seed };
 }
 
 export function scenery(route) {
@@ -66,6 +117,11 @@ export function scenery(route) {
     matrix.makeRotationFromEuler(new T.Euler(roll, pitch, yaw, 'ZYX'));
     matrix.scale(new T.Vector3(w, d, h)).setPosition(x, y, z);
     pieces.get(geom).push([matrix.clone(), new T.Color(color)]);
+  }
+  for (const p of route.patches) {
+    const e = new T.Euler().setFromQuaternion(p.rotation, 'ZYX');
+    const colour = [0xa28c70, 0x947e62, 0xb39a79, 0x837866][Math.floor((p.yaw * 4) / Math.PI)];
+    place(box, colour, p.cx, p.y, p.z, 2 * p.half, 2 * p.side, 2 * p.h, e.y, e.x, e.z);
   }
   for (const t of route.tiles) {
     const { x, z, width, a, dz, step } = t,
@@ -107,7 +163,7 @@ export function scenery(route) {
         rand() < 0.5 ? 0x967951 : 0xd6bc92,
         u,
         y,
-        route.height(u),
+        route.height(u, y),
         s,
         s * 0.7,
         0.0015,
@@ -145,7 +201,7 @@ export function scenery(route) {
         rand() < 0.5 ? 0x827967 : 0x978c79,
         u,
         y,
-        route.height(u),
+        route.height(u, y),
         s,
         s * 0.8,
         s * 0.63,
@@ -158,7 +214,7 @@ export function scenery(route) {
   for (let i = 0; i < 260; i++) {
     const x = rand() * (route.end + 16) - 8,
       y = (rand() < 0.5 ? 1 : -1) * (2.2 + rand() * 9),
-      z = route.height(x) - 0.3,
+      z = route.baseHeight(x) - 0.3,
       h = 1 + rand() * 4;
     place(box, 0x49362a, x, y, z, 0.09, 0.09, h);
     for (let j = 0; j < 3; j++) {

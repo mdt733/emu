@@ -1425,7 +1425,11 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             if adapter is not None:
                 error=m["physical_heading_rad_after_step"]-desired_heading
                 angle=gen3.integrate(angle,ob,out.bootstrap_obs,out.done)
-                return (next_carry,memory,angle),dict(live=live,
+                audit={}
+                if "viewer_start" in course:
+                    audit=dict(raw=hist.reshape((n,obs_dim)),motor=action,root=current.data.qpos[:,:3],
+                               slope=m["gravity_z"],bad=m["bad_contact"],support=m["support"])
+                return (next_carry,memory,angle),dict(live=live,**audit,
                     pose=jnp.stack([xy[:,0],xy[:,1],m["physical_heading_rad_after_step"],
                         desired_heading,angle,valid_feet[:,0],valid_feet[:,1]],axis=1),
                     heading_error=jnp.abs(jnp.arctan2(jnp.sin(error),jnp.cos(error))),
@@ -1574,6 +1578,10 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             result['captured_live']=captured_live
         if trail is not None:
             if adapter is not None:
+                if "viewer_start" in course:
+                    result["audit"]=dict(qpos=es0.data.qpos,qvel=es0.data.qvel,
+                        phase=es0.phase,hz=es0.task[:,T.phase_rate],
+                        **{k:samples.pop(k) for k in ("raw","motor","root","slope","bad","support")})
                 result["pose"]=samples.pop("pose")
                 result["heading_mae"]=jnp.where(samples["live"],samples.pop("heading_error"),0.).sum(0)/denom
                 # A straight walk can have small average heading error on a

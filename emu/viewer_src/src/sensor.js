@@ -46,9 +46,9 @@ export function rayHeight(origin, direction, heightAt) {
   return (a+b)/2;
 }
 
-function gaussian(){
-  return Math.sqrt(-2*Math.log(Math.max(1e-8,Math.random())))*
-    Math.cos(2*Math.PI*Math.random());
+function gaussian(random=Math.random){
+  return Math.sqrt(-2*Math.log(Math.max(1e-8,random())))*
+    Math.cos(2*Math.PI*random());
 }
 
 // Diagnostic-only ST VL53L8CX (8x8-capable package in native 4x4 mode).
@@ -294,22 +294,23 @@ export class TerrainActorObserver {
     const origin=pose.torso.map((n,i)=>n+mounted[i]);
     const ranges=terrainActorRays(pose.R,this.rays).map(ray=>{
       const measured=actorTerrainDistance(origin,ray,model,data,footGeomIds,h);
-      return measured ? clamp(measured+scale*.002*gaussian(),.04,1.5) : 0;
+      return measured ? clamp(measured+scale*.002*gaussian(this.random),.04,1.5) : 0;
     });
     return {ranges,valid:ranges.map(x=>x>0)};
   }
   reset(pose,model,data,feet,noisy=true) {
     this.frame=0;
     const s=this.sample(pose,model,data,feet,noisy);
-    this.ring=Array.from({length:4},()=>({ranges:s.ranges.slice(),valid:s.valid.slice()}));
+    this.ring=Array.from({length:4},()=>({ranges:s.ranges.slice(),valid:s.valid.slice(),age:0}));
   }
   advance(pose,model,data,feet,noisy=true) {
     this.frame++;
     const old=this.ring[3],st=this.settings;
     const due=this.frame%st.tof_period_frames===0;
-    const missed=noisy&&Math.random()<st.tof_dropout_prob;
+    const missed=noisy&&(this.random??Math.random)()<st.tof_dropout_prob;
     const fresh=due?this.sample(pose,model,data,feet,noisy):old;
     const next={
+      age:due?0:old.age+1,
       ranges:due?(missed?Array(16).fill(0):fresh.ranges.slice()):old.ranges.slice(),
       valid:due?(missed?Array(16).fill(false):fresh.valid.slice()):old.valid.slice()
     };
@@ -317,7 +318,7 @@ export class TerrainActorObserver {
   }
   read(){
     const s=this.ring[3-this.settings.tof_delay_frames];
-    return {ranges:s.ranges,valid:s.valid};
+    return {ranges:s.ranges,valid:s.valid,age:s.age};
   }
 }
 
@@ -327,8 +328,7 @@ export class TerrainActorObserver {
 // receives directly. Reject mixed-level/riser fits rather than invent a slope.
 export function fitArrayGround(ranges,valid,gravity,
                                raysBody=CURRENT_RAYS_BODY,mountZ=-.03){
-  const invalid={valid:false,depth:0,forward:0,side:0,confidence:0,
-                 residual:Infinity,count:0};
+
   const rays=terrainActorRays(IDENTITY,raysBody);
   const G=[[.00005,0,0],[0,.00005,0],[0,0,.0000001]],rhs=[0,0,0];
   let count=0;
@@ -343,14 +343,14 @@ export function fitArrayGround(ranges,valid,gravity,
       for(let k=0;k<3;k++)G[j][k]+=v[j]*v[k];
     }
   }
-  if(count<6 || norm(gravity)<.1)return {...invalid,count};
+
   // Tiny, regularised 3x3 least-squares solve; no external libraries.
   const aug=G.map((row,i)=>[...row,rhs[i]]);
   for(let col=0;col<3;col++){
     let pivot=col;
     for(let r=col+1;r<3;r++)
       if(Math.abs(aug[r][col])>Math.abs(aug[pivot][col]))pivot=r;
-    if(Math.abs(aug[pivot][col])<1e-9)return {...invalid,count};
+    if(Math.abs(aug[pivot][col])<1e-9)throw Error("Singular ground fit");
     [aug[pivot],aug[col]]=[aug[col],aug[pivot]];
     const v=aug[col][col];
     for(let j=col;j<4;j++)aug[col][j]/=v;
@@ -362,7 +362,7 @@ export function fitArrayGround(ranges,valid,gravity,
   }
   const [a,b,c]=aug.map(row=>row[3]);
   const residual=Math.sqrt(points.reduce((acc,p)=>
-    acc+(a*p[0]+b*p[1]+c-p[2])**2,0)/count);
+    acc+(a*p[0]+b*p[1]+c-p[2])**2,0)/Math.max(1,count));
   const up=scale(normalized(gravity),-1);
   let n=normalized([-a,-b,1]);
   if(dot(n,up)<0)n=scale(n,-1);
@@ -370,10 +370,10 @@ export function fitArrayGround(ranges,valid,gravity,
   const fwd=normalized(sub([1,0,0],scale(up,up[0])));
   const side=cross(up,fwd);
   const depth=-c;
-  const planeValid=residual<.008&&cosine>.25&&depth>=.035&&depth<=.60
+  const planeValid=count>=6&&norm(gravity)>.1&&residual<.008&&cosine>.25&&depth>=.035&&depth<=.60
     &&Number.isFinite(depth);
   const steepIndices=[9,10,13,14],projected=[];
-  for(const i of steepIndices)if(valid[i]&&Number.isFinite(ranges[i])&&ranges[i]>=.04)
+  for(const i of steepIndices)if(valid[i]&&Number.isFinite(ranges[i])&&ranges[i]>=.04&&ranges[i]<=1.5)
     projected.push(ranges[i]*-rays[i][2]);
   const fallback=projected.length>=2?
     projected.reduce((a,b)=>a+b,0)/projected.length:0;
@@ -403,17 +403,17 @@ export class ArrayFlowObserver {
     const dir=bodyToWorld(pose.R,[0,0,-1]);
     const depth=actorTerrainDistance(pose.torso,dir,model,data,[],
                                     pose.terrainHeightAt||null);
-    const gyro=pose.gyro.map((x,i)=>x+this.bias[i]+gaussian()*ns*.025);
+    const gyro=pose.gyro.map((x,i)=>x+this.bias[i]+gaussian(this.random)*ns*.025);
     const good=depth>=.035&&depth<=.60;
     const flow=good?[
-      -pose.vbody[0]/depth+pose.gyro[1]+gaussian()*ns*.035,
-      -pose.vbody[1]/depth-pose.gyro[0]+gaussian()*ns*.035
+      -pose.vbody[0]/depth+pose.gyro[1]+gaussian(this.random)*ns*.035,
+      -pose.vbody[1]/depth-pose.gyro[0]+gaussian(this.random)*ns*.035
     ]:[0,0];
     return {gyro,flow,flowGyro:gyro.slice(),flowValid:good,flowAge:0};
   }
   reset(pose,model,data,noisy=true){
     this.frame=0;
-    this.bias=noisy?this.bias.map(()=>gaussian()*this.settings.gyro_bias_std_rad_s):[0,0,0];
+    this.bias=noisy?this.bias.map(()=>gaussian(this.random)*this.settings.gyro_bias_std_rad_s):[0,0,0];
     const sample=this.synth(pose,model,data,noisy);
     this.ring=Array.from({length:4},()=>({
       ...sample,gyro:sample.gyro.slice(),flow:sample.flow.slice(),
@@ -425,7 +425,7 @@ export class ArrayFlowObserver {
     const st=this.settings,last=this.ring[3];
     const raw=this.synth(pose,model,data,noisy);
     const due=this.frame%st.flow_period_frames===0;
-    const missed=noisy&&Math.random()<st.flow_dropout_prob;
+    const missed=noisy&&(this.random??Math.random)()<st.flow_dropout_prob;
     const next={
       gyro:raw.gyro,
       flow:due?(missed?[0,0]:raw.flow):last.flow.slice(),
@@ -440,12 +440,13 @@ export class ArrayFlowObserver {
     const ground=fitArrayGround(array.ranges,array.valid,gravity,
                                this.rays,this.mount[2]);
     const good=ground.depthValid&&flow.flowValid;
-    const depth=ground.valid?ground.depth:0;
+    // A split landing rejects slope, but the centre rays still supply scale.
+    const depth=ground.depth;
     const velocity=good?[
       -ground.depth*(flow.flow[0]-flow.flowGyro[1]),
       -ground.depth*(flow.flow[1]+flow.flowGyro[0])
     ]:[0,0];
-    const fresh=clamp(1-.25*(flow.flowAge/s.flow_period_frames),.25,1);
+    const fresh=clamp(1-.25*((array.age??0)/s.tof_period_frames+flow.flowAge/s.flow_period_frames),.25,1);
     return {gyro:this.ring[3].gyro,velocity,
       velocityConfidence:good?fresh:0,depth,
       forwardGrade:ground.forward,sideGrade:ground.side,

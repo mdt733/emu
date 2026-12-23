@@ -138,16 +138,19 @@ def main():
         print(
             f"Free-736 unavailable. Expected ~/emu-data/studies/gen3-{REVISION[:12]}/free-736.npz. Showing available models only."
         )
-    # Also expose completed Round 5 finalists from this exact checkout.
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    study = Path.home() / "emu-data/studies" / f"gen3-{revision[:12]}"
-    if (study / "results.json").exists():
-        info = json.loads((study / "results.json").read_text())
-        if info["revision"] == revision and not info["smoke"]:
-            for name in info["names"]:
-                path = study / (name + ".npz")
-                if path.exists():
-                    actors.append(browser_bundle(path))
+    previous = "c97363d5e1efb64d826e701bb1ca765f53572ee0"
+    for sha, suffix in [(previous, ""), (revision, "-recovery"), (revision, "")]:
+        study = Path.home() / "emu-data/studies" / f"gen3-{sha[:12]}{suffix}"
+        if (study / "results.json").exists():
+            info = json.loads((study / "results.json").read_text())
+            if info["revision"] == sha and not info["smoke"]:
+                for name in info["names"]:
+                    path = study / (name + ".npz")
+                    if path.exists():
+                        actor = browser_bundle(path)
+                        actor["gen3"]["name"] += suffix + " · " + sha[:7]
+                        actors.append(actor)
     actors.append(json.loads(BASE.read_text()))
     payload = json.dumps(actors, allow_nan=False, separators=(",", ":")).encode()
 

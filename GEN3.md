@@ -2,21 +2,51 @@
 
 When the ground changes, can EMU improvise a way across and still follow the operator’s direction? This branch trains independent walkers from random weights and compares how they learn. **Coach-735 enters only after training ends.** No saved actor, demonstration, observation statistics or optimizer state from another robot enters a learner.
 
+## Check Free-736 before promotion
+
+On the PC that trained Free-736, double-click [Audit-EMU-Gen3.bat](Audit-EMU-Gen3.bat). This needs the original checkpoint, WSL GPU environment and Node 24. It runs the MJX exam, then runs the viewer’s actual MuJoCo WebAssembly, sensors and control loop in Node without rendering. No policy is trained. The console prints the results and opens the folder containing **EMU-transfer-audit.zip**. Its two files are a readable summary and trial-level CSV. Checkpoints and full observations stay out of the ZIP.
+
+The comparison uses 32 starts per condition for both Coach-735 and Free-736. Each MJX start supplies its pose, joint speeds, commands, phase and cadence to the browser test. The environments use independent sensor noise, different collision representations and different fall detectors. The viewer uses solid boxes, while MJX uses rolling triangular prisms. The shared endpoint requires survival to 12.8 seconds, no turnaround and finishing at least 75 cm beyond the edge. The stricter MJX foot contact and walk-away check is reported separately.
+
+- **Archive** repeats the long flat and 80 mm approaches. If the original Round 4 `runups.csv` remains available, the report counts changed verdicts.
+- **Random** uses sampled exam starts at the viewer’s 1.10 m approach and 0.36 m/s command. **Viewer** starts moving at that speed at phase zero. **Slow** lowers only the scheduled gait frequency by 0.75 Hz relative to Viewer. MJX also has small world-indexed measurement errors.
+- **Old**, **Depth**, **Fixed** and **History** compare the old sensor rules, the depth correction alone, all corrections and all corrections with the first four-frame history copied from MJX. The actor parity check compares the first 16 available actions on identical inputs. Subsequent motion is closed-loop in each engine.
+
+### What went wrong at the edge
+
+When the range array sees both ground levels, fitting one plane can fail. MJX still estimates depth from steep central rays. The browser used that fallback internally for velocity but sent zero depth to the policy. It also ignored the age of delayed range samples when estimating confidence. The corrected viewer preserves usable depth, reports unreliable slope separately and uses both sensor ages.
+
+In a local CPU MJX and Node WASM check with **Coach-735**, these were the results for the moving start, aggregated over 32 cadences per height.
+
+| Height | Old viewer | Depth fix alone | Corrected viewer | MJX |
+| --- | ---: | ---: | ---: | ---: |
+| Flat | 32 | 32 | 32 | 32 |
+| 36 mm | 0 | 32 | 32 | 32 |
+| 80 mm | 0 | 2 | 0 | 0 |
+
+At 80 mm, 21 corrected viewer trials survived without completing the task. On the separate archive starts, Coach managed one 80 mm walk-away in the original GPU study and zero in the CPU rerun. Fourteen survival verdicts differed. These comparisons are sensitive to the simulation setup. Free-736 needs its own results.
+
 ## Watch the candidate
 
 ![Coach-735 walking in the local Terrain Lab](docs/terrain-lab.webp)
 
 Download [View-EMU-Gen3.bat](View-EMU-Gen3.bat) and double-click it on the training PC. The launcher uses WSL, the existing Python environment and Node 24 with npm. It builds the viewer and opens [Terrain Lab](http://127.0.0.1:8766/lab.html). Keep the console open. No training is required.
 
-Select **free-736** and press **Walk**. Try the same kerb with different approach distances, then try six consecutive risers under **Staircase**. Drag to orbit or select the side view. Adjust the tread between 240 and 1,000 mm. Wild trail varies slopes, rises and drops after the first ledge. The orange dot tracks position on the terrain profile. The route repeats on reset, while sensor noise and cadence can vary.
+Select **free-736** and press **Walk**. Try the same kerb with different approach distances, then try six consecutive risers under **Staircase**. Drag to orbit or select the side view. Adjust the tread between 240 and 1,000 mm. Wild trail varies slopes, rises and drops after the first ledge. The orange dot tracks position on the terrain profile. Select a numbered trial to repeat the cadence and sensor noise, or leave them random. Use **Single kerb**, 1.10 m and 0.36 m/s to investigate the Viewer rows. Trial 1 corresponds to CSV group 0. Small numerical differences can change a trajectory.
+
+On **Wild trail**, move Roughness above zero to add fixed raised patches up to 24 mm high. Each patch has a physical box, a visible surface and sensor returns. Zero retains the smooth control. This viewer stress test has no loose stones and adds no work to MJX training.
 
 The viewer drives MuJoCo in the browser with the live recurrent policy. Contacts and the range sensor use the same solid boxes. Rocks and plants are scenery and the carbon rods are drawn thicker for visibility. This is a separate course generator from MJX. The training school still uses metre-long tiles. A single high kerb and a flight of short stairs require different skills.
 
 Either launcher looks for the original study in `~/emu-data/studies/gen3-102a3d2a77b0/`. It validates the training ledger, copies `free-736.npz` and `results.json` to `~/emu-data/candidates/free-736-102a3d2a77b0/` and checks the saved checkpoint against a local SHA-256 digest. The summary ZIP alone cannot restore weights. With no checkpoint the viewer offers Coach and any completed local Round 5 actors. No weights are uploaded.
 
+## Optional delayed progress experiment
+
+Run `python -u -m scripts.gen3 recovery` in the GPU environment to compare Free and Recover from the same seed 1701. This is a separate study under a directory ending in `-recovery`. Both use the extended school. Recover holds 70% of positive route progress for 20 frames (0.4 seconds). To collect it, the robot must make another 40 mm of net progress, finish upright and clean, and have six clean, supported samples in the window. Either foot can provide support. A terminal fall clears pending credit and cancels that frame’s positive forward payment. Sparse contact bonuses are unchanged so this tests one change. Short CPU tests verified training and resume only. This treatment is experimental.
+
 ## One overnight run
 
-With the [WSL installation](docs/INSTALL.md) in place, download [Run-EMU-Gen3.bat](Run-EMU-Gen3.bat) and double-click it. The launcher fetches `research/emu-gen3`, uses a clean detached checkout and reuses `~/emu/.venv`. It leaves your working tree and the published actor alone.
+With the [WSL installation](docs/INSTALL.md) in place, download [Run-EMU-Gen3.bat](Run-EMU-Gen3.bat) and double-click it. The launcher fetches `research/emu-gen3` and keeps Round 5 on its original commit `c97363d5e1ef` for resumability. It uses a clean detached checkout and reuses `~/emu/.venv`. It leaves your working tree and the published actor alone.
 
 On Linux, from a clean checkout with the environment activated, run
 

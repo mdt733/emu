@@ -14,13 +14,14 @@ let sim,
   running = false,
   side = false,
   done = false;
-const units = { rise: ' mm', tread: ' mm', grade: '°', speed: ' m/s', approach: ' m' };
+const units = { roughness: ' mm', rise: ' mm', tread: ' mm', grade: '°', speed: ' m/s', approach: ' m' };
 function labels() {
   for (const id in units) $(id + 'Val').value = $(id).value + units[id];
   const mode = $('mode').value;
   $('grade').parentElement.hidden = !['trail', 'slope'].includes(mode);
   $('rise').parentElement.hidden = ['slope', 'flat'].includes(mode);
   $('tread').parentElement.hidden = mode !== 'stairs';
+  $('roughness').parentElement.hidden = mode !== 'trail';
   $('seed').disabled = mode !== 'trail';
 }
 function pause(on) {
@@ -52,6 +53,7 @@ function setup() {
     rise: num('rise') / 1000,
     tread: num('tread') / 1000,
     grade: num('grade'),
+    roughness: num('roughness') / 1000,
     approach: num('approach'),
     seed,
   });
@@ -69,6 +71,7 @@ function setup() {
   sim.depthConfig.enabled = false;
   sim.autoReset = false;
   sim.controlFrames = 0;
+  sim.trialGroup = num('trial') < 0 ? null : num('trial');
   sim.loadModel();
   sim.scene.fog = new T.FogExp2(0xc6ded8, 0.107);
   clearPlants();
@@ -93,11 +96,11 @@ function toggle() {
   }
   pause(running);
 }
-function graph(x) {
+function graph(x, lateral) {
   const ctx = $('profile').getContext('2d'),
     start = Math.max(-0.25, x - 2),
     end = start + 6;
-  const heights = Array.from({ length: 500 }, (_, i) => field.height(start + i * 0.012));
+  const heights = Array.from({ length: 500 }, (_, i) => field.height(start + i * 0.012, lateral));
   const low = Math.min(...heights) - 0.05,
     high = Math.max(...heights) + 0.05;
   const y = (z) => 126 - ((z - low) / (high - low)) * 104;
@@ -115,7 +118,7 @@ function graph(x) {
   ctx.fillStyle = '#ffbe64';
   ctx.fillRect(px, 6, 3, 135);
   ctx.beginPath();
-  ctx.arc(px, y(field.height(x)), 7, 0, Math.PI * 2);
+  ctx.arc(px, y(field.height(x, lateral)), 7, 0, Math.PI * 2);
   ctx.fill();
 }
 let last = 0;
@@ -132,7 +135,9 @@ function animate(now) {
   $('v').textContent = sim.data.qvel[0].toFixed(2) + ' m/s';
   $('yaw').textContent = Math.round((sim.actualHeading() * 180) / Math.PI) + '°';
   $('clock').textContent = sim.data.time.toFixed(1) + ' s';
-  graph(x);
+  const depth = sim.obs[308];
+  $('depth').textContent = depth > 0 ? Math.round(depth * 1000) + ' mm' : 'No return';
+  graph(x, y);
   sim.render(dt);
   requestAnimationFrame(animate);
 }
@@ -142,6 +147,7 @@ function fail(e) {
   console.error(e);
 }
 async function main() {
+  for (let i = 0; i < 32; i++) $('trial').add(new Option('Trial ' + (i + 1), i));
   const response = await fetch('actors.json');
   if (!response.ok) throw Error('Could not read local policies');
   actors = await response.json();

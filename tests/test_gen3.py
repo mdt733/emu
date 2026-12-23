@@ -411,3 +411,47 @@ def test_long_viewer_matches_training_inference(tmp_path):
     path.write_bytes(b"corrupt")
     with pytest.raises(ValueError, match="checksum"):
         candidate.preserve(tmp_path)
+
+
+def test_recovery_only_pays_after_supported_net_progress():
+    from emu.passage import recovery_credit
+
+    queue = np.zeros((6, 20, 3), dtype=np.float32)
+    active = np.array([True, True, True, True, True, False])
+    for i in range(21):
+        pos = np.full(6, 0.008 * i)
+        pos[2] = 0
+        queue, change = recovery_credit(
+            np,
+            queue,
+            active,
+            np.arange(6) == (1 if i == 20 else -1),
+            pos,
+            np.full(6, 0.008),
+            1.0,
+            0.4,
+            np.arange(6) != 3,
+            np.arange(6) != 4,
+        )
+        if i < 20:
+            np.testing.assert_allclose(change[:5], -2.45 * 0.7, atol=1e-6)
+        assert change[5] == 0
+    np.testing.assert_allclose(
+        change[:5], [0, -2.45, -2.45 * 0.7, -2.45 * 0.7, -2.45 * 0.7], atol=1e-6
+    )
+    assert not queue[1].any() and not queue[5].any()
+
+
+def test_transfer_starts_retain_archived_long_approaches():
+    from scripts.transfer_audit import panel, travelled
+
+    (cmd, c), mm, starts = panel(32)
+    old, old_c = study.runups(384)
+    for i in (1, 11):
+        idx = slice(i, None, 12)
+        np.testing.assert_array_equal(cmd[idx], old[idx])
+        for k in old_c:
+            np.testing.assert_array_equal(c[k][idx], old_c[k][idx])
+    assert (mm[starts == "viewer"] == 80).sum() == 32
+    assert not travelled({"alive": False, "past": 2.0, "turn": False})
+    assert not travelled({"alive": True, "past": 0.74, "turn": False})

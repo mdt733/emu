@@ -1,10 +1,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import loadMujoco from '@mujoco/mujoco';
-import mujocoWasmUrl from '@mujoco/mujoco/mujoco.wasm?url';
 import { PolicyRunner } from './policy.js';
 import { ArrayFlowObserver, TerrainActorObserver, depthProbeRays, depthGridRays, readDepthProbe, footSphereHit, terrainActorRays } from './sensor.js';
-import { chasePose, smoothHeading, smoothFactor, sampleEpisodeCadence, measuredAttitude, sampleShove, expectedShoveRate, clearanceAboveSupport } from './sim-math.js';
+import { trialSettings, chasePose, smoothHeading, smoothFactor, sampleEpisodeCadence, measuredAttitude, sampleShove, expectedShoveRate, clearanceAboveSupport } from './sim-math.js';
 import { joystickToCommands, nextYawCommand } from './controls.js';
 import { withTerrain, surfaceSlope, surfaceLabGradient, terrainSensorHeightFallback } from './terrain.js';
 import { createSensorLabCarpet, carpetSpawnSoleLift, carpetHeightfieldPatch, normalizedMeadowSettings, MEADOW_DEFAULTS, LAB_TILE_M, LAB_TILE_COUNT } from './sensor-lab-carpet.js';
@@ -38,6 +37,7 @@ class CapsuleGeometry extends THREE.BufferGeometry {
 export class EmuBrowserSim {
   static async create(canvas, bundle, terrainMode = "carpet") {
     if (!mujocoModulePromise) {
+      const {default:mujocoWasmUrl} = await import("@mujoco/mujoco/mujoco.wasm?url");
       mujocoModulePromise = loadMujoco({
         locateFile: (path) => path.endsWith('.wasm') ? mujocoWasmUrl : path,
       });
@@ -761,7 +761,9 @@ export class EmuBrowserSim {
     }
     this.headingTarget=this.actualHeading();
     // Training samples cadence at birth, then holds it through command changes.
-    this.episodePhaseHz = sampleEpisodeCadence(this.command, this.bundle.control);
+    const trial = this.trialGroup == null ? null : trialSettings(this.trialGroup);
+    this.terrainObserver.random = this.arraySensor.random = trial?.random;
+    this.episodePhaseHz = trial?.hz ?? sampleEpisodeCadence(this.command, this.bundle.control);
     this.phase = this.trainingScenario?.phaseRad??0;
     this.prevAction.fill(0);
     this.prevRawTarget.fill(0);
@@ -1064,7 +1066,7 @@ export class EmuBrowserSim {
       surfaceLabGradient(this.sensorObstacle,this.surfaceSlopeDegrees) : null;
     const root=this.data.qpos;
     const supportZ=grade?grade.gx*root[0]+grade.gy*root[1]:
-      (this.routeHeight ? Math.min(this.routeHeight(root[0]-.12), this.routeHeight(root[0]+.12)) : null)??this.park?.sampleHeight(root[0],root[1])??0;
+      (this.routeHeight ? Math.min(this.routeHeight(root[0]-.12,root[1]), this.routeHeight(root[0]+.12,root[1])) : null)??this.park?.sampleHeight(root[0],root[1])??0;
     return clearanceAboveSupport(this.heightM(),supportZ) < 0.145 ||
       gravityZ < 0.35;
   }

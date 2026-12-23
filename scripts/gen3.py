@@ -460,7 +460,7 @@ def contrasts(records, names):
     result = []
     for name in names:
         arm, seed = name.split("-")
-        reference = "reference-" + seed
+        reference = ("free-" if arm == "recover" else "reference-") + seed
         pairs = [(name, name + "-erased")]
         if arm != "reference":
             pairs.append((name, reference))
@@ -574,7 +574,7 @@ def train_one(engine, root, name, state, n, updates, depth):
     up_limit, down_limit = (80, 55) if arm == "reference" else (190, 120)
     lesson = model.lessons(
         progress,
-        "free",
+        "recover" if arm == "recover" else "free",
         next_band("height_mm", "", up_limit),
         next_band("drop_mm", "drop_", down_limit),
     )
@@ -675,7 +675,7 @@ def examine(engine, root, label, weights, n, frames, remember):
     return result
 
 
-def study(root, revision, smoke):
+def study(root, revision, smoke, recovery=False):
     import jax
 
     from emu import gen3 as model
@@ -711,13 +711,17 @@ def study(root, revision, smoke):
         atomic_json(clock, schedule)
         return SECONDS - schedule["elapsed"]
 
+    title = "Delayed progress" if recovery else "Round 5 | Higher ledges"
     print(
-        f"Gen3 Round 5 | Higher ledges | Long memory | {revision} | {root} | {n} worlds × {updates} PPO updates/block",
+        f"Gen3 {title} | Long memory | {revision} | {root} | {n} worlds × {updates} PPO updates/block",
         flush=True,
     )
     print("Building MJX. The first PPO round includes compilation.", flush=True)
     engine = model.classroom(n)
-    names = schedule["names"] or roster()
+    expected = ["free-1701", "recover-1701"] if recovery else roster()
+    names = schedule["names"] or expected
+    if names != expected:
+        raise RuntimeError("Conflicting study design")
     states = {name: learner(name, root, engine[1]) for name in names}
     initial = sum(len(s[2]) for s in states.values())
     if initial:
@@ -936,7 +940,7 @@ def completed(root, revision):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("plan", "smoke", "run"))
+    parser.add_argument("mode", choices=("plan", "smoke", "run", "recovery"))
     mode = parser.parse_args().mode
     os.chdir(ROOT)
     if mode == "plan":
@@ -956,6 +960,8 @@ def main():
         parser.error("GPU studies require a clean checkout")
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     root = Path.home() / "emu-data/studies" / f"gen3-{revision[:12]}"
+    if mode == "recovery":
+        root = root.with_name(root.name + "-recovery")
     if not smoke and completed(root, revision):
         return
     if smoke:
@@ -976,7 +982,7 @@ def main():
         configure_jax("cpu" if smoke else "cuda")
         require_backend(smoke)
         root.mkdir(parents=True, exist_ok=True)
-        study(root, revision, smoke)
+        study(root, revision, smoke, recovery=mode == "recovery")
 
 
 if __name__ == "__main__":

@@ -119,3 +119,13 @@ export function sampleShove({intensity=0,multiplier=1,mode=null,maxForceN=0,
   return {fx:magnitude*Math.cos(angle),fy:magnitude*Math.sin(angle),
     magnitude,angle,frames};
 }
+
+// Trial numbers are one-based in the viewer and zero-based in the audit.
+export function trialSettings(group) {
+  if (!Number.isInteger(group) || group < 0 || group >= 32) throw Error('Expected a trial from 1 to 32');
+  let seed = 98761 + group;
+  return {
+    hz: Math.fround(1.60 + .35 * (group + .5) / 32),
+    random: () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296),
+  };
+}

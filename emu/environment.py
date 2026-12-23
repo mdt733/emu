@@ -256,6 +256,7 @@ class EnvState(NamedTuple):
     academy_progress_heading_rad: Any
     academy_progress_active: Any
     academy_progress_paid: Any
+    recovery_queue: Any  # Gen3 reward only, never part of the observation
     # One physical attempt verdict per lip. No repeated near-edge farming.
     academy_approach_seen: Any
     academy_approach_lip_m: Any  # signed physical lip retained until failure verdict
@@ -1946,14 +1947,19 @@ class EmuMJXEnv(TaskSampler):
             full_fall_payment=fall_payment
 
         if getattr(self, "reserved_steps", False):
-            from .passage import payment
+            from .passage import payment, recovery_credit
             forward=self._rotation_body_to_world(data)[:,:2,0]
             route_cos=forward[:,0]/jnp.maximum(1e-6,jnp.linalg.norm(forward,axis=1))
             cost,progress=payment(jnp,state.academy_active,physics_diverged,
                 fall_payment,data.qpos[:,0]-state.data.qpos[:,0],params[-2:],
                 reward-fall_payment,route_cos,
                 metrics['cmd_vx'])
-            reward=reward+(cost-fall_payment)+progress
+            queue,adjust=recovery_credit(
+                jnp,state.recovery_queue,state.academy_active & (params[-1]>1.5) & ~physics_diverged,
+                terminal_fail,data.qpos[:,0],data.qpos[:,0]-state.data.qpos[:,0],
+                route_cos,metrics["cmd_vx"],(metrics["gravity_z"]>=.85)&(metrics["bad_contact"]<.5),
+                metrics["support"]>=.5)
+            reward=reward+(cost-fall_payment)+progress+adjust
             fall_payment=cost
         ep_return = state.ep_return + reward
         ep_len = state.ep_len + 1.0
@@ -2227,6 +2233,7 @@ class EmuMJXEnv(TaskSampler):
             academy_progress_heading_rad=academy['progress_heading_rad'],
             academy_progress_active=academy['progress_active'],
             academy_progress_paid=academy['progress_paid'],
+            recovery_queue=queue if getattr(self,'reserved_steps',False) else None,
             academy_approach_seen=academy['approach_seen'],
             academy_approach_lip_m=academy['approach_lip_m'],
             academy_approach_frontier_m=academy['approach_frontier_m'],
@@ -3527,6 +3534,18 @@ class EmuMJXEnv(TaskSampler):
                 qyaw=jnp.stack((jnp.cos(half),jnp.zeros_like(half),jnp.zeros_like(half),jnp.sin(half)),axis=-1)
                 qpos=qpos.at[:,3:7].set(jnp.where(varied[:,None],self._quat_mul(qyaw,qpos[:,3:7]),qpos[:,3:7]))
             data=data.replace(qpos=qpos)
+        # Opt-in diagnostic, never used for PPO or the published exam.
+        if course is not None and "viewer_start" in course:
+            mask=course["viewer_start"][:,None]
+            neutral=jnp.broadcast_to(jnp.asarray(self.mj_model.qpos0,dtype=data.qpos.dtype),data.qpos.shape)
+            neutral=neutral.at[:,:2].set(data.qpos[:,:2])
+            velocity=jnp.zeros_like(data.qvel).at[:,0].set(course["middle"][:,0])
+            data=data.replace(qpos=jnp.where(mask,neutral,data.qpos),
+                              qvel=jnp.where(mask,velocity,data.qvel))
+            cols=[T.vx,T.vy,T.yaw,T.height,T.pitch,T.roll,T.step_height,T.phase_rate]
+            instructions=jnp.zeros_like(task[:,cols]).at[:,0].set(velocity[:,0])
+            instructions=instructions.at[:,6].set(.012).at[:,7].set(course["viewer_hz"])
+            task=task.at[:,cols].set(jnp.where(mask,instructions,task[:,cols]))
         birth_root_z=data.qpos[:,2]
         data,carpet=self._carpet_birth(
             data,keys,params,focus_id,specialist_active,task,
@@ -3553,6 +3572,8 @@ class EmuMJXEnv(TaskSampler):
         birth_lip=z_dst-z_src+.5*CARPET_SIZE_Z_M*(
             dst[:,0]+dst[:,2]-src[:,1]-src[:,3])
         phase = jax.vmap(lambda k: jax.random.uniform(k, (), minval=0.0, maxval=2.0 * jnp.pi))(phase_keys)
+        if course is not None and "viewer_start" in course:
+            phase=jnp.where(course["viewer_start"],0.,phase)
         prev_action = jnp.zeros((self.num_envs, ACTION_DIM), dtype=jnp.float32)
         prev_foot_pos = data.xpos[:, self.foot_bodies, :]
         prev_raw_target = jnp.zeros((self.num_envs, ACTION_DIM), dtype=jnp.float32)
@@ -3641,6 +3662,8 @@ class EmuMJXEnv(TaskSampler):
             academy_progress_heading_rad=zeros,
             academy_progress_active=jnp.zeros((self.num_envs,),dtype=jnp.bool_),
             academy_progress_paid=jnp.zeros((self.num_envs,),dtype=jnp.bool_),
+            recovery_queue=(jnp.zeros((self.num_envs,20,3),dtype=jnp.float32)
+                            if getattr(self,'reserved_steps',False) else None),
             academy_approach_seen=jnp.zeros((self.num_envs,),dtype=jnp.bool_),
             academy_approach_lip_m=zeros,
             academy_approach_frontier_m=zeros,

@@ -4,6 +4,12 @@ set -euo pipefail
 {
 repo="$HOME/emu"
 sha=$(git -C "$repo" rev-parse 'FETCH_HEAD^{commit}')
+mode=${1:-run}
+# The published Round 5 launcher must keep resuming the original training
+# directory even when an audit or viewer change advances the branch.
+if [[ "$mode" == run ]]; then
+    sha=c97363d5e1efb64d826e701bb1ca765f53572ee0
+fi
 dir="$HOME/.local/share/emu-gen3/checkouts/$sha"
 python="$repo/.venv/bin/python"
 [[ -x "$python" ]] || { echo "Missing $python. See docs/INSTALL.md."; exit 1; }
@@ -18,7 +24,7 @@ cd "$dir"
 }
 export PYTHONPATH="$dir"
 echo "EMU Gen3 $sha"
-if [[ "${1:-run}" == view ]]; then
+if [[ "$mode" == view || "$mode" == audit ]]; then
     if [[ -s "$HOME/.nvm/nvm.sh" ]]; then
         set +u
         source "$HOME/.nvm/nvm.sh"
@@ -27,13 +33,17 @@ if [[ "${1:-run}" == view ]]; then
     fi
     cd emu/viewer_src
     [[ -x node_modules/.bin/vite ]] || npm ci --no-audit --no-fund
-    npm run build:lab
+    if [[ "$mode" == view ]]; then npm run build:lab; fi
     cd "$dir"
-    exec "$python" -u -m scripts.candidate
+    if [[ "$mode" == view ]]; then exec "$python" -u -m scripts.candidate; fi
+    "$python" -u -m scripts.transfer_audit
+    folder="$HOME/emu-data/studies/transfer-${sha:0:12}/SEND-THIS"
+    test -s "$folder/EMU-transfer-audit.zip"
+else
+    "$python" -u -m scripts.gen3 run
+    folder="$HOME/emu-data/studies/gen3-${sha:0:12}/SEND-THIS"
+    test -s "$folder/EMU-gen3-summary.zip"
 fi
-"$python" -u -m scripts.gen3 run
-folder="$HOME/emu-data/studies/gen3-${sha:0:12}/SEND-THIS"
-test -s "$folder/EMU-gen3-summary.zip"
 if command -v explorer.exe >/dev/null && command -v wslpath >/dev/null; then
     explorer.exe "$(wslpath -w "$folder")" || true
 fi
