@@ -28,7 +28,13 @@ def profile(xp, seeds, height, grade_limit, down):
 
     up = draw(610) < 0.5
     frontier = xp.where(up, height, down)
-    cap = xp.where(up, 0.08, 0.055)
+    # Match the original 80/55 curriculum exactly until each old limit
+    # is passed. Grow exploration with competence, never jump straight to 190.
+    cap = xp.where(
+        up,
+        xp.where(height > 0.080, xp.minimum(0.190, height + 0.024), 0.080),
+        xp.where(down > 0.055, xp.minimum(0.120, down + 0.024), 0.055),
+    )
     band = draw(611)
     size = xp.where(
         band < 0.35,

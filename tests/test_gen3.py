@@ -46,8 +46,8 @@ def test_fresh_training_has_no_actor_dependency_and_restores(tmp_path):
         p["gru"] = model.init(key, 8)
         return p, optax.adam(0.001).init(p), key
 
-    a, b, log = study.learner("bearing-736", tmp_path, fresh)
-    c, _, _ = study.learner("standard-736", tmp_path, fresh)
+    a, b, log = study.learner("free-735", tmp_path, fresh)
+    c, _, _ = study.learner("reference-735", tmp_path, fresh)
     assert not log
     np.testing.assert_array_equal(a[0]["gru"]["inputs"], c[0]["gru"]["inputs"])
     assert a[0]["gru"]["bias"][0] == 4.5 and c[0]["gru"]["bias"][0] == 4.5
@@ -55,15 +55,15 @@ def test_fresh_training_has_no_actor_dependency_and_restores(tmp_path):
     assert model.memory_mask(True).sum() == -32
     np.testing.assert_array_equal(a[1][0], 0)
     np.testing.assert_array_equal(a[1][1], 1)
-    study.save(tmp_path / "bearing-736.npz", a, b, [{"round": 1}])
-    p, opt, log = study.learner("bearing-736", tmp_path, fresh)
+    study.save(tmp_path / "free-735.npz", a, b, [{"round": 1}])
+    p, opt, log = study.learner("free-735", tmp_path, fresh)
     assert log == [{"round": 1}]
     for x, y in zip(jax.tree.leaves((a, b)), jax.tree.leaves((p, opt))):
         np.testing.assert_array_equal(x, y)
 
 
 def test_training_curriculum_and_exam_isolation():
-    for arm in study.ARMS:
+    for arm in ("free",):
         assert model.lessons(0, arm)["academy_episode_probability"] == 0
         late = model.lessons(1, arm, 80, 55)
         assert late["academy_episode_probability"] == 0.30
@@ -80,11 +80,11 @@ def test_training_curriculum_and_exam_isolation():
 
 def test_scheduler_protects_depth_and_exams():
     names = study.roster()
-    assert names == ["standard-736", "bearing-736", "free-736"]
+    assert names == ["reference-735", "free-735", "free-1701"]
     for cost in (120, 34, 10):
         target = study.remaining_rounds(28000, cost, names, [0] * 3)
         assert target * study.BLOCK <= 210_000_000
-        assert (target * 3 + 14) * cost < 28000
+        assert (target * 3 + 21) * cost < 28000
         assert study.remaining_rounds(300, cost, names, [2] * 3) < 3
 
 
@@ -169,9 +169,9 @@ def test_paired_counts_are_split_by_situation():
     assert len(result) == 24
     assert result[1]["gained"] == 1 and result[3]["lost"] == 1
     paired = study.contrasts(
-        [dict(r, model="standard-736") for r in rows]
-        + [dict(r, model="bearing-736") for r in candidate],
-        ["bearing-736", "standard-736"],
+        [dict(r, model="reference-735") for r in rows]
+        + [dict(r, model="free-735") for r in candidate],
+        ["free-735", "reference-735"],
     )
     assert len(paired) == 13
     assert paired[0]["net"] == 0 and paired[1]["net"] == 1 and paired[2]["net"] == -1
@@ -281,3 +281,133 @@ def test_runups_match_birth_and_move_only_the_ledge():
     np.testing.assert_array_equal(heights[1::2, 1], 0)
     np.testing.assert_array_equal(heights[::2, 1], heights[::2, 2])
     np.testing.assert_array_equal(course["walk_edge"], np.tile([1, 2], 192))
+
+
+def test_extended_ceiling_and_paired_height_sweep():
+    from emu.passage import advance, profile
+
+    assert advance(80, 100, 62, 190) == 84
+    assert advance(80, 100, 62, 80) == 80
+    assert advance(188, 100, 65, 190) == 190
+    assert advance(119, 100, 65, 120) == 120
+    x, _ = profile(jnp, jnp.arange(1024), 0.19, 10, 0.12)
+    rise = np.diff(x[:, PROFILE_HALF : PROFILE_HALF + 12])
+    assert np.isclose(rise.max(), 0.19) and np.isclose(rise.min(), -0.12)
+    cmd, c = study.limits(384)
+    for v in cmd, c["approach"], c["group"]:
+        np.testing.assert_array_equal(v, np.repeat(v[::12], 12, axis=0))
+    np.testing.assert_array_equal(
+        np.rint(c["profile"][:, PROFILE_HALF + 1] * 1000), np.tile(study.LIMITS_MM, 32)
+    )
+
+
+def test_free_candidate_loader_preserves_gru_and_norm(tmp_path):
+    from scripts.candidate import read_actor
+
+    def net(out):
+        return [
+            {"w": np.zeros((a, b), np.float32), "b": np.zeros(b, np.float32)}
+            for a, b in ((360, 256), (256, 256), (256, out))
+        ]
+
+    p = {
+        "pi": net(6),
+        "vf": net(1),
+        "log_std": np.ones(6, np.float32),
+        "gru": model.init(jax.random.PRNGKey(0)),
+    }
+    p["pi"][1]["w"][0, 2] = 0.75
+    norm = (np.zeros(360, np.float32), np.full(360, 4, np.float32), np.float32(1234))
+    path = tmp_path / "checkpoint.npz"
+    study.save(path, (p, norm), (), [{"name": "free-736", "steps": 1024, "round": 1}])
+    (actor, _mean, std), _ = read_actor(path, 1024)
+    assert actor["pi"][1]["w"][0, 2] == 0.75 and std[0] == 2
+    np.testing.assert_array_equal(actor["gru"]["inputs"], p["gru"]["inputs"])
+    with np.testing.assert_raises(ValueError):
+        read_actor(path, 2048)
+
+
+def test_long_viewer_matches_training_inference(tmp_path):
+    import json
+    import shutil
+    import subprocess
+
+    import pytest
+
+    from emu.ppo import build_obs_norm_mask, normalize_obs
+    from scripts import candidate
+
+    if not shutil.which("node"):
+        pytest.skip("Viewer parity requires Node")
+    rng = np.random.default_rng(736)
+
+    def mlp(size):
+        return [
+            {"w": rng.normal(0, 0.04, (a, b)).astype("f"), "b": np.zeros(b, "f")}
+            for a, b in [(360, 256), (256, 256), (256, size)]
+        ]
+
+    params = {
+        "pi": mlp(6),
+        "vf": mlp(1),
+        "log_std": np.zeros(6, "f"),
+        "gru": model.init(jax.random.PRNGKey(736)),
+    }
+    mean = rng.normal(size=360).astype("f")
+    var = rng.uniform(0.1, 2, 360).astype("f")
+    weights = (params, (mean, var, np.float32(10)))
+    folder = tmp_path / "emu-data" / "studies" / ("gen3-" + candidate.REVISION[:12])
+    folder.mkdir(parents=True)
+    (folder / "results.json").write_text(
+        json.dumps(
+            {"revision": candidate.REVISION, "smoke": False, "names": [candidate.NAME]}
+        )
+    )
+    study.save(
+        folder / "free-736.npz",
+        weights,
+        (),
+        [{"name": candidate.NAME, "steps": candidate.STEPS, "round": 1}],
+    )
+    path = candidate.preserve(tmp_path)
+    assert candidate.preserve(tmp_path) == path
+    raw = rng.normal(size=(12, 360)).astype("f")
+    raw[:, -88] = -1
+    expected = []
+    angle = jnp.float32(0)
+    h = jnp.zeros(32)
+    for i, row in enumerate(raw):
+        if i:
+            angle = model.integrate(angle, jnp.asarray(raw[i - 1]), jnp.asarray(row), 0)
+        z = normalize_obs(
+            model.compass(jnp.asarray(row), angle),
+            mean,
+            np.sqrt(var),
+            jnp.asarray(build_obs_norm_mask()),
+        )
+        out, h = model.actor(params, z, h, model.memory_mask())
+        expected.append(np.clip(out, -1, 1))
+    js = """
+    import {LongRunner} from './emu/viewer_src/src/long.js';
+    import fs from 'node:fs';
+    const [actor,raw]=JSON.parse(fs.readFileSync(0,'utf8'));
+    const policy=new LongRunner(actor);
+    function play(){
+      policy.reset();
+      return raw.map((obs,i)=>{
+        if(i)policy.observe(raw[i-1],obs.slice(-90));
+        return [...policy.infer(obs)];
+      })
+    }
+    console.log(JSON.stringify([play(),play()]));
+    """
+    output = subprocess.check_output(
+        ["node", "--input-type=module", "-e", js],
+        cwd=study.ROOT,
+        text=True,
+        input=json.dumps([candidate.browser_bundle(path, original=True), raw.tolist()]),
+    )
+    np.testing.assert_allclose(json.loads(output), [expected, expected], atol=1e-5)
+    path.write_bytes(b"corrupt")
+    with pytest.raises(ValueError, match="checksum"):
+        candidate.preserve(tmp_path)

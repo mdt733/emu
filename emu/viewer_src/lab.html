@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>EMU • Terrain Lab</title>
+  <style>
+    [hidden] {
+      display: none !important;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      font:
+        14px system-ui,
+        sans-serif;
+      color: #e8f3f3;
+      background: #102126;
+      display: grid;
+      grid-template-columns: 1fr 298px;
+      height: 100dvh;
+    }
+    main {
+      position: relative;
+      min-width: 0;
+      overflow: hidden;
+    }
+    #view {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+    aside {
+      padding: 24px;
+      overflow: auto;
+      border-left: 1px solid #385055;
+      background: linear-gradient(170deg, #1b3538, #102126);
+    }
+    h1 {
+      font-size: 26px;
+      margin: 5px 0 22px;
+      letter-spacing: -0.8px;
+    }
+    small {
+      color: #8ce4c9;
+      letter-spacing: 0.18em;
+      font-size: 11px;
+      font-weight: 650;
+    }
+    label {
+      display: block;
+      margin-top: 16px;
+      color: #c6d8d7;
+    }
+    output {
+      float: right;
+      font-variant-numeric: tabular-nums;
+      color: #fff;
+    }
+    select,
+    button {
+      color: inherit;
+      background: #203d42;
+      border: 1px solid #476064;
+      padding: 9px 11px;
+      border-radius: 8px;
+      cursor: pointer;
+      font: inherit;
+    }
+    select,
+    input {
+      display: block;
+      width: 100%;
+      margin: 7px 0;
+      accent-color: #7ce4be;
+    }
+    button:hover {
+      filter: brightness(1.25);
+    }
+    section {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    section > * {
+      flex: 1;
+    }
+    #run {
+      background: #91eccb;
+      color: #102d2d;
+      font-weight: 700;
+    }
+    p {
+      color: #abc2c3;
+      font-size: 12px;
+      line-height: 1.55;
+    }
+    header,
+    footer {
+      position: absolute;
+      left: 20px;
+      right: 20px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      flex-wrap: wrap;
+      pointer-events: none;
+    }
+    header {
+      top: 20px;
+      justify-content: space-between;
+    }
+    footer {
+      bottom: 20px;
+      background: #0a2029ea;
+      border-radius: 14px;
+      padding: 14px 18px;
+    }
+    header span {
+      background: #112d33e8;
+      padding: 10px 14px;
+      border-radius: 9px;
+    }
+    footer div {
+      min-width: 85px;
+      flex: 1;
+      color: #b8cecc;
+      font-size: 12px;
+    }
+    strong {
+      display: block;
+      font-size: 20px;
+      color: white;
+      font-variant-numeric: tabular-nums;
+    }
+    #profile {
+      display: block;
+      width: 100%;
+      height: 74px;
+      background: #0e242a;
+      border-radius: 9px;
+      margin: 18px 0;
+    }
+    #note {
+      position: absolute;
+      top: 42%;
+      left: 10%;
+      right: 10%;
+      padding: 20px;
+      background: #122e35e8;
+      border-radius: 15px;
+      text-align: center;
+    }
+    @media (max-width: 760px) {
+      body {
+        display: block;
+        height: auto;
+      }
+      main {
+        height: 60dvh;
+        position: sticky;
+        top: 0;
+        z-index: 1;
+      }
+      aside {
+        padding: 16px;
+      }
+      header,
+      footer {
+        left: 8px;
+        right: 8px;
+      }
+      header {
+        top: 8px;
+      }
+      footer {
+        bottom: 8px;
+        padding: 9px;
+      }
+      footer div {
+        min-width: 55px;
+      }
+      strong {
+        font-size: 15px;
+      }
+    }
+  </style>
+  <main>
+    <canvas id="view"></canvas>
+    <header>
+      <span><small>EMU</small> &nbsp; / &nbsp; <b id="name">Terrain Lab</b></span
+      ><span id="state">Loading</span>
+    </header>
+    <div id="note">Preparing MuJoCo and the walking policy…</div>
+    <footer>
+      <div>Forward<strong id="x">—</strong></div>
+      <div>Speed<strong id="v">—</strong></div>
+      <div>Heading<strong id="yaw">—</strong></div>
+      <div>Elapsed<strong id="clock">—</strong></div>
+    </footer>
+  </main>
+  <aside>
+    <small>FIELD TESTS &nbsp; / &nbsp; 03</small>
+    <h1>Terrain Lab</h1>
+    <section><button id="run">Walk</button><button id="reset">↺ Reset</button></section>
+    <label>Robot<select id="actor"></select></label>
+    <label
+      >Course<select id="mode">
+        <option value="trail">Wild trail</option>
+        <option value="kerb">Single kerb</option>
+        <option value="stairs">Staircase</option>
+        <option value="drop">Step down</option>
+        <option value="slope">Hillside</option>
+        <option value="flat">Level ground</option>
+      </select></label
+    >
+    <label
+      >Rise / drop <output id="riseVal"></output
+      ><input type="range" id="rise" min="0" max="190" step="1" value="80"
+    /></label>
+    <label
+      >Tread depth <output id="treadVal"></output
+      ><input type="range" id="tread" min="240" max="1000" step="10" value="320"
+    /></label>
+    <label
+      >Grade <output id="gradeVal"></output
+      ><input type="range" id="grade" min="-12" max="12" step="1" value="4"
+    /></label>
+    <label
+      >Run-up <output id="approachVal"></output
+      ><input type="range" id="approach" min="0.2" max="2" step=".05" value="1.1"
+    /></label>
+    <label
+      >Command speed <output id="speedVal"></output
+      ><input type="range" id="speed" min=".1" max=".55" step=".01" value=".36"
+    /></label>
+    <canvas
+      id="profile"
+      width="500"
+      height="148"
+      aria-label="Side profile of course and robot position"
+    ></canvas>
+    <section><button id="seed">New trail</button><button id="camera">Side view</button></section>
+    <label
+      >Playback<select id="rate">
+        <option value="1">Real time</option>
+        <option value=".5">Half speed</option>
+        <option value=".2">Slow motion</option>
+      </select></label
+    >
+    <p>Drag to orbit · Scroll to zoom · Space to play<br />Changing terrain resets the walk.</p>
+    <p id="info"></p>
+    <p>
+      Live MuJoCo simulation. Terrain boxes provide contact and range readings. Foliage is decorative. Use MJX
+      exams for scored results.
+    </p>
+  </aside>
+  <script type="module" src="/src/lab.js"></script>
+</html>

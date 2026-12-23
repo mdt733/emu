@@ -40,3 +40,4 @@ __pycache__/
 /emu/viewer_src/public/
 /showcase/preview/
 !/showcase/champion.emupolicy
+/emu/viewer_src/dist-gen3/

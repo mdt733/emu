@@ -1,6 +1,6 @@
 # EMU · A little robot learning to walk
 
-**Research branch** · [Gen3 from scratch · Overnight study and one-click training](GEN3.md)
+**Research branch** · [Gen3 · Free-736, Terrain Lab and the higher ledge study](GEN3.md)
 
 EMU is a simulated biped with a 40 cm hip height, six servos and two small round feet. It has to keep moving to balance. What happens when one foot lands higher than expected, the ground tilts sideways, or a push arrives halfway through a step?
 

@@ -18,6 +18,19 @@ cd "$dir"
 }
 export PYTHONPATH="$dir"
 echo "EMU Gen3 $sha"
+if [[ "${1:-run}" == view ]]; then
+    if [[ -s "$HOME/.nvm/nvm.sh" ]]; then
+        set +u
+        source "$HOME/.nvm/nvm.sh"
+        nvm use --silent || nvm install
+        set -u
+    fi
+    cd emu/viewer_src
+    [[ -x node_modules/.bin/vite ]] || npm ci --no-audit --no-fund
+    npm run build:lab
+    cd "$dir"
+    exec "$python" -u -m scripts.candidate
+fi
 "$python" -u -m scripts.gen3 run
 folder="$HOME/emu-data/studies/gen3-${sha:0:12}/SEND-THIS"
 test -s "$folder/EMU-gen3-summary.zip"

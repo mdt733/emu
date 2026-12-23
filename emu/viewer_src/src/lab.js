@@ -1,0 +1,187 @@
+import * as T from 'three';
+import { EmuBrowserSim } from './sim.js';
+import { PolicyRunner } from './policy.js';
+import { LongRunner } from './long.js';
+import { route, scenery } from './course.js';
+
+const $ = (id) => document.getElementById(id),
+  num = (id) => Number($(id).value);
+let sim,
+  field,
+  plants,
+  actors,
+  seed = 736,
+  running = false,
+  side = false,
+  done = false;
+const units = { rise: ' mm', tread: ' mm', grade: '°', speed: ' m/s', approach: ' m' };
+function labels() {
+  for (const id in units) $(id + 'Val').value = $(id).value + units[id];
+  const mode = $('mode').value;
+  $('grade').parentElement.hidden = !['trail', 'slope'].includes(mode);
+  $('rise').parentElement.hidden = ['slope', 'flat'].includes(mode);
+  $('tread').parentElement.hidden = mode !== 'stairs';
+  $('seed').disabled = mode !== 'trail';
+}
+function pause(on) {
+  running = !on;
+  $('run').textContent = done ? 'Retry' : running ? 'Pause' : 'Walk';
+  $('state').textContent = done ? (sim.isFallen() ? 'Fell' : 'End of path') : running ? 'Walking' : 'Ready';
+}
+function frameCamera() {
+  const [x, y, z] = sim.data.qpos;
+  sim.controls.target.set(x + 0.34, y, z - 0.12);
+  sim.camera.position.set(x + (side ? 0.34 : -0.48), y - (side ? 1.38 : 1.17), z + (side ? 0.04 : 0.39));
+  sim.controls.update();
+}
+function clearPlants() {
+  if (!plants) return;
+  sim.scene.remove(plants);
+  for (const m of plants.children) {
+    m.dispose();
+    m.geometry.dispose();
+    m.material.dispose();
+  }
+}
+function setup() {
+  labels();
+  const actor = actors[num('actor')];
+  const mode = $('mode').value;
+  field = route({
+    mode,
+    rise: num('rise') / 1000,
+    tread: num('tread') / 1000,
+    grade: num('grade'),
+    approach: num('approach'),
+    seed,
+  });
+  const xml = actor.robot_xml.replace(/<geom\s+name="floor"[^>]*\/>/, field.xml);
+  if (xml === actor.robot_xml) throw Error('Missing H40 floor');
+  const bundle = {
+    ...actor,
+    robot_xml: xml,
+    control: { ...actor.control, default_commands: { ...actor.control.default_commands, vx: num('speed') } },
+  };
+  sim.bundle = bundle;
+  sim.policy = actor.gen3 ? new LongRunner(bundle) : new PolicyRunner(bundle);
+  sim.routeHeight = field.height;
+  sim.headingHold = false;
+  sim.depthConfig.enabled = false;
+  sim.autoReset = false;
+  sim.controlFrames = 0;
+  sim.loadModel();
+  sim.scene.fog = new T.FogExp2(0xc6ded8, 0.107);
+  clearPlants();
+  plants = scenery(field);
+  sim.scene.add(plants);
+  sim.setAppearance({ grid: false, trail: false });
+  $('name').textContent = actor.gen3?.name || 'Coach-735';
+  $('info').textContent =
+    (actor.gen3 ? 'Long GRU · ' + (actor.gen3.steps / 1e6).toFixed(1) + 'M steps' : 'Main · Feedforward') +
+    ' · Seed ' +
+    seed;
+  frameCamera();
+  done = false;
+  pause(true);
+}
+function toggle() {
+  if (!sim) return;
+  if (done) {
+    sim.reset();
+    frameCamera();
+    done = false;
+  }
+  pause(running);
+}
+function graph(x) {
+  const ctx = $('profile').getContext('2d'),
+    start = Math.max(-0.25, x - 2),
+    end = start + 6;
+  const heights = Array.from({ length: 500 }, (_, i) => field.height(start + i * 0.012));
+  const low = Math.min(...heights) - 0.05,
+    high = Math.max(...heights) + 0.05;
+  const y = (z) => 126 - ((z - low) / (high - low)) * 104;
+  ctx.clearRect(0, 0, 500, 148);
+  ctx.beginPath();
+  heights.forEach((v, i) => ctx.lineTo(i, y(v)));
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#9addb8';
+  ctx.stroke();
+  ctx.lineTo(500, 148);
+  ctx.lineTo(0, 148);
+  ctx.fillStyle = '#284d49';
+  ctx.fill();
+  const px = ((x - start) / (end - start)) * 500;
+  ctx.fillStyle = '#ffbe64';
+  ctx.fillRect(px, 6, 3, 135);
+  ctx.beginPath();
+  ctx.arc(px, y(field.height(x)), 7, 0, Math.PI * 2);
+  ctx.fill();
+}
+let last = 0;
+function animate(now) {
+  const dt = Math.min(0.08, (now - last) / 1000);
+  last = now;
+  if (running) sim.advance(dt * num('rate'));
+  const [x, y, z] = sim.data.qpos;
+  if (running && (sim.fallenFor > 0.18 || x > field.end || Math.abs(y) > 3.8 || x < -3.8)) {
+    done = true;
+    pause(true);
+  }
+  $('x').textContent = x.toFixed(2) + ' m';
+  $('v').textContent = sim.data.qvel[0].toFixed(2) + ' m/s';
+  $('yaw').textContent = Math.round((sim.actualHeading() * 180) / Math.PI) + '°';
+  $('clock').textContent = sim.data.time.toFixed(1) + ' s';
+  graph(x);
+  sim.render(dt);
+  requestAnimationFrame(animate);
+}
+function fail(e) {
+  $('note').hidden = false;
+  $('note').textContent = e.message || String(e);
+  console.error(e);
+}
+async function main() {
+  const response = await fetch('actors.json');
+  if (!response.ok) throw Error('Could not read local policies');
+  actors = await response.json();
+  actors.forEach((a, i) => $('actor').add(new Option(a.gen3?.name || 'Coach-735 · Main', i)));
+  sim = await EmuBrowserSim.create($('view'), actors[0], 'flat');
+  setup();
+  $('note').hidden = true;
+  $('run').onclick = toggle;
+  $('reset').onclick = () => {
+    sim.reset();
+    done = false;
+    pause(true);
+    frameCamera();
+  };
+  $('camera').onclick = () => {
+    side = !side;
+    frameCamera();
+    $('camera').textContent = side ? 'Perspective' : 'Side view';
+  };
+  $('seed').onclick = () => {
+    seed++;
+    setup();
+  };
+  for (const el of document.querySelectorAll('select:not(#rate),input')) {
+    el.oninput = labels;
+    el.onchange = () => {
+      try {
+        setup();
+      } catch (e) {
+        fail(e);
+      }
+    };
+  }
+  window.addEventListener('resize', () => sim.resize());
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' && !e.repeat && !['BUTTON', 'SELECT'].includes(e.target.tagName)) {
+      e.preventDefault();
+      toggle();
+    }
+  });
+  requestAnimationFrame(animate);
+}
+main().catch(fail);

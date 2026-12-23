@@ -20,8 +20,8 @@ BLOCK = WORLDS * 64 * UPDATES
 EXAM_WORLDS, FRAMES = 384, 640
 SECONDS = 8 * 3600
 MAX_STEPS = 210_000_000
-ARMS = ("standard", "bearing", "free")
-SEEDS = (736,)
+ROSTER = ("reference-735", "free-735", "free-1701")
+LIMITS_MM = (-120, -90, -70, 80, 90, 100, 110, 115, 130, 150, 170, 190)
 EXAM = 910038
 CASES = (
     "flat",
@@ -114,6 +114,59 @@ def runups(n):
     course["grade"].fill(0)
     course["push"].fill(0)
     return cmd, course
+
+
+def limits(n):
+    """All heights within a group share a reset, speed and short approach."""
+    from emu.terrain_carpet_mjx import PROFILE_HALF
+
+    cmd, course = runups(n)
+    height = np.tile(LIMITS_MM, n // len(LIMITS_MM)).astype(np.float32)
+    course["profile"][:] = 0
+    course["profile"][:, PROFILE_HALF + 1 :] = height[:, None] / 1000
+    course["walk_edge"].fill(1)
+    return cmd, course
+
+
+def limit_exam(engine, root, label, weights, n, frames, remember):
+    path = root / (label + "-heights.json")
+    if path.exists():
+        return json.loads(path.read_text())["rows"]
+    panel = limits(n)
+    out, _ = rollout(engine, n, frames, weights, remember, panel)
+    cols = (
+        "actual_lip_m",
+        "lead_foot_top",
+        "walkaway_supported",
+        "trail_turn",
+        "survived",
+        "best_forward_progress_m",
+    )
+    values = {k: np.asarray(out[k]) for k in cols}
+    if not all(np.isfinite(v).all() for v in values.values()):
+        raise ValueError("Non-finite height sweep")
+    rows = [
+        dict(
+            model=label,
+            group=i // 12,
+            height_mm=LIMITS_MM[i % 12],
+            approach_m=float(panel[1]["approach"][i]),
+            speed_mps=float(panel[0][i, 0]),
+            **{k: v[i].item() for k, v in values.items()},
+        )
+        for i in range(n)
+    ]
+    atomic_json(path, {"rows": rows})
+    print(
+        label
+        + " | supported walk-aways per height | "
+        + " ".join(
+            f"{h}mm {sum(x['walkaway_supported'] for x in rows if x['height_mm'] == h)}/{n // 12}"
+            for h in LIMITS_MM
+        ),
+        flush=True,
+    )
+    return rows
 
 
 def approach_exam(engine, root, label, weights, n, frames, remember):
@@ -407,9 +460,9 @@ def contrasts(records, names):
     result = []
     for name in names:
         arm, seed = name.split("-")
-        reference = "standard-" + seed
+        reference = "reference-" + seed
         pairs = [(name, name + "-erased")]
-        if arm != "standard":
+        if arm != "reference":
             pairs.append((name, reference))
         if name + "-mid" in groups:
             pairs.append((name, name + "-mid"))
@@ -465,13 +518,13 @@ def write_csv(path, rows):
 
 
 def roster():
-    return [f"{arm}-{seed}" for seed in SEEDS for arm in ARMS]
+    return list(ROSTER)
 
 
 def remaining_rounds(seconds, round_s, names, counts):
     """Only admit a full matched cycle, including any unfinished cycle."""
     # Final, erased, midpoint and run-up per learner, plus two Coach panels.
-    exams = len(names) * 4 + 2
+    exams = len(names) * 5 + 6
     available = int(max(0, seconds - 420) / (round_s * 1.04)) - exams
     return min(MAX_STEPS // BLOCK, (available + sum(counts)) // len(names))
 
@@ -518,8 +571,12 @@ def train_one(engine, root, name, state, n, updates, depth):
             cap,
         )
 
+    up_limit, down_limit = (80, 55) if arm == "reference" else (190, 120)
     lesson = model.lessons(
-        progress, arm, next_band("height_mm", "", 80), next_band("drop_mm", "drop_", 55)
+        progress,
+        "free",
+        next_band("height_mm", "", up_limit),
+        next_band("drop_mm", "drop_", down_limit),
     )
     packet = env.params_array(lesson)
     # Deliberate block boundary. Reset live worlds and memory together. PPO
@@ -622,7 +679,14 @@ def study(root, revision, smoke):
     import jax
 
     from emu import gen3 as model
+    from scripts import candidate
 
+    saved = None if smoke else candidate.preserve()
+    if not saved and not smoke:
+        print(
+            "Round 4 weights not found. Continuing with new seeds and Coach only.",
+            flush=True,
+        )
     n, updates = (8, 2) if smoke else (WORLDS, UPDATES)
     block = n * 64 * updates
     clock = root / "schedule.json"
@@ -648,7 +712,7 @@ def study(root, revision, smoke):
         return SECONDS - schedule["elapsed"]
 
     print(
-        f"Gen3 Round 4 | Course holding | Long memory | {revision} | {root} | {n} worlds × {updates} PPO updates/block",
+        f"Gen3 Round 5 | Higher ledges | Long memory | {revision} | {root} | {n} worlds × {updates} PPO updates/block",
         flush=True,
     )
     print("Building MJX. The first PPO round includes compilation.", flush=True)
@@ -737,8 +801,26 @@ def study(root, revision, smoke):
     approaches = approach_exam(
         engine, root, "Coach-735", base, n, frames, model.memory_mask() * 0
     )
+    sweep = limit_exam(
+        engine, root, "Coach-735", base, n, frames, model.memory_mask() * 0
+    )
     records = baseline["rows"].copy()
     summaries = [describe(records, records)]
+    if saved:
+        original, _ = candidate.read_actor(saved, candidate.STEPS)
+        label = "free-736"
+        rows = examine(engine, root, label, original, n, frames, model.memory_mask())[
+            "rows"
+        ]
+        records.extend(rows)
+        summaries.append(describe(rows, baseline["rows"]))
+        approaches.extend(
+            approach_exam(engine, root, label, original, n, frames, model.memory_mask())
+        )
+        sweep.extend(
+            limit_exam(engine, root, label, original, n, frames, model.memory_mask())
+        )
+        tick()
     log = []
     digest = hashlib.sha256(BASE.read_bytes()).hexdigest()
     for name, (p, _, history) in states.items():
@@ -747,6 +829,7 @@ def study(root, revision, smoke):
         approaches.extend(
             approach_exam(engine, root, name, policy(p), n, frames, remember)
         )
+        sweep.extend(limit_exam(engine, root, name, policy(p), n, frames, remember))
         variants = [
             (name, policy(p), remember),
             (name + "-erased", policy(p), model.memory_mask(True)),
@@ -784,6 +867,7 @@ def study(root, revision, smoke):
     write_csv(root / "contrasts.csv", contrasts(records, names))
     write_csv(root / "training.csv", log)
     write_csv(root / "exam.csv", records)
+    write_csv(root / "heights.csv", sweep)
     write_replays(root, approaches)
     write_csv(
         root / "runups.csv",
@@ -799,6 +883,7 @@ def study(root, revision, smoke):
             "contrasts.csv",
             "training.csv",
             "exam.csv",
+            "heights.csv",
             "runups.csv",
             "walks.html",
             "comparison.csv",
@@ -829,6 +914,7 @@ def completed(root, revision):
             "contrasts.csv",
             "training.csv",
             "exam.csv",
+            "heights.csv",
             "runups.csv",
             "walks.html",
             "comparison.csv",

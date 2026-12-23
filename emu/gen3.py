@@ -191,7 +191,7 @@ def classroom(n):
         terrain_carpet=True,
         terrain_carpet_prisms=True,
         academy_stream=True,
-        academy_height_cap_m=0.08,
+        academy_height_cap_m=0.190,
         ordinary_step_cap_m=0.045,
         terrain_lesson="coherent-careful",
         stair_survival_curriculum=True,

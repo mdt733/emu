@@ -36,7 +36,7 @@ class CapsuleGeometry extends THREE.BufferGeometry {
 }
 
 export class EmuBrowserSim {
-  static async create(canvas, bundle) {
+  static async create(canvas, bundle, terrainMode = "carpet") {
     if (!mujocoModulePromise) {
       mujocoModulePromise = loadMujoco({
         locateFile: (path) => path.endsWith('.wasm') ? mujocoWasmUrl : path,
@@ -44,6 +44,7 @@ export class EmuBrowserSim {
     }
     const mujoco = await mujocoModulePromise;
     const sim = new EmuBrowserSim(canvas, bundle, mujoco);
+    sim.terrainMode=terrainMode;
     sim.loadModel();
     return sim;
   }
@@ -709,6 +710,7 @@ export class EmuBrowserSim {
   }
 
   reset() {
+    this.policy?.reset?.();
     this.resetGeneration=(this.resetGeneration||0)+1;
     const mj = this.mujoco;
     mj.mj_resetData(this.model, this.data);
@@ -911,6 +913,7 @@ export class EmuBrowserSim {
     this.arraySensor.advance(
       this.sensorPose(),this.model,this.data,this.sensorNoise);
     const base = this.buildBaseObs();
+    this.policy.observe?.(this.obs, base);
     this.history[0].set(this.history[1]);
     this.history[1].set(this.history[2]);
     this.history[2].set(this.history[3]);
@@ -1061,7 +1064,7 @@ export class EmuBrowserSim {
       surfaceLabGradient(this.sensorObstacle,this.surfaceSlopeDegrees) : null;
     const root=this.data.qpos;
     const supportZ=grade?grade.gx*root[0]+grade.gy*root[1]:
-      this.park?.sampleHeight(root[0],root[1])??0;
+      (this.routeHeight ? Math.min(this.routeHeight(root[0]-.12), this.routeHeight(root[0]+.12)) : null)??this.park?.sampleHeight(root[0],root[1])??0;
     return clearanceAboveSupport(this.heightM(),supportZ) < 0.145 ||
       gravityZ < 0.35;
   }
@@ -1176,8 +1179,15 @@ export class EmuBrowserSim {
       // JS geometryFor fallback cannot reconstruct its triangles. The
       // sensor-lab's eight exact authored triangles are drawn separately.
       mesh.visible = !mesh.userData.terrainHeightfield &&
-        !mesh.userData.sensorLabPrism;
+        !mesh.userData.sensorLabPrism && (!this.routeHeight || mesh.userData.robotPart);
       if (!mesh.userData.floor) mesh.material.color.setRGB(rgba[0], rgba[1], rgba[2]);
+      // Make the 2 mm carbon rods legible at trail scale. Collision and ToF
+      // still use the original MuJoCo model.
+      if (this.routeHeight && mesh.userData.robotPart && vg.size[0] < .002) {
+        mat[0] *= 5; mat[3] *= 5; mat[6] *= 5;
+        mat[1] *= 5; mat[4] *= 5; mat[7] *= 5;
+        mesh.material.color.setHex(0x1a3442);
+      }
       mesh.material.opacity = rgba[3];
       mesh.material.transparent = rgba[3] < 0.999;
       mesh.matrix.set(
@@ -1211,7 +1221,8 @@ export class EmuBrowserSim {
 
     if (this.follow && this.cameraMode === 'orbit') {
       const o = this.torsoId * 3;
-      this.followTarget.set(this.data.xpos[o], this.data.xpos[o+1], Math.max(0.12, this.data.xpos[o+2]-0.04));
+      this.followTarget.set(this.data.xpos[o], this.data.xpos[o+1], this.routeHeight ? this.data.xpos[o+2]-.12 : Math.max(0.12, this.data.xpos[o+2]-0.04));
+      if (this.routeHeight) this.followTarget.x += .34;
       const delta = this.followTarget.clone().sub(this.controls.target).multiplyScalar(0.12);
       this.controls.target.add(delta);
       this.camera.position.add(delta);
