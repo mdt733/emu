@@ -52,12 +52,34 @@ def memory_mask(erase=False):
     return jnp.full(WIDTH, -1.0 if erase else 1.0)
 
 
-def lessons(progress, treatment):
-    # A common difficulty clock prevents changes in reward from also changing
-    # the supplied terrain. Revisit easier ground throughout the final stage.
+def compass(obs, error, enabled=True):
+    """Replace two derived shin-load proxies in the latest frame only.
+
+    Each remains recoverable from the corresponding raw shin flexion.
+    Angle is desired heading minus estimated heading since this birth.
+    """
+    from .contracts import BASE_OBS_FIELDS
+
+    i = BASE_OBS_FIELDS.index("shin_load_r") - 90
+    cue = jnp.stack([jnp.sin(error), jnp.cos(error)], axis=-1)
+    return obs.at[..., i : i + 2].set(jnp.where(enabled, cue, obs[..., i : i + 2]))
+
+
+def integrate(error, command_obs, next_obs, done):
+    """Estimate ZYX yaw rate from the measured gyro and projected gravity."""
+    from .contracts import BASE_OBS_FIELDS, CONTROL_DT
+
+    frame = next_obs[..., -90 :]
+    gy, gz = frame[..., 1], frame[..., 2]
+    yaw = -(gy * frame[..., 4] + gz * frame[..., 5]) / jnp.maximum(0.25, gy**2 + gz**2)
+    cmd = command_obs[..., BASE_OBS_FIELDS.index("cmd_yaw") - 90]
+    angle = error + CONTROL_DT * (cmd - yaw)
+    return jnp.where(done > 0, 0.0, jnp.arctan2(jnp.sin(angle), jnp.cos(angle)))
+
+
+def lessons(progress, treatment, up_mm=12, down_mm=12):
     level = progress
     terrain = min(1.0, max(0.0, (level - 0.15) / 0.65))
-    height = (8 + 4 * round(18 * terrain)) / 1000
     share = min(0.30, 1.5 * terrain)
     weights = (0.20, 0.15, 0.16, 0.15, 0.16, 0.18)
     return dict(
@@ -78,8 +100,8 @@ def lessons(progress, treatment):
         cross_stair_blend=0.5 * terrain,
         academy_episode_probability=share,
         treatment=treatment,
-        academy_height_up_m=height,
-        academy_height_down_m=min(0.055, height),
+        academy_height_up_m=up_mm / 1000,
+        academy_height_down_m=down_mm / 1000,
         **{
             "focus_weight_" + k: v
             for k, v in zip(
@@ -90,7 +112,7 @@ def lessons(progress, treatment):
     )
 
 
-def evidence(flags, m, height):
+def evidence(flags, m, height, down=None):
     """Count each milestone once per frontier life, including across PPO updates."""
 
     def visit(old, row):
@@ -111,30 +133,30 @@ def evidence(flags, m, height):
             ),
             axis=1,
         )
-        events = (
-            jnp.stack(
-                (
-                    ~seen,
-                    new[:, 3] & ~near,
-                    (left | right) & ~(old[:, 0] | old[:, 1]),
-                    both & ~passed,
-                    forward & ~walk,
-                ),
-                axis=1,
-            )
-            & live[:, None]
+        events = jnp.stack(
+            (
+                ~seen,
+                new[:, 3] & ~near,
+                (left | right) & ~(old[:, 0] | old[:, 1]),
+                both & ~passed,
+                forward & ~walk,
+            ),
+            axis=1,
         )
-        return new & ~done[:, None], events.sum(0)
+        return new & ~done[:, None], (events[:, None, :] & live[:, :, None]).sum(0)
 
     active = m["academy_active"] > 0.5
     frontier = active & (jnp.abs(m["lesson_height"] - height) < 0.0005)
+    descent = active & (
+        jnp.abs(m["lesson_height"] + (height if down is None else down)) < 0.0005
+    )
     flags, counts = jax.lax.scan(
         visit,
         flags,
         (
             m["lesson_top"],
             m["lesson_progress"],
-            frontier,
+            jnp.stack([frontier, descent], axis=-1),
             m["episode_done"] > 0.5,
             (m["support"] > 0.5)
             & (m["gravity_z"] > 0.85)
@@ -142,9 +164,13 @@ def evidence(flags, m, height):
             & (m["episode_fell"] < 0.5),
         ),
     )
-    return flags, dict(
-        zip(("attempts", "approach", "lead", "both", "walk"), counts.sum(0))
-    )
+    fields = ("attempts", "approach", "lead", "both", "walk")
+    totals = counts.sum(0)
+    return flags, {
+        prefix + k: totals[d, i]
+        for d, prefix in enumerate(("", "drop_"))
+        for i, k in enumerate(fields)
+    }
 
 
 def classroom(n):
@@ -209,13 +235,18 @@ def classroom(n):
             academy=jnp.mean(m["academy_active"]),
             gravity=jnp.mean(m["gravity_z"]),
         )
-        flags, counts = evidence(flags, m, packet[P.academy_height_up_m])
+        flags, counts = evidence(
+            flags, m, packet[P.academy_height_up_m], packet[P.academy_height_down_m]
+        )
         lane = m["academy_active"] > 0.5
         before = lane & (m["lesson_progress"] < -0.10)
         settled = before & (m["lesson_age"] >= 50)
         dx = m["lesson_dx"]
         result.update(
             path_frames=lane.sum(),
+            facing_away_frames=(
+                lane & (jnp.cos(m["physical_heading_rad_after_step"]) <= 0)
+            ).sum(),
             path_metres=jnp.where(lane, dx, 0.0).sum(),
             before_frames=settled.sum(),
             slow_frames=(settled & (jnp.abs(dx) < 0.001)).sum(),

@@ -1,44 +1,65 @@
-"""Continuous walking practice on the same prisms that supply range readings."""
+"""Continuous walking lessons. All policy inputs come from onboard signals."""
 
+from .contracts import CONTROL_DT
 from .terrain_carpet_mjx import PROFILE_HALF, hash_float
 
-# Explicit fall multiplier and reward per net forward metre.
-TREATMENTS = {"standard": (1.0, 0.0), "relief": (0.25, 0.0), "progress": (1.0, 45.0)}
+# Explicit fall multiplier, route-aligned reward enabled.
+TREATMENTS = {"standard": (0.25, 0.0), "bearing": (0.25, 1.0), "free": (0.0, 1.0)}
 
 
-def profile(xp, seeds, height, grade_limit):
-    """First ledge at x=1 m, followed by seeded rises, shelves and drops."""
-    # Generate only the reachable stretch, even for a long downhill walk.
+def advance(height, attempts, walks, cap):
+    """Use starts as denominator so retreating never makes a class look easy."""
+    if attempts < 32:
+        return height
+    rate = walks / attempts
+    if rate >= 0.55:
+        return min(cap, height + 4)
+    if rate < 0.20:
+        return max(8, height - 4)
+    return height
+
+
+def profile(xp, seeds, height, grade_limit, down):
+    """Draw independent ascent/descent bands on the same rolling prisms."""
     i = xp.arange(32)[None, :]
-    seed = seeds[:, None]
 
     def draw(salt):
-        return hash_float(xp, i, 0, seed, salt)
+        return hash_float(xp, i, 0, seeds[:, None], salt)
 
-    kind = draw(610)
-    size = 0.18 + 0.82 * draw(611)
-    delta = (
+    up = draw(610) < 0.5
+    frontier = xp.where(up, height, down)
+    cap = xp.where(up, 0.08, 0.055)
+    band = draw(611)
+    size = xp.where(
+        band < 0.35,
+        frontier * 0.6,
         xp.where(
-            kind < 0.34, 0.0, xp.where(kind < 0.67, height, -xp.minimum(height, 0.055))
-        )
-        * size
+            band < 0.75,
+            frontier,
+            xp.where(band < 0.95, xp.minimum(cap, frontier + 0.008), cap),
+        ),
     )
-    # Retain familiar ground as difficulty rises. Rotate the first obstacle too.
-    u = draw(612)
-    first = xp.where(
-        u < 0.5, height, xp.where(u < 0.75, height * 0.55, -xp.minimum(height, 0.055))
-    )
-    levels = xp.cumsum(xp.where(i == 0, first, delta), axis=1)
-    levels = xp.pad(levels, ((0, 0), (1, 0)))
+    # Keep stretches of uninterrupted ground between some obstacles.
+    delta = xp.where((i > 0) & (draw(612) < 0.34), 0.0, xp.where(up, size, -size))
+    levels = xp.pad(xp.cumsum(delta, axis=1), ((0, 0), (1, 0)))
     idx = xp.clip(xp.arange(2 * PROFILE_HALF) - PROFILE_HALF, 0, 32)
     grade = grade_limit * xp.maximum(0.0, (draw(613)[:, 0] - 0.25) / 0.75)
     return levels[:, idx], grade
 
 
-def payment(xp, active, diverged, fall, dx, treatment):
-    """Adjust only passage lives. Retain the full penalty for invalid physics."""
-    scale, per_m = treatment
+def payment(xp, active, diverged, fall, dx, treatment, dense, heading_cos, command):
+    """Replace most positive shaping with progress along the fixed +X route.
+
+    Keep all penalties, sparse contact payments and ordinary commands intact.
+    A stationary walker earns some balance credit. A walker facing away can
+    earn no positive dense credit. No lateral position or foot style target.
+    """
+    scale, enabled = treatment
     valid = active & ~diverged
     cost = xp.where(valid, fall * scale, fall)
-    progress = xp.where(valid, per_m * xp.clip(dx, -0.04, 0.04), 0.0)
-    return cost, progress
+    alignment = xp.clip(heading_cos, 0.0, 1.0)
+    speed = xp.clip(dx / (CONTROL_DT * xp.maximum(0.20, command)), -4.0, 1.0)
+    positive = xp.maximum(dense, 0.0)
+    routed = alignment * (0.30 * positive + 2.45 * xp.maximum(speed, 0.0))
+    change = routed - positive + 2.45 * xp.minimum(speed, 0.0)
+    return cost, xp.where(valid & (enabled > 0), change, 0.0)

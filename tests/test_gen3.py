@@ -46,7 +46,7 @@ def test_fresh_training_has_no_actor_dependency_and_restores(tmp_path):
         p["gru"] = model.init(key, 8)
         return p, optax.adam(0.001).init(p), key
 
-    a, b, log = study.learner("progress-736", tmp_path, fresh)
+    a, b, log = study.learner("bearing-736", tmp_path, fresh)
     c, _, _ = study.learner("standard-736", tmp_path, fresh)
     assert not log
     np.testing.assert_array_equal(a[0]["gru"]["inputs"], c[0]["gru"]["inputs"])
@@ -55,8 +55,8 @@ def test_fresh_training_has_no_actor_dependency_and_restores(tmp_path):
     assert model.memory_mask(True).sum() == -32
     np.testing.assert_array_equal(a[1][0], 0)
     np.testing.assert_array_equal(a[1][1], 1)
-    study.save(tmp_path / "progress-736.npz", a, b, [{"round": 1}])
-    p, opt, log = study.learner("progress-736", tmp_path, fresh)
+    study.save(tmp_path / "bearing-736.npz", a, b, [{"round": 1}])
+    p, opt, log = study.learner("bearing-736", tmp_path, fresh)
     assert log == [{"round": 1}]
     for x, y in zip(jax.tree.leaves((a, b)), jax.tree.leaves((p, opt))):
         np.testing.assert_array_equal(x, y)
@@ -65,7 +65,7 @@ def test_fresh_training_has_no_actor_dependency_and_restores(tmp_path):
 def test_training_curriculum_and_exam_isolation():
     for arm in study.ARMS:
         assert model.lessons(0, arm)["academy_episode_probability"] == 0
-        late = model.lessons(1, arm)
+        late = model.lessons(1, arm, 80, 55)
         assert late["academy_episode_probability"] == 0.30
         assert late["academy_height_up_m"] == 0.08
         assert late["treatment"] == arm
@@ -80,7 +80,7 @@ def test_training_curriculum_and_exam_isolation():
 
 def test_scheduler_protects_depth_and_exams():
     names = study.roster()
-    assert names == ["standard-736", "relief-736", "progress-736"]
+    assert names == ["standard-736", "bearing-736", "free-736"]
     for cost in (120, 34, 10):
         target = study.remaining_rounds(28000, cost, names, [0] * 3)
         assert target * study.BLOCK <= 210_000_000
@@ -170,8 +170,8 @@ def test_paired_counts_are_split_by_situation():
     assert result[1]["gained"] == 1 and result[3]["lost"] == 1
     paired = study.contrasts(
         [dict(r, model="standard-736") for r in rows]
-        + [dict(r, model="progress-736") for r in candidate],
-        ["progress-736", "standard-736"],
+        + [dict(r, model="bearing-736") for r in candidate],
+        ["bearing-736", "standard-736"],
     )
     assert len(paired) == 13
     assert paired[0]["net"] == 0 and paired[1]["net"] == 1 and paired[2]["net"] == -1
@@ -181,12 +181,14 @@ def test_passage_profile_is_bounded_and_revisitable():
     from emu.passage import profile
 
     seeds = jnp.arange(256)
-    x, grade = profile(jnp, seeds, 0.08, 10)
-    np.testing.assert_array_equal(x, profile(jnp, seeds, 0.08, 10)[0])
+    x, grade = profile(jnp, seeds, 0.08, 10, 0.055)
+    np.testing.assert_array_equal(x, profile(jnp, seeds, 0.08, 10, 0.055)[0])
     assert (grade >= 0).all() and (grade <= 10).all()
     assert (x[:, : PROFILE_HALF + 1] == 0).all()
     delta = np.diff(x[:, PROFILE_HALF : PROFILE_HALF + 9], axis=1)
-    np.testing.assert_array_equal(np.unique(np.rint(delta[:, 0] * 1000)), [-55, 44, 80])
+    np.testing.assert_array_equal(
+        np.unique(np.rint(delta[:, 0] * 1000)), [-55, -33, 48, 80]
+    )
     assert delta.min() >= -0.05501 and delta.max() <= 0.08001
     assert (
         (delta[:, 1:] == 0).any()
@@ -203,12 +205,69 @@ def test_no_relief_for_ordinary_or_invalid_worlds_and_no_backtrack_farming():
     dx = np.array([0.01, -0.01, 0.01, 0.01])
 
     def pay(arm):
-        return payment(np, active, bad, np.full(4, -100.0), dx, TREATMENTS[arm])
+        return payment(
+            np,
+            active,
+            bad,
+            np.full(4, -100.0),
+            dx,
+            TREATMENTS[arm],
+            np.full(4, 3.0),
+            np.array([1, -1, 1, 1]),
+            0.4,
+        )
 
-    np.testing.assert_array_equal(pay("standard")[0], [-100] * 4)
-    np.testing.assert_array_equal(pay("relief")[0], [-25, -25, -100, -100])
-    np.testing.assert_array_equal(pay("progress")[0], [-100] * 4)
-    np.testing.assert_allclose(pay("progress")[1], [0.45, -0.45, 0, 0])
+    np.testing.assert_array_equal(pay("free")[0], [0, 0, -100, -100])
+    np.testing.assert_array_equal(pay("bearing")[0], [-25, -25, -100, -100])
+    np.testing.assert_array_equal(pay("standard")[1], np.zeros(4))
+    bonus = pay("bearing")[1]
+    assert bonus[0] > 0 and bonus[1] + 3 < 0 and bonus.sum() < 0
+    assert bonus[2] == bonus[3] == 0
+
+
+def test_course_signal_uses_latest_raw_imu_and_preserves_coach():
+    obs = jnp.zeros((2, 360)).at[:, -90 + 2].set(-1.0).at[:, -90 + 5].set(0.5)
+    cmd = obs.at[:, -90 + 42].set(jnp.array([0.25, 0.5]))
+    angle = model.integrate(jnp.zeros(2), cmd, obs, 0)
+    np.testing.assert_allclose(angle, [-0.005, 0], atol=1e-6)
+    reset = model.integrate(angle, cmd, obs, jnp.array([1, 0]))
+    np.testing.assert_allclose(reset, [0, 0], atol=1e-6)
+    modified = model.compass(obs, angle)
+    np.testing.assert_array_equal(model.compass(obs, angle, False), obs)
+    np.testing.assert_allclose(modified[:, 323], np.sin(angle), atol=1e-6)
+    np.testing.assert_allclose(modified[:, 324], np.cos(angle), atol=1e-6)
+    np.testing.assert_array_equal(modified[:, :323], obs[:, :323])
+    np.testing.assert_array_equal(modified[:, 325:], obs[:, 325:])
+
+
+def test_teacher_requires_actual_continuation_and_separates_drops():
+    from emu.passage import advance, profile
+
+    assert advance(32, 31, 31, 80) == 32
+    assert advance(32, 100, 70, 80) == 36
+    assert advance(32, 100, 0, 80) == 28
+    assert advance(52, 100, 60, 55) == 55
+    assert advance(8, 100, 0, 80) == 8
+    x, _ = profile(jnp, jnp.arange(4096), 0.032, 5, 0.020)
+    rise = np.rint(x[:, PROFILE_HALF + 1] * 1000)
+    assert set(np.unique(rise)) == {-55, -28, -20, -12, 19, 32, 40, 80}
+    assert 0.03 < np.mean((rise == 80) | (rise == -55)) < 0.07
+    one = jnp.ones((1, 2))
+    m = {
+        "academy_active": one,
+        "lesson_top": jnp.ones((1, 2, 2), bool),
+        "lesson_progress": jnp.array([[0.4, 0.2]]),
+        "lesson_height": jnp.array([[0.032, -0.020]]),
+        "episode_done": one,
+        "support": one,
+        "gravity_z": one,
+        "bad_contact": 1 - one,
+        "episode_fell": 1 - one,
+    }
+    f, counts = model.evidence(jnp.zeros((2, 6), bool), m, 0.032, 0.02)
+    assert counts["attempts"] == counts["drop_attempts"] == 1
+    assert counts["walk"] == 1 and counts["drop_walk"] == 0
+    assert not f.any()
 
 
 def test_runups_match_birth_and_move_only_the_ledge():

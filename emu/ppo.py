@@ -359,7 +359,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
     def make_initial_state(curriculum_params):
         params,opt_state,ek=fresh_weights(seed)
         env_state, obs = env.reset(curriculum_params)
-        memory=(jnp.zeros((env.num_envs,gen3.WIDTH)),jnp.float32(1)) if recurrent else None
+        memory=(jnp.zeros((env.num_envs,gen3.WIDTH)),jnp.float32(1),jnp.zeros(env.num_envs)) if recurrent else None
         return PPOState(params, opt_state, env_state, obs, ek,memory)
 
     def policy_sample(params, obs, key, obs_mean, obs_std,memory):
@@ -384,10 +384,16 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
         def one_step(carry, _):
             s, key = carry
             key, ak = jax.random.split(key)
-            action, raw_action, lp, value,h = policy_sample(s.params, s.obs, ak, obs_mean, obs_std,s.memory)
+            policy_obs=gen3.compass(s.obs,s.memory[2]) if recurrent else s.obs
+            action, raw_action, lp, value,h = policy_sample(
+                s.params, policy_obs, ak, obs_mean, obs_std,s.memory[:2] if recurrent else None)
             out = env.step(s.env_state, action, curriculum_params)
+            bootstrap=out.bootstrap_obs
+            if recurrent:
+                angle=gen3.integrate(s.memory[2],s.obs,bootstrap,0.)
+                bootstrap=gen3.compass(bootstrap,angle)
             trans = {
-                'obs': s.obs,
+                'obs': policy_obs,
                 'action': action,
                 'raw_action': raw_action,
                 'logp': lp,
@@ -401,10 +407,10 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                     jnp.maximum(out.metrics['episode_fell'], out.metrics.get('crossing_deadline',0.)),
                     jnp.maximum(out.metrics['academy_goal_complete_new'],
                                 out.metrics['academy_finish_new'])),
-                'bootstrap_obs': out.bootstrap_obs,
+                'bootstrap_obs': bootstrap,
                 'metrics': out.metrics,
             }
-            memory=(gen3.clear(h,out.done),s.memory[1]) if recurrent else None
+            memory=(gen3.clear(h,out.done),s.memory[1],jnp.where(out.done>0,0.,angle)) if recurrent else None
             s2 = PPOState(s.params, s.opt_state, out.state, out.obs, key,memory)
             return (s2, key), trans
         (s2, key2), traj = jax.lax.scan(one_step, (state, state.key), None, length=rollout)
@@ -1172,7 +1178,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
 
         def frame_step(i,carry):
             if adapter is not None:
-                carry,memory=carry
+                carry,memory,angle=carry
             (es,live,fall_frame,lead_seen,foot_streak,feet_seen,
              stable_streak,complete,best_progress,valid_frames,
              speed_error,yaw_error,support_sum,gravity_sum,
@@ -1233,6 +1239,8 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                 cmd_hold_left=jnp.full_like(es.cmd_hold_left,1000000000),
                 raw_velocity_command=cmd_now[:,:2])
             ob=hist.reshape((n,obs_dim))
+            if adapter is not None:
+                ob=gen3.compass(ob,angle,jnp.any(adapter!=0))
             normalized=normalize_obs(ob,obs_mean,obs_std,obs_norm_mask)
             if adapter is not None:
                 action,memory=gen3.actor(params,normalized,memory,adapter)
@@ -1416,7 +1424,10 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                     transition_c,near_streak,near_pass,relaxed_streak,relaxed_pass,max_goal_streak,walk)
             if adapter is not None:
                 error=m["physical_heading_rad_after_step"]-desired_heading
-                return (next_carry,memory),dict(live=live,
+                angle=gen3.integrate(angle,ob,out.bootstrap_obs,out.done)
+                return (next_carry,memory,angle),dict(live=live,
+                    pose=jnp.stack([xy[:,0],xy[:,1],m["physical_heading_rad_after_step"],
+                        desired_heading,angle,valid_feet[:,0],valid_feet[:,1]],axis=1),
                     heading_error=jnp.abs(jnp.arctan2(jnp.sin(error),jnp.cos(error))),
                     yaw_rate=m["yaw_rate"])
             if lab_capture_frames is not None: return next_carry,current
@@ -1463,8 +1474,8 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
         captured=None
         if adapter is not None:
             hidden=jnp.zeros((n,gen3.WIDTH),jnp.float32)
-            (finished,_),samples=jax.lax.scan(
-                lambda c,i:frame_step(i,c),(beginning,hidden),jnp.arange(horizon))
+            (finished,_,_),samples=jax.lax.scan(
+                lambda c,i:frame_step(i,c),(beginning,hidden,zero),jnp.arange(horizon))
         elif lab_capture_frames is not None:
             def capture_step(i,carry):
                 old,bank,valid=carry
@@ -1563,6 +1574,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             result['captured_live']=captured_live
         if trail is not None:
             if adapter is not None:
+                result["pose"]=samples.pop("pose")
                 result["heading_mae"]=jnp.where(samples["live"],samples.pop("heading_error"),0.).sum(0)/denom
                 # A straight walk can have small average heading error on a
                 # shallow bend. Require a measured response to each turn.

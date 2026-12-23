@@ -20,7 +20,7 @@ BLOCK = WORLDS * 64 * UPDATES
 EXAM_WORLDS, FRAMES = 384, 640
 SECONDS = 8 * 3600
 MAX_STEPS = 210_000_000
-ARMS = ("standard", "relief", "progress")
+ARMS = ("standard", "bearing", "free")
 SEEDS = (736,)
 EXAM = 910038
 CASES = (
@@ -140,10 +140,30 @@ def approach_exam(engine, root, label, weights, n, frames, remember):
     }
     if not all(np.isfinite(v).all() for v in data.values()):
         raise ValueError("Non-finite run-up exam")
+    poses = np.asarray(out["pose"])
+    if not np.isfinite(poses).all():
+        raise ValueError("Invalid recorded pose")
     rows = []
     for i in range(n):
         distance = float(course["walk_edge"][i] - 1 + course["approach"][i])
         peak = float(data["best_forward_progress_m"][i])
+        trace = poses[: int(data["first_life_frames"][i]), i]
+        edge = course["walk_edge"][i]
+        turned = np.flatnonzero(np.cos(trace[:, 2]) <= 0)
+        recovery = (
+            np.flatnonzero(
+                (np.cos(trace[:, 2]) > 0.9) & (np.arange(len(trace)) > turned[0])
+            )
+            if len(turned)
+            else []
+        )
+        error = trace[:, 2] - trace[:, 3] + trace[:, 4]
+        # Save a preselected panel, including failures. X is relative to the ledge.
+        replay = []
+        if course["group"][i] < 8:
+            points = trace[::5][:, [0, 1, 2, 5, 6]].copy()
+            points[:, :2] -= [edge, 0.5]
+            replay = np.rint(points * [1000, 1000, 1000, 1, 1]).astype(int).tolist()
         rows.append(
             {
                 "model": label,
@@ -153,11 +173,25 @@ def approach_exam(engine, root, label, weights, n, frames, remember):
                 ),
                 "runup": "long" if distance > 1 else "short",
                 "distance_m": distance,
+                "turn_distance_m": float(edge - trace[turned[0], 0])
+                if len(turned)
+                else None,
+                "turn_s": float(turned[0] + 1) * 0.02 if len(turned) else None,
+                "realigned_s": float(recovery[0] - turned[0]) * 0.02
+                if len(recovery)
+                else None,
+                "reverse_s": float((np.diff(trace[:, 0]) < -0.001).sum()) * 0.02,
+                "gyro_mae_rad": float(
+                    np.abs(np.arctan2(np.sin(error), np.cos(error))).mean()
+                )
+                if len(trace) and label != "Coach-735"
+                else None,
+                "trace": replay,
                 "speed_mps": float(panel[0][i, 0]),
                 "peak_m": peak,
                 "near": int(peak >= distance - 0.1),
                 "lead": int(data["lead_foot_top"][i]),
-                "both": int(data["both_feet_top_five"][i]),
+                "both_five": int(data["both_feet_top_five"][i]),
                 "walk": int(data["walkaway_supported"][i]),
                 "survived": int(data["survived"][i]),
                 "turned": int(data["trail_turn"][i]),
@@ -171,7 +205,8 @@ def approach_exam(engine, root, label, weights, n, frames, remember):
             row for row in rows if row["height_mm"] == 80 and row["runup"] == runup
         ]
         print(
-            f"{label} | {runup} run-up 80 mm walk-away {sum(row['walk'] for row in subset)}/{len(subset)}",
+            f"{label} | {runup} run-up 80 mm walk-away {sum(row['walk'] for row in subset)}/{len(subset)}"
+            f" | turned away {sum(row['turned'] for row in subset)}/{len(subset)}",
             flush=True,
         )
     return rows
@@ -409,6 +444,19 @@ def contrasts(records, names):
     return result
 
 
+def write_replays(root, rows):
+    sample = [row for row in rows if row["trace"]]
+    if not sample:
+        raise RuntimeError("Missing walk traces")
+    template = Path(__file__).with_name("walks.html").read_text(encoding="utf-8")
+    payload = json.dumps(sample, allow_nan=False, separators=(",", ":")).replace(
+        "<", "\\u003c"
+    )
+    (root / "walks.html").write_text(
+        template.replace("__WALKS__", payload), encoding="utf-8"
+    )
+
+
 def write_csv(path, rows):
     with path.open("w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0]))
@@ -460,12 +508,24 @@ def train_one(engine, root, name, state, n, updates, depth):
     prev = history[-1] if i else {}
     lr = prev.get("lr", cfg.PPO_LR_SCALE_INIT)
     progress = min(1.0, i / max(1, 0.85 * depth))
-    lesson = model.lessons(progress, arm)
+    from emu.passage import advance
+
+    def next_band(key, prefix, cap):
+        return advance(
+            prev.get(key, 12),
+            prev.get(prefix + "attempts", 0),
+            prev.get(prefix + "walk", 0),
+            cap,
+        )
+
+    lesson = model.lessons(
+        progress, arm, next_band("height_mm", "", 80), next_band("drop_mm", "drop_", 55)
+    )
     packet = env.params_array(lesson)
     # Deliberate block boundary. Reset live worlds and memory together. PPO
     # bootstraps the last transition before reset. No stale worlds on resume.
     es = env.reset_jit(jax.random.PRNGKey(int(seed) * 10000 + i), packet)
-    h = (jnp.zeros((n, model.WIDTH)), model.memory_mask())
+    h = (jnp.zeros((n, model.WIDTH)), model.memory_mask(), jnp.zeros(n))
     s = PPOState(p, opt, es, env.obs(es), key, h)
     flags = jnp.zeros((n, 6), dtype=bool)
     samples = []
@@ -490,9 +550,11 @@ def train_one(engine, root, name, state, n, updates, depth):
         raise RuntimeError(f"{name} missing actor or GRU updates")
     falls = means["falls"] * 1000
     for field in ("attempts", "approach", "lead", "both", "walk"):
-        means[field] = sum(int(m[field]) for m in samples)
+        for key in (field, "drop_" + field):
+            means[key] = sum(int(m[key]) for m in samples)
     for field in (
         "path_frames",
+        "facing_away_frames",
         "path_metres",
         "before_frames",
         "slow_frames",
@@ -516,7 +578,8 @@ def train_one(engine, root, name, state, n, updates, depth):
         gru_delta=recurrent_change,
         lr=lr,
         level=lesson["steady_difficulty"],
-        height_mm=1000 * lesson["academy_height_up_m"],
+        height_mm=round(1000 * lesson["academy_height_up_m"]),
+        drop_mm=round(1000 * lesson["academy_height_down_m"]),
         share=expected,
         total_s=perf_counter() - start,
         **means,
@@ -527,7 +590,10 @@ def train_one(engine, root, name, state, n, updates, depth):
     save(root / (name + ".npz"), weights, state, history)
     print(
         f"{name} block {i + 1} | {(i + 1) * row['steps']:,} steps | actor Δ {change:.4f}"
-        f" | {falls:.2f} falls/1k | {row['height_mm']:.0f} mm | paths {means['academy']:.1%} | later lips {means['later_crossings']:.0f} | continued {means['walk']}/{means['attempts']}"
+        f" | {falls:.2f} falls/1k | +{row['height_mm']:.0f}/-{row['drop_mm']:.0f} mm | paths {means['academy']:.1%}"
+        f" | facing away {means['facing_away_frames'] / max(1, means['path_frames']):.1%}"
+        f" | up {means['walk']}/{means['attempts']} down {means['drop_walk']}/{means['drop_attempts']}"
+        f" | later lips {means['later_crossings']:.0f}"
         f" | {row['steps'] / row['total_s']:,.0f} steps/s incl PPO",
         flush=True,
     )
@@ -582,7 +648,7 @@ def study(root, revision, smoke):
         return SECONDS - schedule["elapsed"]
 
     print(
-        f"Gen3 continuous routes | Long memory | {revision} | {root} | {n} worlds × {updates} PPO updates/block",
+        f"Gen3 Round 4 | Course holding | Long memory | {revision} | {root} | {n} worlds × {updates} PPO updates/block",
         flush=True,
     )
     print("Building MJX. The first PPO round includes compilation.", flush=True)
@@ -665,9 +731,11 @@ def study(root, revision, smoke):
     # A zero projection leaves Coach's first layer unchanged.
     gru = jax.tree.map(np.zeros_like, model.init(jax.random.PRNGKey(0)))
     base = ({"pi": coach["pi"], "gru": gru}, mean, std)
-    baseline = examine(engine, root, "Coach-735", base, n, frames, model.memory_mask())
+    baseline = examine(
+        engine, root, "Coach-735", base, n, frames, model.memory_mask() * 0
+    )
     approaches = approach_exam(
-        engine, root, "Coach-735", base, n, frames, model.memory_mask()
+        engine, root, "Coach-735", base, n, frames, model.memory_mask() * 0
     )
     records = baseline["rows"].copy()
     summaries = [describe(records, records)]
@@ -716,7 +784,11 @@ def study(root, revision, smoke):
     write_csv(root / "contrasts.csv", contrasts(records, names))
     write_csv(root / "training.csv", log)
     write_csv(root / "exam.csv", records)
-    write_csv(root / "runups.csv", approaches)
+    write_replays(root, approaches)
+    write_csv(
+        root / "runups.csv",
+        [{k: v for k, v in row.items() if k != "trace"} for row in approaches],
+    )
     write_csv(root / "comparison.csv", summaries)
     write_csv(root / "situations.csv", situations(records, baseline["rows"]))
     (root / "results.json").write_text(json.dumps(report, indent=2, allow_nan=False))
@@ -728,6 +800,7 @@ def study(root, revision, smoke):
             "training.csv",
             "exam.csv",
             "runups.csv",
+            "walks.html",
             "comparison.csv",
             "situations.csv",
             "results.json",
@@ -741,6 +814,7 @@ def study(root, revision, smoke):
         f"Verified {len(log)} rounds | {budget:,} steps ({report['updates']:,} PPO updates)"
         f" | {(len(log) - initial) * block:,} new this invocation"
     )
+    print(f"Recorded walks | {root / 'walks.html'}")
     print(f"Results verified | {archive} ({archive.stat().st_size:,} bytes)")
 
 
@@ -756,6 +830,7 @@ def completed(root, revision):
             "training.csv",
             "exam.csv",
             "runups.csv",
+            "walks.html",
             "comparison.csv",
             "situations.csv",
         }
@@ -768,6 +843,7 @@ def completed(root, revision):
         ):
             raise RuntimeError(f"Conflicting results in {archive}")
     print(f"Already complete | {expected:,} steps verified | zero new training")
+    print(f"Recorded walks | {root / 'walks.html'}")
     print(f"Results verified | {archive} ({archive.stat().st_size:,} bytes)")
     return True
 

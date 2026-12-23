@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EMU · Recorded walks</title>
+<style>
+*{box-sizing:border-box}body{background:#10191f;color:#e6f2f0;font:15px system-ui;margin:auto;max-width:1120px;padding:4vw 3vw}
+small{color:#6dd6be;letter-spacing:.16em}h1{font-size:clamp(27px,4vw,44px);margin:.25em 0}p,output{color:#adbec6}
+nav,footer{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:24px 0}
+button,select{background:#23343f;color:inherit;border:1px solid #415663;border-radius:6px;padding:9px;font:inherit}
+select{margin-left:8px}button{cursor:pointer;min-width:90px;color:#142225;background:#74dbbf;font-weight:600}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(390px,100%),1fr));gap:14px}
+article{background:#192832;border-radius:12px;padding:14px}canvas{display:block;width:100%;margin:10px 0}
+b{float:right;color:#fac079}input{accent-color:#74dbbf;flex:1}output{font-variant-numeric:tabular-nums}
+</style>
+<small>EMU / GEN 3 &nbsp; · &nbsp; FIELD NOTES</small>
+<h1>Does EMU keep going?</h1>
+<p>Recorded from above at 10 Hz. Each grid square is one metre. The requested direction is right. The arrow shows measured heading.</p>
+<nav><label>Rise<select id="height"></select></label><label>Approach<select id="run"><option>long</option><option>short</option></select></label><label>Birth<select id="group"></select></label></nav>
+<main></main>
+<footer><button id="play">Play</button><input id="time" aria-label="Playback time" type="range" min="0" step="1" value="0"><output id="readout"></output></footer>
+<p>The vertical line marks the target edge, including the level control. Dots beside the arrow indicate sampled foot contacts on the far surface. End results use the full 50 Hz recording.</p>
+<script>
+const data=__WALKS__, $=id=>document.getElementById(id)
+const h=$('height'),r=$('run'),g=$('group'),t=$('time'),play=$('play'),area=document.querySelector('main')
+let rows=[],timer,scale
+for(const v of new Set(data.map(d=>d.height_mm)))h.add(new Option(v+' mm',v))
+for(const v of new Set(data.map(d=>d.group)))g.add(new Option(v+1,v))
+h.value='48'
+function pause(){clearInterval(timer);timer=null;play.textContent='Play'}
+function select(){
+ pause()
+ rows=data.filter(d=>d.height_mm==h.value&&d.group==g.value&&d.runup===r.value)
+ area.replaceChildren()
+ scale=80
+ for(const d of rows){
+  for(const [x,y] of d.trace)scale=Math.min(scale,440000/(100+Math.abs(x)),240000/(100+Math.abs(y)))
+  const card=document.createElement('article'),title=document.createElement('strong'),badge=document.createElement('b')
+  title.textContent=d.model
+  badge.textContent=d.walk?'Walked on':!d.survived?'Fell':d.turned?'Turned away':'Incomplete'
+  if(d.walk)badge.style.color='#74dbbf'
+  d.canvas=document.createElement('canvas');d.canvas.width=960;d.canvas.height=520
+  d.info=document.createElement('output')
+  card.append(badge,title,d.canvas,d.info);area.append(card)
+ }
+ t.max=Math.max(0,...rows.map(d=>d.trace.length-1));t.value=t.max;draw()
+}
+function draw(){
+ $('readout').textContent=(.02+t.value*.1).toFixed(2)+' s'
+ for(const d of rows){
+  const c=d.canvas.getContext('2d'),i=Math.min(+t.value,d.trace.length-1)
+  c.setTransform(1,0,0,1,480,260);c.fillStyle='#111e26';c.fillRect(-480,-260,960,520)
+  c.fillStyle='#21383f';c.fillRect(0,-260,480,520)
+  c.fillStyle='#334951'
+  for(let k=-Math.ceil(480/scale);k<=480/scale;k++){c.fillRect(k*scale,-260,1,520);c.fillRect(-480,k*scale,960,1)}
+  c.fillStyle='#fac079';c.fillRect(-2,-260,4,520)
+  c.beginPath();c.strokeStyle='#74dbbf';c.lineWidth=5
+  for(let j=0;j<=i;j++){const [x,y]=d.trace[j];c.lineTo(x*scale/1000,-y*scale/1000)}c.stroke()
+  const [x,y,a,l,f]=d.trace[i]
+  c.translate(x*scale/1000,-y*scale/1000);c.rotate(-a/1000)
+  c.fillStyle='#fff';c.beginPath();c.moveTo(22,0);c.lineTo(-13,-13);c.lineTo(-7,0);c.lineTo(-13,13);c.fill()
+  for(const [on,side] of [[l,-1],[f,1]])if(on){c.beginPath();c.arc(-3,side*21,5,0,7);c.fill()}
+  d.info.textContent=(x/1000).toFixed(2)+' m from edge  ·  '+Math.round(a*180/Math.PI/1000)+'°  ·  '+(i===d.trace.length-1?'Ended':'Walking')
+ }
+}
+for(const el of [h,r,g])el.onchange=select
+t.oninput=()=>{pause();draw()}
+play.onclick=()=>{if(timer)return pause();if(t.value===t.max)t.value=0;play.textContent='Pause';draw();timer=setInterval(()=>{t.stepUp();draw();if(t.value===t.max)pause()},100)}
+select()
+</script></html>

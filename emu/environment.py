@@ -1947,8 +1947,12 @@ class EmuMJXEnv(TaskSampler):
 
         if getattr(self, "reserved_steps", False):
             from .passage import payment
+            forward=self._rotation_body_to_world(data)[:,:2,0]
+            route_cos=forward[:,0]/jnp.maximum(1e-6,jnp.linalg.norm(forward,axis=1))
             cost,progress=payment(jnp,state.academy_active,physics_diverged,
-                fall_payment,data.qpos[:,0]-state.data.qpos[:,0],params[-2:])
+                fall_payment,data.qpos[:,0]-state.data.qpos[:,0],params[-2:],
+                reward-fall_payment,route_cos,
+                metrics['cmd_vx'])
             reward=reward+(cost-fall_payment)+progress
             fall_payment=cost
         ep_return = state.ep_return + reward
@@ -3222,7 +3226,8 @@ class EmuMJXEnv(TaskSampler):
         xprof,yprof=carpet_make_profiles(jnp,seeds,up,down)
         if getattr(self,"reserved_steps",False):
             from .passage import profile
-            path,grade=profile(jnp,seeds,params[P.academy_height_up_m],params[P.slope_max_deg])
+            path,grade=profile(jnp,seeds,params[P.academy_height_up_m],
+                params[P.slope_max_deg],params[P.academy_height_down_m])
             xprof=jnp.where(academy[:,None],path,xprof)
             yprof=jnp.where(academy[:,None],0.,yprof)
             up,down=(jnp.where(academy,0.,v) for v in (up,down))
