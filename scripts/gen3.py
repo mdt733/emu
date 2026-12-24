@@ -265,7 +265,7 @@ def approach_exam(engine, root, label, weights, n, frames, remember):
     return rows
 
 
-def build(n):
+def build(n, textured=False):
     from emu.policy_export import load_exported_actor_for_exam
     from emu.trails import trials
     from scripts.probes import evaluator
@@ -277,6 +277,7 @@ def build(n):
         np.zeros((n, 3)),
         trail_rows=trials(1)[:1] * n,
         return_matrix=True,
+        textured=textured,
     )
 
 
@@ -288,6 +289,7 @@ def rollout(engine, n, frames, weights, remember, panel=None):
     fn, (_, packet, _, _) = engine
     params, mean, std = weights
     cmd, course = routes(EXAM, n) if panel is None else panel
+    course = {"texture_m": np.zeros(n, np.float32), **course}
     start = perf_counter()
     out = fn(
         params,
@@ -460,7 +462,7 @@ def contrasts(records, names):
     result = []
     for name in names:
         arm, seed = name.split("-")
-        reference = ("free-" if arm == "recover" else "reference-") + seed
+        reference = ("free-" if arm in ("recover", "texture") else "reference-") + seed
         pairs = [(name, name + "-erased")]
         if arm != "reference":
             pairs.append((name, reference))
@@ -578,6 +580,8 @@ def train_one(engine, root, name, state, n, updates, depth):
         next_band("height_mm", "", up_limit),
         next_band("drop_mm", "drop_", down_limit),
     )
+    if arm == "texture":
+        lesson["texture_m"] = 0.008 * np.clip((progress - 0.15) / 0.6, 0.0, 1.0)
     packet = env.params_array(lesson)
     # Deliberate block boundary. Reset live worlds and memory together. PPO
     # bootstraps the last transition before reset. No stale worlds on resume.
@@ -634,6 +638,7 @@ def train_one(engine, root, name, state, n, updates, depth):
         actor_delta=change,
         gru_delta=recurrent_change,
         lr=lr,
+        texture_mm=float(1000 * lesson.get("texture_m", 0.0)),
         level=lesson["steady_difficulty"],
         height_mm=round(1000 * lesson["academy_height_up_m"]),
         drop_mm=round(1000 * lesson["academy_height_down_m"]),
@@ -647,7 +652,7 @@ def train_one(engine, root, name, state, n, updates, depth):
     save(root / (name + ".npz"), weights, state, history)
     print(
         f"{name} block {i + 1} | {(i + 1) * row['steps']:,} steps | actor Δ {change:.4f}"
-        f" | {falls:.2f} falls/1k | +{row['height_mm']:.0f}/-{row['drop_mm']:.0f} mm | paths {means['academy']:.1%}"
+        f" | {falls:.2f} falls/1k | +{row['height_mm']:.0f}/-{row['drop_mm']:.0f} mm | texture {row['texture_mm']:.1f} mm | paths {means['academy']:.1%}"
         f" | facing away {means['facing_away_frames'] / max(1, means['path_frames']):.1%}"
         f" | up {means['walk']}/{means['attempts']} down {means['drop_walk']}/{means['drop_attempts']}"
         f" | later lips {means['later_crossings']:.0f}"
@@ -675,7 +680,7 @@ def examine(engine, root, label, weights, n, frames, remember):
     return result
 
 
-def study(root, revision, smoke, recovery=False):
+def study(root, revision, smoke, recovery=False, textured=False):
     import jax
 
     from emu import gen3 as model
@@ -711,14 +716,22 @@ def study(root, revision, smoke, recovery=False):
         atomic_json(clock, schedule)
         return SECONDS - schedule["elapsed"]
 
-    title = "Delayed progress" if recovery else "Round 5 | Higher ledges"
+    title = (
+        "Physical texture"
+        if textured
+        else "Delayed progress"
+        if recovery
+        else "Round 5 | Higher ledges"
+    )
     print(
         f"Gen3 {title} | Long memory | {revision} | {root} | {n} worlds × {updates} PPO updates/block",
         flush=True,
     )
     print("Building MJX. The first PPO round includes compilation.", flush=True)
-    engine = model.classroom(n)
+    engine = model.classroom(n, textured=textured)
     expected = ["free-1701", "recover-1701"] if recovery else roster()
+    if textured:
+        expected = ["free-1701", "texture-1701"]
     names = schedule["names"] or expected
     if names != expected:
         raise RuntimeError("Conflicting study design")
@@ -738,7 +751,9 @@ def study(root, revision, smoke, recovery=False):
         schedule.update(
             names=names,
             calibration_s=cost,
-            depth=max(2, remaining_rounds(tick(), cost, names, [0] * len(names))),
+            depth=3
+            if smoke and textured
+            else max(2, remaining_rounds(tick(), cost, names, [0] * len(names))),
         )
         tick()
     print("Matched learners | " + ", ".join(names), flush=True)
@@ -757,7 +772,11 @@ def study(root, revision, smoke, recovery=False):
             else schedule["calibration_s"]
         )
         left = tick()
-        target = 1 if smoke else remaining_rounds(left, cost, names, counts)
+        target = (
+            (3 if textured else 1)
+            if smoke
+            else remaining_rounds(left, cost, names, counts)
+        )
         # Always finish a cycle interrupted by a power loss or timing drift.
         target = max(max(counts), target)
         print(
@@ -794,11 +813,29 @@ def study(root, revision, smoke, recovery=False):
     jax.clear_caches()
     n, frames = (12, 32) if smoke else (EXAM_WORLDS, FRAMES)
     print("Training complete. Compiling the independent physical exam.", flush=True)
-    engine = build(n)
+    engine = build(n, textured=textured)
     coach, _, mean, std = engine[1]
     # A zero projection leaves Coach's first layer unchanged.
     gru = jax.tree.map(np.zeros_like, model.init(jax.random.PRNGKey(0)))
     base = ({"pi": coach["pi"], "gru": gru}, mean, std)
+    texture_rows = []
+    texture_summary = []
+
+    def texture_exam(name, weights, mask):
+        if textured:
+            cmd, course = routes(EXAM, n)
+            course["texture_m"] = np.full(n, 0.008, np.float32)
+            out, _ = rollout(engine, n, frames, weights, mask, (cmd, course))
+            rows = scores(name, out)
+            texture_rows.extend(rows)
+            stats = describe(rows, texture_rows[:n])
+            texture_summary.append(stats)
+            print(
+                f"{name} | 8 mm relief | {stats['finished']}/{n} finished | {stats['survived']} survived",
+                flush=True,
+            )
+
+    texture_exam("Coach-735", base, model.memory_mask() * 0)
     baseline = examine(
         engine, root, "Coach-735", base, n, frames, model.memory_mask() * 0
     )
@@ -813,6 +850,7 @@ def study(root, revision, smoke, recovery=False):
     if saved:
         original, _ = candidate.read_actor(saved, candidate.STEPS)
         label = "free-736"
+        texture_exam(label, original, model.memory_mask())
         rows = examine(engine, root, label, original, n, frames, model.memory_mask())[
             "rows"
         ]
@@ -829,6 +867,7 @@ def study(root, revision, smoke, recovery=False):
     digest = hashlib.sha256(BASE.read_bytes()).hexdigest()
     for name, (p, _, history) in states.items():
         log.extend(history)
+        texture_exam(name, policy(p), model.memory_mask())
         remember = model.memory_mask()
         approaches.extend(
             approach_exam(engine, root, name, policy(p), n, frames, remember)
@@ -865,10 +904,20 @@ def study(root, revision, smoke, recovery=False):
         updates=len(log) * updates,
         exam_seed=EXAM,
         summaries=summaries,
+        texture_vs_coach=texture_summary,
     )
     folder = root / "SEND-THIS"
     folder.mkdir(exist_ok=True)
-    write_csv(root / "contrasts.csv", contrasts(records, names))
+    differences = contrasts(records, names)
+    if textured:
+        for row in differences:
+            row["relief_mm"] = 0
+        differences.extend(
+            dict(row, relief_mm=8) for row in contrasts(texture_rows, names)
+        )
+    write_csv(root / "contrasts.csv", differences)
+    if textured:
+        write_csv(root / "texture.csv", texture_rows)
     write_csv(root / "training.csv", log)
     write_csv(root / "exam.csv", records)
     write_csv(root / "heights.csv", sweep)
@@ -892,6 +941,7 @@ def study(root, revision, smoke, recovery=False):
             "walks.html",
             "comparison.csv",
             "situations.csv",
+            *(("texture.csv",) if textured else ()),
             "results.json",
         ):
             z.write(root / file, file)
@@ -924,6 +974,8 @@ def completed(root, revision):
             "comparison.csv",
             "situations.csv",
         }
+        if "texture-1701" in report["names"]:
+            files.add("texture.csv")
         if (
             report["revision"] != revision
             or report["steps"] != expected
@@ -940,7 +992,9 @@ def completed(root, revision):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("plan", "smoke", "run", "recovery"))
+    parser.add_argument(
+        "mode", choices=("plan", "smoke", "run", "recovery", "texture", "texture-smoke")
+    )
     mode = parser.parse_args().mode
     os.chdir(ROOT)
     if mode == "plan":
@@ -955,13 +1009,13 @@ def main():
                 f"{rate:,} steps/s | {len(names)} learners × {rounds * size:,} steps = {rounds * size * len(names):,}"
             )
         return
-    smoke = mode == "smoke"
+    smoke = mode in ("smoke", "texture-smoke")
     if not smoke and subprocess.check_output(["git", "status", "--porcelain"]):
         parser.error("GPU studies require a clean checkout")
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     root = Path.home() / "emu-data/studies" / f"gen3-{revision[:12]}"
-    if mode == "recovery":
-        root = root.with_name(root.name + "-recovery")
+    if mode in ("recovery", "texture"):
+        root = root.with_name(root.name + "-" + mode)
     if not smoke and completed(root, revision):
         return
     if smoke:
@@ -982,7 +1036,13 @@ def main():
         configure_jax("cpu" if smoke else "cuda")
         require_backend(smoke)
         root.mkdir(parents=True, exist_ok=True)
-        study(root, revision, smoke, recovery=mode == "recovery")
+        study(
+            root,
+            revision,
+            smoke,
+            recovery=mode == "recovery",
+            textured=mode.startswith("texture"),
+        )
 
 
 if __name__ == "__main__":

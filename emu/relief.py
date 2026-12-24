@@ -1,0 +1,120 @@
+"""Local fine relief for the Euler H40 school. No world mesh or maps per lane."""
+
+
+def noise(xp, x, y, seed):
+    i = xp.floor(x).astype(xp.int32)
+    j = xp.floor(y).astype(xp.int32)
+    u = x - i.astype(xp.float32)
+    v = y - j.astype(xp.float32)
+
+    def point(a, b):
+        n = (
+            (a.astype(xp.uint32) * xp.uint32(374761393))
+            ^ (b.astype(xp.uint32) * xp.uint32(668265263))
+            ^ (seed.astype(xp.uint32) * xp.uint32(982451653))
+        )
+        n = (n ^ (n >> 13)) * xp.uint32(1274126177)
+        return (n ^ (n >> 16)).astype(xp.float32) * (1.0 / 4294967296.0)
+
+    a, b, c, d = point(i, j), point(i + 1, j), point(i, j + 1), point(i + 1, j + 1)
+    U, V = u * u * (3 - 2 * u), v * v * (3 - 2 * v)
+    mix = a - b - c + d
+    return (
+        a + (b - a) * U + (c - a) * V + mix * U * V,
+        6 * u * (1 - u) * (b - a + mix * V),
+        6 * v * (1 - v) * (c - a + mix * U),
+    )
+
+
+def surface(xp, x, y, texture):
+    """Height below the prism envelope and its two analytic partials.
+
+    Taper to zero near vertical tile walls. This preserves real step heights
+    and permits native sphere/prism broad phase to bound all contacts.
+    """
+    seed, amp = texture
+    while seed.ndim < x.ndim:
+        seed, amp = seed[..., None], amp[..., None]
+
+    def border(p):
+        t = p - xp.floor(p)
+        u = xp.clip((xp.minimum(t, 1 - t) - 0.025) / 0.06, 0.0, 1.0)
+        return u * u * (3 - 2 * u), 6 * u * (1 - u) * xp.sign(0.5 - t) / 0.06
+
+    a, b, c = noise(xp, x * 10, y * 10, seed)
+    d, e, f = noise(xp, x * 28, y * 28, seed)
+    sx, dx = border(x)
+    sy, dy = border(y)
+    h = 0.67 * a + 0.33 * d - 1
+    return (
+        amp * sx * sy * h,
+        amp * sy * (sx * (6.7 * b + 9.24 * e) + dx * h),
+        amp * sx * (sy * (6.7 * c + 9.24 * f) + dy * h),
+    )
+
+
+def adjust(xp, contact, centers, feet, prisms, texture):
+    """Local tangent approximation for 18 mm feet, preserving contact IDs."""
+    h, gx, gy = surface(xp, centers[:, 0], centers[:, 1], texture)
+    a, b = contact.geom1, contact.geom2
+    foot = (a == feet[0]) | (a == feet[1])
+    other = xp.where(foot, b, a)
+    eligible = (foot | (b == feet[0]) | (b == feet[1])) & xp.any(
+        other[:, None] == prisms[None, :], axis=1
+    )
+    index = ((a == feet[1]) | (b == feet[1])).astype(xp.int32)
+    normal = contact.frame[:, 0, :]
+    nz = normal[:, 2]
+    active = eligible & (xp.abs(nz) > 0.9) & (contact.dist < 0.02) & (h[index] < 0.0)
+
+    def unit(v):
+        return v / xp.maximum(1e-8, xp.linalg.norm(v, axis=1, keepdims=True))
+
+    grad = xp.stack((gx, gy, xp.zeros_like(h)), axis=1)[index]
+    n = unit(normal - nz[:, None] * grad)
+    tangent = unit(xp.cross(contact.frame[:, 2, :], n))
+    frame = xp.stack((n, tangent, xp.cross(n, tangent)), axis=1)
+    radius = 0.018
+    distance = (radius + contact.dist - h[index] * xp.abs(nz)) * xp.sum(
+        n * normal, axis=1
+    ) - radius
+    pos = (
+        centers[index]
+        + xp.where(foot, 1.0, -1.0)[:, None] * (radius + 0.5 * distance[:, None]) * n
+    )
+    return contact.replace(
+        dist=xp.where(active, distance, contact.dist),
+        frame=xp.where(active[:, None, None], frame, contact.frame),
+        pos=xp.where(active[:, None], pos, contact.pos),
+    )
+
+
+def enable(env):
+    """Opt in before tracing. Other schools continue to call native mjx.step."""
+    from mujoco import mjx
+
+    jnp = env.jnp
+    feet = jnp.asarray(env.ids["foot_geoms"])
+    prisms = jnp.asarray(env.carpet_prism_geom_ids)
+    if env.mj_model.opt.integrator != 0 or not env.feet_only_contacts:
+        raise ValueError("Relief requires Euler with feet-only contacts")
+
+    def step(model, data, texture):
+        d = mjx.fwd_position(model, data)
+        contact = adjust(jnp, d._impl.contact, d.geom_xpos[feet], feet, prisms, texture)
+        d = d.replace(_impl=d._impl.replace(contact=contact))
+        d = mjx.make_constraint(model, d)
+        for stage in (
+            mjx.sensor_pos,
+            mjx.fwd_velocity,
+            mjx.sensor_vel,
+            mjx.fwd_actuation,
+            mjx.fwd_acceleration,
+            mjx.solve,
+            mjx.sensor_acc,
+            mjx.euler,
+        ):
+            d = stage(model, d)
+        return d
+
+    env.relief_step = env.jax.vmap(step, in_axes=(env.model_in_axes, 0, 0))

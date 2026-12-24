@@ -217,11 +217,11 @@ export function terrainActorRays(R, rays=CURRENT_RAYS_BODY) {
 // sphere. This mirrors environment._terrain_4x4_ranges at frozen inference.
 // Other robot parts do NOT masquerade as a known terrain surface. The park's
 // shared rendered heightfield is supplied as a fallback when no plane exists.
-export function actorTerrainDistance(origin, ray, model, data, footGeomIds, heightAt=null) {
-  let terrain=Infinity;
+export function actorTerrainDistance(origin, ray, model, data, footGeomIds, heightAt=null, routeRay=null) {
+  let terrain=routeRay?routeRay(origin,ray):Infinity;
   const gpos=data.geom_xpos,gmat=data.geom_xmat,types=model.geom_type,
         sizes=model.geom_size, bodies=model.geom_bodyid;
-  for(let g=0;g<Number(model.ngeom);g++) {
+  for(let g=0;!routeRay && g<Number(model.ngeom);g++) {
     const body=Number(bodies[g]);
     // Static terrain lives in world body 0. The v5041 nine-solid training
     // carpet uses *mocap* bodies, which are equally physical terrain and
@@ -293,7 +293,7 @@ export class TerrainActorObserver {
     const mounted=bodyToWorld(pose.R,this.mount);
     const origin=pose.torso.map((n,i)=>n+mounted[i]);
     const ranges=terrainActorRays(pose.R,this.rays).map(ray=>{
-      const measured=actorTerrainDistance(origin,ray,model,data,footGeomIds,h);
+      const measured=actorTerrainDistance(origin,ray,model,data,footGeomIds,h,pose.routeRay);
       return measured ? clamp(measured+scale*.002*gaussian(this.random),.04,1.5) : 0;
     });
     return {ranges,valid:ranges.map(x=>x>0)};
@@ -402,7 +402,7 @@ export class ArrayFlowObserver {
     const st=this.settings,ns=noisy?st.sensor_noise_scale:0;
     const dir=bodyToWorld(pose.R,[0,0,-1]);
     const depth=actorTerrainDistance(pose.torso,dir,model,data,[],
-                                    pose.terrainHeightAt||null);
+                                    pose.terrainHeightAt||null,pose.routeRay);
     const gyro=pose.gyro.map((x,i)=>x+this.bias[i]+gaussian(this.random)*ns*.025);
     const good=depth>=.035&&depth<=.60;
     const flow=good?[

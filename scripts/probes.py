@@ -18,6 +18,7 @@ def evaluator(
     gen2_probe=None,
     trail_rows=None,
     return_matrix=False,
+    textured=False,
 ):
     import jax, jax.numpy as jnp
     from emu.environment import EmuMJXEnv
@@ -76,6 +77,10 @@ def evaluator(
 
         env.trail = trails.fixture(jnp, trail_rows)
         env.exam_fixture_grades = None
+    if textured:
+        from emu.relief import enable
+
+        enable(env)
     trainer = make_trainer(
         env, seed=735, lr=PPO_LR, rollout=32, epochs=1, minibatches=1
     )
@@ -102,7 +107,10 @@ def evaluator(
         if trail_rows is None:
             raise ValueError("Dynamic courses require a trail environment")
         return trainer["evaluate_matrix"], (
-            params, packet, jnp.asarray(norm["mean"]), jnp.asarray(norm["std"])
+            params,
+            packet,
+            jnp.asarray(norm["mean"]),
+            jnp.asarray(norm["std"]),
         )
     if trail_rows is not None:
         return jax.device_get(

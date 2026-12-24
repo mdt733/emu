@@ -185,6 +185,41 @@
         font-size: 15px;
       }
     }
+    #pad {
+      position: absolute;
+      bottom: clamp(85px, 14vh, 118px);
+      left: 20px;
+      width: clamp(92px, 20vh, 158px);
+      aspect-ratio: 1;
+      border: 2px solid #edfff899;
+      border-radius: 50%;
+      touch-action: none;
+      cursor: grab;
+      background:
+        linear-gradient(90deg, transparent 49%, #ecfff54d 50%, transparent 51%),
+        linear-gradient(transparent 49%, #ecfff54d 50%, transparent 51%), #102a32a8;
+      display: grid;
+      place-items: center;
+    }
+    #pad i {
+      width: 33%;
+      aspect-ratio: 1;
+      border-radius: 50%;
+      background: #98f3d7;
+      box-shadow: 0 3px 12px #081e27a8;
+      pointer-events: none;
+    }
+    #inputs {
+      position: absolute;
+      bottom: clamp(85px, 14vh, 118px);
+      right: 18px;
+      background: #102a32e8;
+      color: #adf6dc;
+      padding: 9px 12px;
+      border-radius: 10px;
+      font: 12px monospace;
+      white-space: pre-line;
+    }
   </style>
   <main>
     <canvas id="view"></canvas>
@@ -193,6 +228,8 @@
       ><span id="state">Loading</span>
     </header>
     <div id="note">Preparing MuJoCo and the walking policy…</div>
+    <div id="pad" title="Drag to drive or use WASD"><i></i></div>
+    <div id="inputs"></div>
     <footer>
       <div>Forward<strong id="x">—</strong></div>
       <div>Speed<strong id="v">—</strong></div>
@@ -205,6 +242,14 @@
     <small>FIELD TESTS &nbsp; / &nbsp; 03</small>
     <h1>Terrain Lab</h1>
     <section><button id="run">Walk</button><button id="reset">↺ Reset</button></section>
+    <label
+      >Steering<select id="drive">
+        <option value="auto">Follow path · assisted</option>
+        <option value="straight">Straight · unassisted</option>
+        <option value="manual">Manual · stick / WASD</option>
+      </select></label
+    >
+    <p>Drag the stick or use WASD to take over. Release to request a stop.</p>
     <label>Robot<select id="actor"></select></label>
     <label
       >Course<select id="mode">
@@ -218,11 +263,17 @@
     >
     <label
       >Rise / drop <output id="riseVal"></output
-      ><input type="range" id="rise" min="0" max="190" step="1" value="80"
+      ><input type="range" id="rise" min="0" max="190" step="1" value="36"
+    /></label>
+    <label
+      >Hills <output id="hillsVal"></output><input type="range" id="hills" min="0" max="120" value="35"
+    /></label>
+    <label
+      >Bend <output id="bendVal"></output><input type="range" id="bend" min="0" max="65" value="24"
     /></label>
     <label
       >Roughness <output id="roughnessVal"></output>
-      <input type="range" id="roughness" min="0" max="24" step="1" value="0" />
+      <input type="range" id="roughness" min="0" max="24" step="1" value="10" />
     </label>
     <label
       >Tread depth <output id="treadVal"></output
@@ -237,7 +288,7 @@
       ><input type="range" id="approach" min="0.2" max="2" step=".05" value="1.1"
     /></label>
     <label
-      >Command speed <output id="speedVal"></output
+      >Forward speed limit <output id="speedVal"></output
       ><input type="range" id="speed" min=".1" max=".55" step=".01" value=".36"
     /></label>
     <label
@@ -253,7 +304,7 @@
     ></canvas>
     <section><button id="seed">New trail</button><button id="camera">Side view</button></section>
     <label
-      >Playback<select id="rate">
+      >Simulation rate<select id="rate">
         <option value="1">Real time</option>
         <option value=".5">Half speed</option>
         <option value=".2">Slow motion</option>
@@ -265,8 +316,8 @@
     </p>
     <p id="info"></p>
     <p>
-      Live MuJoCo simulation. Trail roughness adds solid patches underfoot. Loose-looking pebbles and foliage
-      are scenery. Use MJX exams for scored results.
+      Live MuJoCo simulation. The trail mesh shapes contacts and range readings. Loose-looking pebbles and
+      foliage are scenery. Use MJX exams for scored results.
     </p>
   </aside>
   <script type="module" src="/src/lab.js"></script>

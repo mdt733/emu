@@ -140,7 +140,12 @@ def main():
         )
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     previous = "c97363d5e1efb64d826e701bb1ca765f53572ee0"
-    for sha, suffix in [(previous, ""), (revision, "-recovery"), (revision, "")]:
+    for sha, suffix in [
+        (previous, ""),
+        (revision, "-texture"),
+        (revision, "-recovery"),
+        (revision, ""),
+    ]:
         study = Path.home() / "emu-data/studies" / f"gen3-{sha[:12]}{suffix}"
         if (study / "results.json").exists():
             info = json.loads((study / "results.json").read_text())

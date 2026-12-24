@@ -282,6 +282,7 @@ class EnvState(NamedTuple):
     carpet_hfields: Any
     carpet_center: Any
     carpet_seed: Any
+    relief: Any
     carpet_xprofile: Any
     carpet_yprofile: Any
     carpet_up: Any
@@ -1718,6 +1719,8 @@ class EmuMJXEnv(TaskSampler):
         elif gain!=0.:
             raise ValueError('Scaffold gain outside registered school')
         if getattr(self, "reserved_steps", False):
+            if hasattr(self,"relief_step"):
+                packed=np.concatenate((packed,[float(params.get("texture_m",0.))]))
             from .passage import TREATMENTS
             packed=np.concatenate((packed,TREATMENTS[params.get("treatment","standard")]))
         return jnp.asarray(packed, dtype=jnp.float32)
@@ -1840,7 +1843,7 @@ class EmuMJXEnv(TaskSampler):
         # The ramped command is for the next observation, never this payment.
         reward_task = source_task
         metrics = self._metrics(data, reward_task, action, state.prev_action, phase,
-                                state.prev_foot_pos,carpet_heights=state.carpet_hfields)
+                                state.prev_foot_pos,carpet_heights=state.carpet_hfields,relief=state.relief)
         # Reward-only true cohort identity: crouch tolerance cannot become
         # a free survival advantage for all flat/command/resilience worlds.
         step_focus=(state.specialist_active & (state.focus_id==STEP))
@@ -2109,7 +2112,7 @@ class EmuMJXEnv(TaskSampler):
         # observation separately for PPO bootstrap.
         sensors = self._advance_sensor_state(
             state.sensor_state, data, task, phase, physics.next_keys,
-            state.ep_len + 1, carpet_heights=state.carpet_hfields)
+            state.ep_len + 1, carpet_heights=state.carpet_hfields,relief=state.relief)
         integral_next = state.velocity_i_integral
         raw_next = task[:,[T.vx,T.vy]]
         if self.velocity_i_multiplier > 1.0:
@@ -2789,6 +2792,8 @@ class EmuMJXEnv(TaskSampler):
 
         dynamic_model=self._carpet_dynamic_model(state.carpet_hfields)
         def substep(_, d):
+            if state.relief is not None:
+                return self.relief_step(dynamic_model,d,state.relief)
             return self.step_batched(dynamic_model, d)
         data = jax.lax.fori_loop(0, CONTROL_SUBSTEPS, substep, data)
 
@@ -3577,8 +3582,17 @@ class EmuMJXEnv(TaskSampler):
         prev_action = jnp.zeros((self.num_envs, ACTION_DIM), dtype=jnp.float32)
         prev_foot_pos = data.xpos[:, self.foot_bodies, :]
         prev_raw_target = jnp.zeros((self.num_envs, ACTION_DIM), dtype=jnp.float32)
+        relief=None
+        if hasattr(self,"relief_step"):
+            if course is not None:
+                amplitude=course.get("texture_m", jnp.zeros(self.num_envs))
+            elif getattr(self,"reserved_steps",False):
+                amplitude=params[-3]*academy_active
+            else:
+                amplitude=jnp.zeros(self.num_envs)
+            relief=(carpet["carpet_seed"],amplitude)
         sensors = self._initial_sensor_state(
-            data, task, phase, noise_keys, carpet_heights=carpet['carpet_hfields'])
+            data, task, phase, noise_keys, carpet_heights=carpet['carpet_hfields'],relief=relief)
         base = self._base_obs(data, task, prev_action, phase, prev_action, sensors)
         hist = jnp.repeat(base[:, None, :], HISTORY_LEN, axis=1)
         zeros = jnp.zeros((self.num_envs,), dtype=jnp.float32)
@@ -3685,7 +3699,7 @@ class EmuMJXEnv(TaskSampler):
             academy_goal_completed=jnp.zeros((self.num_envs,),dtype=jnp.bool_),
             carpet_hfields=carpet['carpet_hfields'],
             carpet_center=carpet['carpet_center'],
-            carpet_seed=carpet['carpet_seed'],
+            carpet_seed=carpet['carpet_seed'],relief=relief,
             carpet_xprofile=carpet['carpet_xprofile'],
             carpet_yprofile=carpet['carpet_yprofile'],
             carpet_up=carpet['carpet_up'],
@@ -3710,7 +3724,7 @@ class EmuMJXEnv(TaskSampler):
         return projected_gravity, body_vel, body_ang
 
     def _terrain_4x4_ranges(self, data, errors_m=None, carpet_heights=None,
-                            *, include_downward_depth=False):
+                            *, include_downward_depth=False,relief=None):
         """16 ToF rays, optionally fused with a downward optical-flow ray.
 
         The 17th ray is never exposed as an actor ToF channel.
@@ -3731,7 +3745,7 @@ class EmuMJXEnv(TaskSampler):
                       if include_downward_depth else ray)
         all_t=carpet_ray_surface(
             jnp,data,self.carpet_mocap_ids,carpet_heights,
-            origin,surface_rays,prism_bottom_depth_m=PRISM_DEPTH_M)
+            origin,surface_rays,prism_bottom_depth_m=PRISM_DEPTH_M,relief=relief)
         terrain_t=all_t[:,:16] if include_downward_depth else all_t
         if self.gen2_probe is not None:
             from .gen2 import shadow_positions
@@ -3763,7 +3777,7 @@ class EmuMJXEnv(TaskSampler):
             return four,valid,all_t[:,16] - TERRAIN_TOF_MOUNT_BODY_M[2]
         return four,valid
 
-    def _sensor_sample(self, data, task, keys, gyro_bias, carpet_heights=None):
+    def _sensor_sample(self, data, task, keys, gyro_bias, carpet_heights=None,relief=None):
         """Array-only sensor: 4x4 ranges, optical flow and gyro, NO tripod.
 
         Physics truth is used only to produce the simulated optical signal,
@@ -3779,7 +3793,7 @@ class EmuMJXEnv(TaskSampler):
             jax.random.fold_in(k,5024),(16,),dtype=jnp.float32))(keys)
         four,valid,depth=self._terrain_4x4_ranges(
             data,errors_m=scale[:,None]*.002*four_noise,
-            carpet_heights=carpet_heights,include_downward_depth=True)
+            carpet_heights=carpet_heights,include_downward_depth=True,relief=relief)
         depth=jnp.where(jnp.isfinite(depth)&(depth>=.035)&(depth<=.60),
                         depth,0.)
         _,vbody,_=self._body_packets(data)
@@ -3792,21 +3806,21 @@ class EmuMJXEnv(TaskSampler):
         return SensorSample(
             four,valid,flow,flow_valid,measured_gyro,ages,ages)
 
-    def _initial_sensor_state(self, data, task, phase, keys, carpet_heights=None):
+    def _initial_sensor_state(self, data, task, phase, keys, carpet_heights=None,relief=None):
         """Start an episode with a real first sample, not fabricated flat data."""
         jax, jnp = self.jax, self.jnp
         bias_noise = jax.vmap(lambda k: jax.random.normal(
             jax.random.fold_in(k, 5017), (3,), dtype=jnp.float32))(keys)
         bias = bias_noise * self.gyro_bias_std_rad_s
         sample = self._sensor_sample(
-            data, task, keys, bias, carpet_heights=carpet_heights)
+            data, task, keys, bias, carpet_heights=carpet_heights,relief=relief)
         samples = jax.tree_util.tree_map(
             lambda a: jnp.repeat(a[:, None, ...], HISTORY_LEN, axis=1),
             sample)
         return SensorState(samples, bias, sample.gyro_body_rad_s)
 
     def _advance_sensor_state(self, state, data, task, phase, keys, age_frames,
-                              carpet_heights=None):
+                              carpet_heights=None,relief=None):
         """Acquire at separate cadences, hold between updates, and queue delay.
 
         Dropouts make the *new* sample invalid; an old value may still be
@@ -3816,7 +3830,7 @@ class EmuMJXEnv(TaskSampler):
         jax, jnp = self.jax, self.jnp
         raw = self._sensor_sample(
             data, task, keys, state.gyro_bias_rad_s,
-            carpet_heights=carpet_heights)
+            carpet_heights=carpet_heights,relief=relief)
         old = jax.tree_util.tree_map(lambda a: a[:, -1, ...], state.samples)
         step = jnp.asarray(age_frames, dtype=jnp.int32)
         tof_due = (step % self.tof_period_frames) == 0
@@ -3884,16 +3898,20 @@ class EmuMJXEnv(TaskSampler):
             flow_valid=flow_valid,
             tof_age_frames=tof_age,flow_age_frames=flow_age)
 
-    def _carpet_real_top_height(self,data,positions,carpet_heights=None):
+    def _carpet_real_top_height(self,data,positions,carpet_heights=None,relief=None):
         """Teacher-only support height from the SAME actual prism vertices."""
         if carpet_heights is None:
             raise ValueError('Prism top needs live physical vertex samples')
-        return carpet_sample_surface(
+        top=carpet_sample_surface(
             self.jnp,data,self.carpet_mocap_ids,carpet_heights,positions)
+        if relief is not None:
+            from .relief import surface
+            top=top+surface(self.jnp,positions[...,0],positions[...,1],relief)[0]
+        return top
 
-    def _support_signed_heights(self,data,positions,carpet_heights=None):
+    def _support_signed_heights(self,data,positions,carpet_heights=None,relief=None):
         """Signed height over actual prism top, never a phantom floor."""
-        top=self._carpet_real_top_height(data,positions,carpet_heights)
+        top=self._carpet_real_top_height(data,positions,carpet_heights,relief)
         return carpet_signed_support(self.jnp,positions,top)
 
     def _carpet_events(self,state,data,metrics,done,params):
@@ -3956,7 +3974,7 @@ class EmuMJXEnv(TaskSampler):
         foot_bottom=(foot_xyz[:,:,2]-jnp.asarray(
             self.mj_model.geom_size[list(foot_geoms),0])[None,:])
         physical_foot_top=self._carpet_real_top_height(
-            data,foot_xyz,state.carpet_hfields)
+            data,foot_xyz,state.carpet_hfields,state.relief)
         tile_geoms=tuple(self.carpet_prism_geom_ids[2*i:2*i+2]
                          for i in range(CARPET_TILE_COUNT))
         top_contacts_by_tile=jnp.stack(tuple(
@@ -4141,7 +4159,7 @@ class EmuMJXEnv(TaskSampler):
 
     # --- Truthful reward and evaluation facts (never extra actor inputs) ----
     def _metrics(self, data, task, action, prev_action, phase, prev_foot_pos,
-                 carpet_heights=None):
+                 carpet_heights=None,relief=None):
         """Measure physical facts (not a score or the deployable actor packet).
 
         This dictionary holds the body/foot truth needed to calculate the
@@ -4190,7 +4208,7 @@ class EmuMJXEnv(TaskSampler):
             # queries, using exactly the live four-triangle-prism surfaces.
             signed=self._support_signed_heights(
                 data,jnp.concatenate((bad_body_pos,foot_pos,extra),axis=1),
-                carpet_heights)
+                carpet_heights,relief)
             bad_z=signed[:,:5]
             foot_ground_distance=signed[:,5:7]
             virtual_z=signed[:,7:]
@@ -4209,11 +4227,11 @@ class EmuMJXEnv(TaskSampler):
             # against the 8-prism torso-contact GPU reference.
             height=self._support_signed_heights(
                 data,data.xpos[:,self.torso_id:self.torso_id+1,:],
-                carpet_heights)[:,0]
+                carpet_heights,relief)[:,0]
             foot_ground_distance=self._support_signed_heights(
-                data,foot_pos,carpet_heights)
+                data,foot_pos,carpet_heights,relief)
             bad_z=self._support_signed_heights(
-                data,bad_body_pos,carpet_heights)
+                data,bad_body_pos,carpet_heights,relief)
             virtual_clearance=jnp.ones((self.num_envs,),dtype=jnp.float32)
             virtual_strike=jnp.zeros((self.num_envs,),dtype=jnp.bool_)
             virtual_hard=jnp.zeros((self.num_envs,),dtype=jnp.bool_)

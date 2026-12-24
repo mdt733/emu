@@ -69,7 +69,7 @@ def integrate(error, command_obs, next_obs, done):
     """Estimate ZYX yaw rate from the measured gyro and projected gravity."""
     from .contracts import BASE_OBS_FIELDS, CONTROL_DT
 
-    frame = next_obs[..., -90 :]
+    frame = next_obs[..., -90:]
     gy, gz = frame[..., 1], frame[..., 2]
     yaw = -(gy * frame[..., 4] + gz * frame[..., 5]) / jnp.maximum(0.25, gy**2 + gz**2)
     cmd = command_obs[..., BASE_OBS_FIELDS.index("cmd_yaw") - 90]
@@ -173,7 +173,7 @@ def evidence(flags, m, height, down=None):
     }
 
 
-def classroom(n):
+def classroom(n, *, textured=False):
     from .contracts import ROBOT_XML
     from .environment import EmuMJXEnv
     from .ppo import make_trainer, update_running_stats
@@ -199,6 +199,10 @@ def classroom(n):
         science_followthrough_bonus=7.0,
     )
     env.reserved_steps = True
+    if textured:
+        from .relief import enable
+
+        enable(env)
     trainer = make_trainer(
         env,
         seed=735,

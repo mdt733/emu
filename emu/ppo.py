@@ -1271,7 +1271,7 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             feet=data.geom_xpos[:,jnp.asarray(foot_geoms),:]
             bottom=feet[:,:,2]-foot_radii[None,:]
             top=env._carpet_real_top_height(
-                data,feet,out.state.carpet_hfields)
+                data,feet,out.state.carpet_hfields,out.state.relief)
             top_feet=jnp.any(jnp.stack(tuple(
                 supported_tile_foot_pairs(
                     jnp,c.geom1,c.geom2,c.dist,c.frame,g,

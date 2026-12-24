@@ -566,7 +566,9 @@ export class EmuBrowserSim {
       slopeDegrees:this.surfaceSlopeDegrees,stepHeightCm:this.surfaceStepHeightCm});
     this.model = this.mujoco.MjModel.from_xml_string(xml);
     if (!this.model) throw new Error('MuJoCo could not load robot XML');
+    this.routeField?.install?.(this.model);
     this.data = new this.mujoco.MjData(this.model);
+    this.routeRay = this.routeField?.raycast?.(this.mujoco,this.model,this.data);
     this.mjvScene = new this.mujoco.MjvScene(this.model, this.maxGeoms);
     this.resolveIds();
     if(this.park?.physics==='streaming-heightfield'){
@@ -872,6 +874,7 @@ export class EmuBrowserSim {
   }
 
   stepControl() {
+    this.routePilot?.();
     const cdt = Number(this.bundle.control.control_dt || 0.02);
     this.smoothCommands(cdt);
     // One shared H40 yaw controller for the joystick, exercises and
@@ -964,7 +967,7 @@ export class EmuBrowserSim {
     // a supported plane/box in our pure 360-observation raycaster. Supply
     // the ACTUAL world surface to optical flow; never fake z=0 ground.
     const terrainHeightAt=terrainSensorHeightFallback(this.terrainMode,this.park);
-    return {R,torso,vbody,gyro,heightAt,terrainHeightAt};
+    return {R,torso,vbody,gyro,heightAt,terrainHeightAt,routeRay:this.routeRay};
   }
 
   terrainActorPose() {
@@ -975,7 +978,7 @@ export class EmuBrowserSim {
       // Streaming 2x2 heightfield geoms are not handled by the fast
       // plane/box raycaster; the exact CPU collision height sampler
       // must supply physical ToF returns.
-      terrainHeightAt:terrainSensorHeightFallback(this.terrainMode,this.park)};
+      routeRay:this.routeRay,terrainHeightAt:terrainSensorHeightFallback(this.terrainMode,this.park)};
   }
 
   buildBaseObs() {

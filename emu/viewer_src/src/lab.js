@@ -1,3 +1,4 @@
+import { guidance, stick } from './drive.js';
 import * as T from 'three';
 import { EmuBrowserSim } from './sim.js';
 import { PolicyRunner } from './policy.js';
@@ -6,7 +7,8 @@ import { route, scenery } from './course.js';
 
 const $ = (id) => document.getElementById(id),
   num = (id) => Number($(id).value);
-let sim,
+let joystick,
+  sim,
   field,
   plants,
   actors,
@@ -14,14 +16,23 @@ let sim,
   running = false,
   side = false,
   done = false;
-const units = { roughness: ' mm', rise: ' mm', tread: ' mm', grade: '°', speed: ' m/s', approach: ' m' };
+const units = {
+  hills: ' mm',
+  bend: ' cm',
+  roughness: ' mm',
+  rise: ' mm',
+  tread: ' mm',
+  grade: '°',
+  speed: ' m/s',
+  approach: ' m',
+};
 function labels() {
   for (const id in units) $(id + 'Val').value = $(id).value + units[id];
   const mode = $('mode').value;
   $('grade').parentElement.hidden = !['trail', 'slope'].includes(mode);
   $('rise').parentElement.hidden = ['slope', 'flat'].includes(mode);
   $('tread').parentElement.hidden = mode !== 'stairs';
-  $('roughness').parentElement.hidden = mode !== 'trail';
+  for (const id of ['hills', 'bend', 'roughness']) $(id).parentElement.hidden = mode !== 'trail';
   $('seed').disabled = mode !== 'trail';
 }
 function pause(on) {
@@ -32,19 +43,38 @@ function pause(on) {
 function frameCamera() {
   const [x, y, z] = sim.data.qpos;
   sim.controls.target.set(x + 0.34, y, z - 0.12);
-  sim.camera.position.set(x + (side ? 0.34 : -0.48), y - (side ? 1.38 : 1.17), z + (side ? 0.04 : 0.39));
+  sim.camera.position.set(x + (side ? 0.34 : -0.82), y - (side ? 1.38 : 0.96), z + (side ? 0.04 : 0.44));
   sim.controls.update();
 }
 function clearPlants() {
   if (!plants) return;
   sim.scene.remove(plants);
   for (const m of plants.children) {
-    m.dispose();
+    m.dispose?.();
     m.geometry.dispose();
     m.material.dispose();
   }
 }
+function drive() {
+  const [x, y] = sim.data.qpos;
+  const mode = $('drive').value,
+    speed = num('speed');
+  const target =
+    mode === 'auto'
+      ? guidance(x, y, sim.actualHeading(), field.center, speed)
+      : mode === 'manual'
+        ? joystick.read(speed)
+        : { vx: speed, yaw: 0 };
+  sim.setDemoCommands({ ...target, vy: 0, pitch: 0 });
+}
+function restart() {
+  joystick.release();
+  Object.assign(sim.commandTarget, { vx: $('drive').value === 'manual' ? 0 : num('speed'), yaw: 0 });
+  Object.assign(sim.command, sim.commandTarget);
+  sim.reset();
+}
 function setup() {
+  joystick.release();
   labels();
   const actor = actors[num('actor')];
   const mode = $('mode').value;
@@ -53,19 +83,31 @@ function setup() {
     rise: num('rise') / 1000,
     tread: num('tread') / 1000,
     grade: num('grade'),
+    hills: num('hills') / 1000,
+    bend: num('bend') / 100,
     roughness: num('roughness') / 1000,
     approach: num('approach'),
     seed,
   });
-  const xml = actor.robot_xml.replace(/<geom\s+name="floor"[^>]*\/>/, field.xml);
+  const xml = actor.robot_xml
+    .replace(/<geom\s+name="floor"[^>]*\/>/, field.xml)
+    .replace('<worldbody>', (field.assets || '') + '<worldbody>');
   if (xml === actor.robot_xml) throw Error('Missing H40 floor');
   const bundle = {
     ...actor,
     robot_xml: xml,
-    control: { ...actor.control, default_commands: { ...actor.control.default_commands, vx: num('speed') } },
+    control: {
+      ...actor.control,
+      default_commands: {
+        ...actor.control.default_commands,
+        vx: $('drive').value === 'manual' ? 0 : num('speed'),
+      },
+    },
   };
   sim.bundle = bundle;
   sim.policy = actor.gen3 ? new LongRunner(bundle) : new PolicyRunner(bundle);
+  sim.routeField = field;
+  sim.routePilot = drive;
   sim.routeHeight = field.height;
   sim.headingHold = false;
   sim.depthConfig.enabled = false;
@@ -90,7 +132,7 @@ function setup() {
 function toggle() {
   if (!sim) return;
   if (done) {
-    sim.reset();
+    restart();
     frameCamera();
     done = false;
   }
@@ -131,6 +173,13 @@ function animate(now) {
     done = true;
     pause(true);
   }
+  $('inputs').textContent =
+    { auto: 'PATH ASSIST', straight: 'STRAIGHT', manual: 'MANUAL' }[$('drive').value] +
+    ' · NN inputs\n' +
+    sim.obs[310].toFixed(2) +
+    ' m/s  ' +
+    sim.obs[312].toFixed(2) +
+    ' rad/s';
   $('x').textContent = x.toFixed(2) + ' m';
   $('v').textContent = sim.data.qvel[0].toFixed(2) + ' m/s';
   $('yaw').textContent = Math.round((sim.actualHeading() * 180) / Math.PI) + '°';
@@ -153,11 +202,14 @@ async function main() {
   actors = await response.json();
   actors.forEach((a, i) => $('actor').add(new Option(a.gen3?.name || 'Coach-735 · Main', i)));
   sim = await EmuBrowserSim.create($('view'), actors[0], 'flat');
+  joystick = stick($('pad'), $('drive'), () => {
+    if (!running && !done) toggle();
+  });
   setup();
   $('note').hidden = true;
   $('run').onclick = toggle;
   $('reset').onclick = () => {
-    sim.reset();
+    restart();
     done = false;
     pause(true);
     frameCamera();
@@ -171,7 +223,8 @@ async function main() {
     seed++;
     setup();
   };
-  for (const el of document.querySelectorAll('select:not(#rate),input')) {
+  $('speed').oninput = labels;
+  for (const el of document.querySelectorAll('select:not(#rate):not(#drive),input:not(#speed)')) {
     el.oninput = labels;
     el.onchange = () => {
       try {

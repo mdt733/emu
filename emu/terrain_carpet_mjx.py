@@ -425,7 +425,7 @@ def sample_surface(xp,data,mocap_ids,hfield_data,points):
     return xp.max(xp.where(inside,z,-xp.inf),axis=1)
 
 def ray_surface(xp,data,mocap_ids,hfield_data,origin,rays,*,
-                prism_bottom_depth_m=None):
+                prism_bottom_depth_m=None,relief=None):
     """All four physical source tiles in one batched slant-ray program.
 
     Array axes are [world,tile,ray]. The exact three surface iterations,
@@ -447,6 +447,10 @@ def ray_surface(xp,data,mocap_ids,hfield_data,origin,rays,*,
         near=a*(1.-u-v)+b*u+c*v
         far=d*(u+v-1.)+b*(1.-v)+c*(1.-u)
         height=pos[:,:,None,2]+TILE_SIZE_Z_M*xp.where(u+v<=1.,near,far)
+        if relief is not None:
+            from .relief import surface
+            height=height+surface(xp,origin[:,None,None,0]+t*rays[:,None,:,0],
+                origin[:,None,None,1]+t*rays[:,None,:,1],relief)[0]
         t=(height-origin[:,None,None,2])/safe
     inside=(u>=0.)&(u<=1.)&(v>=0.)&(v<=1.)
     good=inside&(t>0.)&(vertical<-.05)

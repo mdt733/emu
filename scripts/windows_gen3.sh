@@ -40,8 +40,10 @@ if [[ "$mode" == view || "$mode" == audit ]]; then
     folder="$HOME/emu-data/studies/transfer-${sha:0:12}/SEND-THIS"
     test -s "$folder/EMU-transfer-audit.zip"
 else
-    "$python" -u -m scripts.gen3 run
-    folder="$HOME/emu-data/studies/gen3-${sha:0:12}/SEND-THIS"
+    "$python" -u -m scripts.gen3 "$mode"
+    suffix=""
+    if [[ "$mode" == texture ]]; then suffix=-texture; fi
+    folder="$HOME/emu-data/studies/gen3-${sha:0:12}$suffix/SEND-THIS"
     test -s "$folder/EMU-gen3-summary.zip"
 fi
 if command -v explorer.exe >/dev/null && command -v wslpath >/dev/null; then

@@ -56,21 +56,37 @@ test('mixed heights reject the grade without dropping usable depth or ignoring s
   assert.equal(flow.read([0, 0, -1], array).depth, 0);
 });
 
-test('physical patches change the actor ray and contact surface without moving ledges', async () => {
+test('heightfield samples change the actor ray and contact surface without moving ledges', async () => {
   const mj = await load();
   const field = route({ ...params, mode: 'trail', roughness: 0.024 });
   assert.deepEqual(field.tiles, route({ ...params, mode: 'trail' }).tiles);
-  const p = field.patches.find((p) => p.y < -0.2 && p.cx > 1.2);
+  const p = { cx: 1.345, y: -0.228 };
   assert.ok(p);
   const ground = field.height(p.cx, p.y);
-  assert.ok(Math.abs(ground - p.z - p.rise) < 1e-6);
-  const xml = actor.robot_xml.replace(/<geom\s+name="floor"[^>]*\/>/, field.xml);
+  const smooth = route({ ...params, mode: 'trail' });
+  assert.ok(smooth.height(p.cx, p.y) > ground);
+  assert.ok(Math.abs(field.height(1.100001, p.y) - field.height(1.099999, p.y) - params.rise) < 1e-5);
+  const xml = actor.robot_xml
+    .replace(/<geom\s+name="floor"[^>]*\/>/, field.xml)
+    .replace('<worldbody>', field.assets + '<worldbody>');
   const m = mj.MjModel.from_xml_string(xml),
     d = new mj.MjData(m);
   try {
+    field.install(m);
     mj.mj_forward(m, d);
-    const ray = actorTerrainDistance([p.cx, p.y, p.z + 0.4], [0, 0, -1], m, d, []);
-    assert.ok(Math.abs(ray - 0.4 + p.rise) < 1e-6);
+    const ray = actorTerrainDistance(
+      [p.cx, p.y, ground + 0.4],
+      [0, 0, -1],
+      m,
+      d,
+      [],
+      null,
+      field.raycast(mj, m, d),
+    );
+    assert.ok(Math.abs(ray - 0.4) < 1e-6);
+    const geom = mj.mj_name2id(m, mj.mjtObj.mjOBJ_GEOM.value, 'route_1');
+    const hit = mj.mj_rayHfield(m, d, geom, [p.cx, p.y, ground + 0.4], [0, 0, -1], null);
+    assert.ok(Math.abs(hit - 0.4) < 1e-6, String(hit));
     const foot = mj.mj_name2id(m, mj.mjtObj.mjOBJ_GEOM.value, 'r_foot_ball');
     for (let j = 0; j < 3; j++) d.qpos[j] += [p.cx, p.y, ground + 0.014][j] - d.geom_xpos[3 * foot + j];
     mj.mj_forward(m, d);
@@ -79,4 +95,14 @@ test('physical patches change the actor ray and contact surface without moving l
     d.delete();
     m.delete();
   }
+});
+
+import { guidance } from '../src/drive.js';
+test('guidance corrects cross-track error and anticipates bends', () => {
+  const command = (y, h = 0, c = () => 0) => guidance(0, y, h, c, 0.36);
+  assert.deepEqual(command(0), { vx: 0.36, yaw: 0 });
+  assert.ok(command(0.1).yaw < 0 && command(-0.1).yaw > 0);
+  assert.ok(command(0, 0, (x) => x * 0.5).yaw > 0);
+  assert.ok(command(0, 2 * Math.PI + 0.1).yaw < 0);
+  assert.ok(command(0, Math.PI).vx < 0.2);
 });
