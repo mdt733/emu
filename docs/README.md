@@ -1,11 +1,12 @@
 # EMU guide
 
-| I want to… | Start here |
+| Goal | Guide |
 |---|---|
-| Watch the trained robot or inspect its sensors | [Viewer](PLAYGROUND.md) |
-| Install dependencies, train or resume | [Installation](INSTALL.md) |
-| Understand the three stages and trace the code | [School](CORE_SKELETON.md) |
-| Check the springs, motors and sensor geometry | [Physical model](PHYSICAL_QUALITY.md) |
-| Understand the comparison with the previous robot | [Results](RESEARCH_FINDINGS.md) |
-| Verify the published policy's lineage | [Release record](RELEASE_READINESS.md) |
-| Run the checks or contribute a change | [Maintenance](MAINTENANCE.md) |
+| Drive the robot, repeat a trial or inspect a sensor | [Terrain Lab and Meadow](PLAYGROUND.md) |
+| Set up WSL, run on Linux or resume training | [Installation](INSTALL.md) |
+| Understand the motor loop, memory and teacher | [School and code map](CORE_SKELETON.md) |
+| Run the paired Gen3 experiment and read the results | [Valley](../GEN3.md) |
+| Check spring travel, motor limits and range geometry | [Physical model](PHYSICAL_QUALITY.md) |
+| Understand the earlier scores and their limits | [Gen2 qualification](RESEARCH_FINDINGS.md) |
+| Trace the approved controller to its checkpoint | [Release record](RELEASE_READINESS.md) |
+| Test a branch and publish the reviewed site | [Maintenance](MAINTENANCE.md) |

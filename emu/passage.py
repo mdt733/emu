@@ -8,7 +8,6 @@ TREATMENTS = {
     "standard": (0.25, 0.0),
     "bearing": (0.25, 1.0),
     "free": (0.0, 1.0),
-    "recover": (0.0, 2.0),
 }
 
 
@@ -74,23 +73,3 @@ def payment(xp, active, diverged, fall, dx, treatment, dense, heading_cos, comma
     routed = alignment * (0.30 * positive + 2.45 * xp.maximum(speed, 0.0))
     change = routed - positive + 2.45 * xp.minimum(speed, 0.0)
     return cost, xp.where(valid & (enabled > 0), change, 0.0)
-
-
-def recovery_credit(
-    xp, history, active, terminal, x, dx, heading, command, clean, supported
-):
-    """Hold 70% of forward earnings for 400 ms. Never expose the queue to the actor."""
-    speed = xp.clip(dx / (CONTROL_DT * xp.maximum(0.20, command)), 0.0, 1.0)
-    held = 0.70 * 2.45 * xp.clip(heading, 0.0, 1.0) * speed
-    due, origin, _ = history[:, 0, :].T
-    sample = xp.stack((held, x, (clean & supported).astype(history.dtype)), axis=-1)
-    queue = xp.concatenate((history[:, 1:, :], sample[:, None, :]), axis=1)
-    valid = active & ~terminal
-    recovered = clean & (x >= origin + 0.04) & (queue[:, :, 2].sum(axis=1) >= 6)
-    released = xp.where(valid & recovered, due, 0.0)
-    # Cancel the entire forward component on terminal frames, including
-    # the immediate 30%. No change to negative progress or ordinary tasks.
-    debit = xp.where(terminal, 2.45 * xp.clip(heading, 0.0, 1.0) * speed, held)
-    return xp.where(valid[:, None, None], queue, 0.0), xp.where(
-        active, released - debit, 0.0
-    )

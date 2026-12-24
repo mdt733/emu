@@ -1,3 +1,4 @@
+import { parsePolicy } from './policy.js';
 // Static-site bootstrap. No backend and no cross-origin policy fetches.
 export function parseShowcaseManifest(value) {
   if (!value || value.schema !== 1 || value.mode !== 'showcase') {
@@ -38,7 +39,7 @@ export function isViewerConfig(value) {
 
 export async function readShowcaseManifest(response) {
   if (!isJsonResponse(response)) {
-    throw new Error('Static showcase.json missing or not JSON. Run: python scripts/prepare_showcase.py && emu viewer-build. Verify emu/viewer_src/dist/showcase.json exists.');
+    throw new Error('Static showcase.json missing or not JSON. Run: python scripts/prepare_showcase.py --policy showcase/champion.emupolicy && npm run build --prefix emu/viewer_src. Verify emu/viewer_src/dist/showcase.json exists.');
   }
   let value;
   try {
@@ -55,4 +56,32 @@ export function assertShowcasePolicyResponse(response) {
   if (mime.includes('text/html')) {
     throw new Error('Bundled .emupolicy file is missing; preview server returned HTML. Rebuild the showcase and check emu/viewer_src/dist/policies/champion.emupolicy.');
   }
+}
+
+// Pages reads just the reviewed artifact. The separate workstation build
+// uses the local server explicitly and never falls back to another actor.
+export async function loadLabActors(local, base, get = fetch) {
+  const request = (path) => get(new URL(path, base), { cache: 'no-store' });
+  if (local) {
+    const response = await request('actors.json');
+    if (!isJsonResponse(response)) throw Error('Local policy server unavailable');
+    const actors = await response.json();
+    if (!Array.isArray(actors) || !actors.length) throw Error('No local policies found');
+    return { actors };
+  }
+  const manifest = await readShowcaseManifest(await request('showcase.json'));
+  if (!manifest.trained || manifest.policy !== 'policies/champion.emupolicy') {
+    throw Error('Expected the reviewed champion');
+  }
+  const response = await request(manifest.policy);
+  assertShowcasePolicyResponse(response);
+  const actor = parsePolicy(await response.text());
+  if (actor.source?.run_name !== manifest.label || !(actor.source.step > 0)) {
+    throw Error('The published policy does not match the release manifest');
+  }
+  return { actors: [actor], manifest };
+}
+
+export function actorName(actor) {
+  return actor.gen3?.name || actor.source.run_name.replace(/^coach-/, 'Coach-');
 }

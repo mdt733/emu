@@ -1,51 +1,42 @@
-# EMU · A little robot learning to walk
+# EMU · Learning to walk on uneven ground
 
-**Research branch** · [Gen3 · Free-736, Terrain Lab and the higher ledge study](GEN3.md)
+EMU is a simulated biped with six servos, spring-loaded knees and two round feet. Its hips stand 40 cm above the ground. When the left foot meets a ledge before the right, can the robot adjust its next stride and keep following you?
 
-EMU is a simulated biped with a 40 cm hip height, six servos and two small round feet. It has to keep moving to balance. What happens when one foot lands higher than expected, the ground tilts sideways, or a push arrives halfway through a step?
+[Open the published playground](https://mdt733.github.io/emu/) · [Try Terrain Lab locally](#watch-first) · [Train a learner](docs/INSTALL.md) · [Explore the code](docs/README.md)
 
-![EMU senses the ground, chooses six motor commands and learns from the resulting motion](docs/images/emu-architecture.svg)
+![Coach-735 approaching a curved step on the woodland trail in Terrain Lab](docs/terrain-lab.webp)
 
-**Gen2** includes the trained **Coach-735** policy, the robot model it learned on and a school for training another robot from scratch. MuJoCo runs the physics. JAX and MJX run thousands of simulated worlds in parallel during training. The browser runs the trained policy locally.
+**Published robot · Coach-735.** This checkout includes the approved Gen2 controller and the physical model it learned on. The [release record](docs/RELEASE_READINESS.md) identifies the exact weights. The hosted site updates separately.
 
-[Watch EMU](docs/PLAYGROUND.md) · [Install](docs/INSTALL.md) · [How the school works](docs/CORE_SKELETON.md) · [Results and limitations](docs/RESEARCH_FINDINGS.md)
+**Current research · Gen3 Valley.** Two new learners start from the same random weights. Both practise on textured trails with irregular steps. One also learns on increasingly difficult banks. The [study guide](GEN3.md) explains how we test whether that helps on unfamiliar ground. No Gen3 winner has been selected.
 
 ## Watch first
 
-With Git, Python 3.10+ and Node 24 installed, run these commands from a fresh checkout. This path needs no GPU or Python machine learning packages.
+For a local preview of the proposed Pages site, use Python 3.10+ and Node 24 in this checkout. The browser runs MuJoCo and the neural network locally. This preview needs no GPU training environment.
 
 ```bash
-python3 scripts/prepare_showcase.py --policy showcase/champion.emupolicy
+python3 scripts/prepare_showcase.py --policy showcase/champion.emupolicy --source-commit "$(git rev-parse HEAD)"
 npm ci --prefix emu/viewer_src
-npm run dev --prefix emu/viewer_src -- --host 127.0.0.1
+npm run build --prefix emu/viewer_src
+python3 -m http.server 8767 --bind 127.0.0.1 --directory emu/viewer_src/dist
 ```
 
-Open the local address Vite prints. Try the Meadow, then pick a step-up scene and vary the height. Watch where the second foot lands and which way the robot walks afterwards.
+Open [Terrain Lab](http://127.0.0.1:8767/) and press **Walk**. Drag the stick or use WASD to take over. Try the same numbered trial with **Straight** and **Follow path**. The latter supplies steering from the simulated position. The unassisted exams give a better measure of the robot’s own control.
 
-## What changed
+Use the [viewer guide](docs/PLAYGROUND.md) to load local graduates, inspect sensors or repeat a difficult approach.
 
-On four previously unseen uneven routes, Gen2 stayed upright in **373 of 384 trials**. The earlier robot survived 185. Staying upright was only part of the problem.
+## How we judge a walk
 
-| Simulation test | Previous H40 | Gen2 |
-|---|---:|---:|
-| Broad missions passed | 1,383 / 2,048 | 1,712 / 2,048 |
-| Uneven routes finished under control | 54 / 384 | 99 / 384 |
-| In-lane 40 mm climbs | 0 / 128 | 95 / 128 |
-| In-lane 60 mm climbs | 0 / 128 | 27 / 128 |
-| In-lane 80 mm climbs | 0 / 128 | 0 / 128 |
+Getting the torso over an edge is easy to mistake for a climb. The Gen3 examiner looks for both feet on top, continued upright motion and survival through the rest of the walk. A sideways detour is allowed. We also measure turning, speed control, stopping, recovery and effort.
 
-The new robot has longer-travel knee springs. These results compare complete simulated systems. **Lateral drift remains the largest obstacle on uneven ground.** On 260 trials Gen2 met every finish condition except the 75 cm lateral limit. The 80 mm goal remains open.
+In its [original qualification](docs/RESEARCH_FINDINGS.md), Coach-735 stayed upright on 373 of 384 uneven routes and finished 99 under the old lane rule. It completed zero of 128 in-lane 80 mm climbs. Gen3 uses different tests. To compare generations, run them on the same starts under the same scoring rules.
 
-## Train one learner
+## Inside the school
 
-After [GPU setup](docs/INSTALL.md), use a clean checkout and run the commands below. The first prints the three resolved configurations. The second starts training and automatically compares the graduate with the published policy.
+[The training guide](docs/CORE_SKELETON.md) follows the observations, the six motor commands and the feedback that changes the policy. MuJoCo simulates the robot. JAX and MJX let PPO collect experience in thousands of parallel worlds.
 
-```bash
-source .venv/bin/activate
-python -m scripts.school plan
-python -m scripts.school run
-```
+- [Gen3 Valley](GEN3.md) tests recurrent memory and terrain practice in a paired overnight study.
+- [Gen2 reproduction](docs/INSTALL.md#gen2-training) trains one learner through balance, replay and targeted coaching.
+- [Checks and release review](docs/MAINTENANCE.md) cover local builds, validation and manual deployment.
 
-One learner progresses through balance and locomotion, replay of successful climbs, then targeted practice on mixed terrain. The repository includes the [demonstration data](school/targeted-climbs-v1.npz). No previous training directory is needed. The default run uses 4,096 worlds and 193,462,272 environment steps. A new run never overwrites the published actor.
-
-[Code map](docs/README.md) · [Physical model](docs/PHYSICAL_QUALITY.md) · [Release record](docs/RELEASE_READINESS.md) · [Checks and contributions](docs/MAINTENANCE.md)
+All reported results are simulations. [Robot and sensor assumptions](docs/PHYSICAL_QUALITY.md) matter when interpreting them.

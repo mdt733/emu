@@ -1,8 +1,19 @@
-# The Gen2 school
+# How EMU learns
 
 The same policy balances, steers, climbs and recovers. A teacher chooses what to practise. During an exam, the teacher has no control over the robot.
 
-## One training run
+![From sensor readings to motor actions and training feedback](images/emu-architecture.svg)
+
+## Gen3 · A walk through the loop
+
+Every 20 ms the controller receives another 90-value observation. Four frames form the 360 inputs. The [Gen3 actor](../emu/gen3.py) also updates a 32-value recurrent state from the newest frame. It combines that memory with the first hidden layer and outputs six motor actions. Resetting the robot clears the memory. Rolling the terrain forward does not.
+
+1. The [environment](../emu/environment.py) simulates contacts, delayed range readings and motion. An integrated heading error uses commands and inertial measurements. The actor receives no ground map.
+2. The [passage teacher](../emu/passage.py) samples rises, drops and clear stretches. [Ledge geometry](../emu/edges.py) locates each lip at each foot. [Surface relief](../emu/relief.py) adjusts the local contacts.
+3. [PPO](../emu/ppo.py) updates the policy from batches of experience. The [study runner](../scripts/gen3.py) adjusts the next lesson from attempts and supported walks. Uphill and downhill levels can diverge.
+4. [Matched exams](../GEN3.md#held-out-walks) run separately. [Browser inference](../emu/viewer_src/src/long.js) uses the same recurrent equations. The winding viewer trail provides a separate transfer check.
+
+## Gen2 · Reproducing Coach-735
 
 [The runner](../scripts/school.py) trains one seed through three stages. Each update collects 32 frames from 4,096 worlds. A stage hands its weights, optimizer, observation statistics and curriculum state to the next. The checkpoint and its exported policy receive separate hashes.
 
@@ -32,7 +43,7 @@ A practice episode can earn its assigned milestone bonus once. Each milestone ge
 
 The six practice heights are 28, 40, 48, 56, 64 and 80 mm. Five speed commands range from 0.10 to 0.45 m/s. Separately, a quarter of eligible ordinary births mix slopes with signed changes in ground height. This selection excludes reserved reference, clean, cross-stair and Academy worlds.
 
-## Where to read the code
+## Gen2 code map
 
 | Question | Source |
 |---|---|

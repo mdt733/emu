@@ -1,13 +1,13 @@
-# EMU Gen2 handover
+# EMU · Release handover
 
-The current reference is [Coach-735](showcase/champion.emupolicy) on the long-spring H40. Start with [the guide](docs/README.md) and [the release record](docs/RELEASE_READINESS.md).
+[Coach-735](showcase/champion.emupolicy) is the approved control. [Valley](GEN3.md) is the current experiment. The [woodland viewer](docs/PLAYGROUND.md) can be released independently of a change of robot.
 
-Run `python -m scripts.school plan` to inspect the three stages. Run `python -m scripts.school run` to train a new seed-735 learner and compare it with the reference. The original campaign checkpoints are unnecessary. Repeating the command on the same commit reuses verified work.
+## When the training PC finishes
 
-## Open questions
+1. Retain the whole `gen3-8e4284aa1091-valley` study directory. Check the verified step count and both learner names in the summary ZIP.
+2. Compare the two graduates with Coach on identical starts. Report gained and lost finishes, unsupported landings, turns, stops, recovery, speed error and effort. Check all six terrain panels. Review failures as well as the best replay.
+3. Use the same numbered trials in Terrain Lab with **Straight** selected. Inspect both feet and the following strides. Compare short and long approaches before attributing a difference to memory.
+4. Freeze the proposed checkpoint and repeat on fresh courses. Distinguish the performance of one actor from evidence across training seeds.
+5. Follow the [release checklist](docs/MAINTENANCE.md#changing-the-robot). The Pages build still uses the approved feedforward policy. A local recurrent bundle alone is insufficient for release.
 
-1. Does the consolidated school reproduce the broad and uneven-ground results across multiple seeds? Record individual graduates and the spread across seeds.
-2. Can the robot regain its line after a disturbance while keeping its pace? The reference lost 260 controlled finishes to drift alone.
-3. Can it clear 80 mm and walk away reliably? The reference has zero in-lane successes in 128 attempts.
-
-Keep the benchmark and published policy frozen while investigating these questions. The [historical runner](https://github.com/mdt733/emu/tree/8781b550084fe9509d0d3e85649dfea071a6a5e7) preserves the earlier studies and original qualification.
+The [pre-cleanup tree](https://github.com/mdt733/emu/tree/1e8ba1bf182956c1927afbbec68118d6fbeec9ae) retains the historical launchers, transfer study and GPU diagnostics.

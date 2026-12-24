@@ -220,6 +220,18 @@
       font: 12px monospace;
       white-space: pre-line;
     }
+    #release { margin: 10px 0 18px; font-size: 12px; }
+    #release a { color: #98f3d7; text-underline-offset: 3px; margin-right: 10px; }
+    button:disabled { opacity: .55; cursor: wait; }
+    @media (max-width: 500px) {
+      #inputs { font-size: 10px; bottom: 78px; right: 8px; }
+      #pad { width: 96px; left: 10px; bottom: 78px; }
+      footer { gap: 4px; }
+      footer div { min-width: 0; font-size: 10px; }
+      strong { font-size: 12px; white-space: nowrap; }
+      header span { padding: 7px; font-size: 12px; overflow-wrap: anywhere; }
+      header span:first-child { max-width: 72%; }
+    }
   </style>
   <main>
     <canvas id="view"></canvas>
@@ -239,9 +251,9 @@
     </footer>
   </main>
   <aside>
-    <small>FIELD TESTS &nbsp; / &nbsp; 03</small>
+    <small>EMU &nbsp; / &nbsp; H40</small>
     <h1>Terrain Lab</h1>
-    <section><button id="run">Walk</button><button id="reset">↺ Reset</button></section>
+    <section><button id="run" disabled>Walk</button><button id="reset" disabled>↺ Reset</button></section>
     <label
       >Steering<select id="drive">
         <option value="auto">Follow path · assisted</option>
@@ -249,7 +261,11 @@
         <option value="manual">Manual · stick / WASD</option>
       </select></label
     >
-    <p>Drag the stick or use WASD to take over. Release to request a stop.</p>
+    <p>Follow path steers for you. Drag the stick or use WASD to take over. Release to request a stop.</p>
+    <nav id="release" hidden>
+      <a id="meadow" href="./meadow.html">Meadow inspector</a>
+      <a id="source" hidden></a>
+    </nav>
     <label>Robot<select id="actor"></select></label>
     <label
       >Course<select id="mode">

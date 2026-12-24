@@ -190,7 +190,7 @@ def build() -> int:
             'lockfile before distributing this Git checkout.'
         )
     subprocess.check_call(['npm', 'ci', '--no-audit', '--no-fund'], cwd=src)
-    subprocess.check_call(['npm', 'run', 'build'], cwd=src)
+    subprocess.check_call(['npm', 'run', 'build', '--', '--mode', 'inspector'], cwd=src)
     dist = src / 'dist'
     # This single package-owned source is never regenerated from a mirror.
     packaged = Path(__file__).resolve().parent / 'webviewer_dist'

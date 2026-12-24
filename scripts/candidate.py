@@ -1,4 +1,4 @@
-"""Preserve the Round 4 finalist and read only its inference arrays."""
+"""Serve local Valley graduates, the optional Free-736 comparison and Coach."""
 
 import hashlib
 import itertools
@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 REVISION = "102a3d2a77b00439ac9831ab5c94cce559fcf06a"
+VALLEY = "8e4284aa109105b76ef8795171c54703437b66cb"
 NAME = "free-736"
 STEPS = 178257920
 
@@ -123,6 +124,28 @@ def browser_bundle(path, *, original=False):
     return bundle
 
 
+def valley_actors(studies, revision):
+    """Read only completed pairs from this checkout and the pinned Windows study."""
+    from scripts.gen3 import ROSTER
+
+    for sha in dict.fromkeys((revision, VALLEY)):
+        study = studies / f"gen3-{sha[:12]}-valley"
+        report = study / "results.json"
+        if not report.is_file():
+            continue
+        info = json.loads(report.read_text())
+        if info["revision"] != sha or info["smoke"] or info["names"] != list(ROSTER):
+            continue
+        for name in ROSTER:
+            path = study / (name + ".npz")
+            if path.is_file():
+                actor = browser_bundle(path)
+                if actor["gen3"]["name"] != name:
+                    raise ValueError(f"Unexpected actor in {path}")
+                actor["gen3"]["name"] += " · " + sha[:7]
+                yield actor
+
+
 def main():
     import functools
     import http.server
@@ -135,36 +158,11 @@ def main():
 
     src = ROOT / "emu/viewer_src"
     dist = src / "dist-gen3"
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    actors = list(valley_actors(Path.home() / "emu-data/studies", revision))
     saved = preserve()
-    actors = []
     if saved:
         actors.append(browser_bundle(saved, original=True))
-    else:
-        print(
-            f"Free-736 unavailable. Expected ~/emu-data/studies/gen3-{REVISION[:12]}/free-736.npz. Showing available models only."
-        )
-    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    previous = "c97363d5e1efb64d826e701bb1ca765f53572ee0"
-    for sha, suffix in [
-        (previous, ""),
-        ("e77cece2c51c36f449c64058927de0d1ef7f3af9", "-texture"),
-        ("41a6a887e0cb79bf7d2baa894e069af528e3ac98", "-valley"),
-        ("8e4284aa109105b76ef8795171c54703437b66cb", "-valley"),
-        (revision, "-valley"),
-        (revision, "-texture"),
-        (revision, "-recovery"),
-        (revision, ""),
-    ]:
-        study = Path.home() / "emu-data/studies" / f"gen3-{sha[:12]}{suffix}"
-        if (study / "results.json").exists():
-            info = json.loads((study / "results.json").read_text())
-            if info["revision"] == sha and not info["smoke"]:
-                for name in info["names"]:
-                    path = study / (name + ".npz")
-                    if path.exists():
-                        actor = browser_bundle(path)
-                        actor["gen3"]["name"] += suffix + " · " + sha[:7]
-                        actors.append(actor)
     actors.append(json.loads(BASE.read_text()))
     payload = json.dumps(actors, allow_nan=False, separators=(",", ":")).encode()
 

@@ -1,4 +1,4 @@
-# Gen2 release record
+# Approved robot · Gen2 Coach-735
 
 **Policy selected by the project owner after reviewing the general locomotion results.** Coach-735 becomes the reference for subsequent work. The original automatic recommendation was to hold main because the 80 mm criterion failed. We retain that recommendation in [the benchmark](../showcase/benchmark.json) alongside the human decision.
 
@@ -20,3 +20,7 @@ The [approval](../showcase/release_approval.json) records the training receipt's
 Keep a candidate frozen before evaluating it. Compare against the released actor with matched terrain and starting conditions. Publish losses as well as gains. Record hardware changes. A regression run using known courses is useful for finding breakage. Reserve fresh courses for independent qualification.
 
 Source changes and [GitHub Pages deployment](../.github/workflows/emu-playground.yml) are separate operations. The Pages workflow verifies the approved artifact and built site and runs only by manual dispatch on main.
+
+## Viewer changes
+
+A viewer build identifies its source revision separately from the training revision above. Previewing Terrain Lab with this policy preserves the approved bytes. The [release checklist](MAINTENANCE.md) covers an actor change and a manual Pages deployment separately.

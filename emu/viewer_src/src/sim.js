@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import loadMujoco from '@mujoco/mujoco';
-import { PolicyRunner } from './policy.js';
+import { createRunner } from './long.js';
 import { ArrayFlowObserver, TerrainActorObserver, depthProbeRays, depthGridRays, readDepthProbe, footSphereHit, terrainActorRays } from './sensor.js';
 import { trialSettings, chasePose, smoothHeading, smoothFactor, sampleEpisodeCadence, measuredAttitude, sampleShove, expectedShoveRate, clearanceAboveSupport } from './sim-math.js';
 import { joystickToCommands, nextYawCommand } from './controls.js';
@@ -54,7 +54,7 @@ export class EmuBrowserSim {
     this.bundle = bundle;
     this.mujoco = mujoco;
     this.sensorLab=Boolean(bundle.sensor_lab);
-    this.policy = this.sensorLab ? null : new PolicyRunner(bundle);
+    this.policy = this.sensorLab ? null : createRunner(bundle);
     this.model = null;
     this.data = null;
     this.mjvOption = new mujoco.MjvOption();
@@ -853,7 +853,7 @@ export class EmuBrowserSim {
 
   replacePolicy(next) {
     if (!this.canSwapPolicy(next)) throw new Error('Model/control contract changed; reload simulation');
-    const newActor = new PolicyRunner(next); // validation before changing state
+    const newActor = createRunner(next); // validation before changing state
     this.bundle = next;
     this.policy = newActor;
     this.reset(); // clean comparison, not a fictitious uninterrupted rollout

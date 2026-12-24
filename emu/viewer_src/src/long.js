@@ -64,3 +64,8 @@ export class LongRunner extends PolicyRunner {
     return this.action;
   }
 }
+
+// Terrain Lab and the inspector must select the same controller for a bundle.
+export function createRunner(bundle) {
+  return bundle.gen3 ? new LongRunner(bundle) : new PolicyRunner(bundle);
+}

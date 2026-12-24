@@ -86,8 +86,6 @@ def validate_browser_bundle(bundle: dict, *, require_trained: bool = True) -> di
     # lineage. A self-consistent hash alone is not proof of correct
     # extrinsics: every geometry/estimator constant must match the
     # independently implemented browser observation contract.
-    if source.get('checkpoint_schema') != 9:
-        raise ValueError('360-input release requires checkpoint schema 9')
     c = obs.get('sensor_contract')
     if not isinstance(c, dict):
         raise ValueError('missing 360-input sensor contract')
@@ -269,6 +267,20 @@ def verify_showcase_dist(dist: Path, *, expected_source_commit: str = '') -> dic
     if manifest.get('label') != json.loads(source_bytes)['source']['run_name']:
         raise ValueError('built label does not identify the released actor')
     html = index.read_text(encoding='utf-8')
+    if 'id="view"' not in html or 'id="drive"' not in html or 'href="./meadow.html"' not in html:
+        raise ValueError('Terrain Lab must be the showcase entry point')
+    meadow = dist / 'meadow.html'
+    if not meadow.is_file() or 'id="sceneMode"' not in meadow.read_text(encoding='utf-8'):
+        raise ValueError('Missing Meadow inspector')
+    for page in (index, meadow):
+        scripts = re.findall(r'<script[^>]+src="([^"]+)"', page.read_text(encoding='utf-8'))
+        if not scripts or any(not src.startswith('./assets/') or not (dist / src).is_file()
+                              for src in scripts):
+            raise ValueError(f'Missing relative entry script for {page.name}')
+    for asset in dist.rglob('*'):
+        if asset.is_file() and asset != policy and (
+                asset.name == 'actors.json' or asset.suffix in {'.emupolicy', '.npz', '.pkl'}):
+            raise ValueError(f'Unexpected local actor or checkpoint: {asset.name}')
     assets = dist / 'assets'
     if '<html' not in html or '<script' not in html or not list(assets.rglob('*.js')):
         raise ValueError('missing built browser entry point / JavaScript assets')

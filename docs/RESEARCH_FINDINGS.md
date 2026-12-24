@@ -44,6 +44,10 @@ Each height has 128 trials across four reset blocks, four approach distances, tw
 
 The general checks passed. The 80 mm goal requires at least 64 in-lane successes with successes in all four blocks. That goal remains open. The [recorded verdict](../showcase/benchmark.json) is unchanged.
 
+## Comparing against Gen3
+
+The historical figures above use the original lane rule. The [Valley examiner](../GEN3.md#held-out-walks) accepts a wide detour and separately measures heading, motion after landing and supported contacts. Use Coach’s new rows in the same archive for comparisons. A historical in-lane count and a current walk-away count have different denominators and acceptance criteria.
+
 ## What to test next
 
 Measure lateral error per metre alongside forward progress, signed cross-slope and heading. Separate drift during a detour from failure to regain the requested direction. Report survival and pace so that standing still cannot improve the result. Keep the published routes as regression tests and reserve fresh terrain for claims about generalisation.

@@ -117,15 +117,17 @@ fi
 [[ -f "$DEST/emu/viewer_src/package-lock.json" ]] ||
   die 'Locked npm dependencies are missing.'
 
-say 'Preparing the Gen2 Coach-735 actor (Python standard library only).'
-python3 "$DEST/scripts/prepare_showcase.py" --policy "$DEST/showcase/champion.emupolicy"
+say 'Preparing the reviewed public actor (Python standard library only).'
+python3 "$DEST/scripts/prepare_showcase.py" --policy "$DEST/showcase/champion.emupolicy" --source-commit "$(git -C "$DEST" rev-parse HEAD)"
 say 'Installing browser-only Node dependencies.'
 npm ci --prefix "$DEST/emu/viewer_src" --no-audit --no-fund
-say 'Running viewer tests.'
+say 'Testing and building the Pages preview.'
 npm test --prefix "$DEST/emu/viewer_src"
+npm run build --prefix "$DEST/emu/viewer_src"
+python3 "$DEST/scripts/verify_showcase_release.py" --verify-dist --expect-source-commit "$(git -C "$DEST" rev-parse HEAD)"
 say "Everything stays in Ubuntu at $DEST"
 say 'Open http://127.0.0.1:8767/ in Windows Chrome/Edge.'
 if ((!LAUNCH)); then exit 0; fi
 say 'Starting viewer; Ctrl+C stops it.'
 cd "$DEST"
-npm run dev --prefix emu/viewer_src -- --host 127.0.0.1 --port 8767 --strictPort
+exec python3 -m http.server 8767 --bind 127.0.0.1 --directory emu/viewer_src/dist

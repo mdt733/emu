@@ -36,14 +36,14 @@ MARKDOWN_LINK = re.compile(r'!?\[[^\]]*\]\(([^)]+)\)')
 OWNED_BACKEND: dict[str, tuple[str, ...]] = {
     "commands": ("__init__", "cli", "run", "training_config"),
     "physics": ("contracts", "tof_geometry", "physical_variants", "environment", "terrain_carpet_mjx",
-                "carpet_prism_mjx", "domain_randomization", "directional"),
+                "carpet_prism_mjx", "edges", "relief", "domain_randomization", "directional"),
     "learning": ("training", "ppo", "rewards", "curriculum",
                  "capability_focus", "capability_field", "training_health",
                  "developmental_school", "step_goal"),
     "state_and_exams": ("checkpoint_io", "results", "console_dashboard", "evaluation", "prism_exam", "physical_capability_exam", "step_autopsy"),
     "delivery": ("policy_export", "viewer_server", "capability_viewer"),
     "diagnostics": ("doctor", "initial_audit", "robot_weight"),
-    "school": ("school", "gen3", "transfer_school", "movement_search", "adaptive_scaffold", "scaffold_school", "scaffold_guard", "scaffold_transfer", "live_skill_ledger", "live_skill_observer", "live_skill_reference", "live_skill_stairs", "live_skill_uphill", "live_skill_uphill_review", "live_skill_teacher", "live_skill_uphill_teacher"),
+    "school": ("school", "gen3", "passage", "transfer_school", "movement_search", "adaptive_scaffold", "scaffold_school", "scaffold_guard", "scaffold_transfer", "live_skill_ledger", "live_skill_observer", "live_skill_reference", "live_skill_stairs", "live_skill_uphill", "live_skill_uphill_review", "live_skill_teacher", "live_skill_uphill_teacher"),
     "qualification": ("gen2", "crossing_exam", "trails"),
 }
 RETIRED_BACKEND = frozenset((

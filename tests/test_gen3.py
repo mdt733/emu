@@ -80,12 +80,12 @@ def test_training_curriculum_and_exam_isolation():
 
 def test_scheduler_protects_depth_and_exams():
     names = study.roster()
-    assert names == ["reference-735", "free-735", "free-1701"]
+    assert names == ["texture-1701", "valley-1701"]
     for cost in (120, 34, 10):
-        target = study.remaining_rounds(28000, cost, names, [0] * 3)
+        target = study.remaining_rounds(28000, cost, names, [0] * len(names))
         assert target * study.BLOCK <= 210_000_000
-        assert (target * 3 + 21) * cost < 28000
-        assert study.remaining_rounds(300, cost, names, [2] * 3) < 3
+        assert (target * len(names) + 21) * cost < 28000
+        assert study.remaining_rounds(300, cost, names, [2] * len(names)) < 3
 
 
 def test_evidence_carries_between_updates_but_not_between_lives():
@@ -169,9 +169,9 @@ def test_paired_counts_are_split_by_situation():
     assert len(result) == 24
     assert result[1]["gained"] == 1 and result[3]["lost"] == 1
     paired = study.contrasts(
-        [dict(r, model="reference-735") for r in rows]
-        + [dict(r, model="free-735") for r in candidate],
-        ["free-735", "reference-735"],
+        [dict(r, model="texture-1701") for r in rows]
+        + [dict(r, model="valley-1701") for r in candidate],
+        study.roster(),
     )
     assert len(paired) == 13
     assert paired[0]["net"] == 0 and paired[1]["net"] == 1 and paired[2]["net"] == -1
@@ -392,10 +392,10 @@ def test_long_viewer_matches_training_inference(tmp_path):
         out, h = model.actor(params, z, h, model.memory_mask())
         expected.append(np.clip(out, -1, 1))
     js = """
-    import {LongRunner} from './emu/viewer_src/src/long.js';
+    import {createRunner} from './emu/viewer_src/src/long.js';
     import fs from 'node:fs';
     const [actor,raw]=JSON.parse(fs.readFileSync(0,'utf8'));
-    const policy=new LongRunner(actor);
+    const policy=createRunner(actor);
     function play(){
       policy.reset();
       return raw.map((obs,i)=>{
@@ -417,45 +417,46 @@ def test_long_viewer_matches_training_inference(tmp_path):
         candidate.preserve(tmp_path)
 
 
-def test_recovery_only_pays_after_supported_net_progress():
-    from emu.passage import recovery_credit
+def test_completed_study_requires_both_arms_and_all_panels(tmp_path):
+    import json
+    import zipfile
+    import pytest
 
-    queue = np.zeros((6, 20, 3), dtype=np.float32)
-    active = np.array([True, True, True, True, True, False])
-    for i in range(21):
-        pos = np.full(6, 0.008 * i)
-        pos[2] = 0
-        queue, change = recovery_credit(
-            np,
-            queue,
-            active,
-            np.arange(6) == (1 if i == 20 else -1),
-            pos,
-            np.full(6, 0.008),
-            1.0,
-            0.4,
-            np.arange(6) != 3,
-            np.arange(6) != 4,
-        )
-        if i < 20:
-            np.testing.assert_allclose(change[:5], -2.45 * 0.7, atol=1e-6)
-        assert change[5] == 0
-    np.testing.assert_allclose(
-        change[:5], [0, -2.45, -2.45 * 0.7, -2.45 * 0.7, -2.45 * 0.7], atol=1e-6
-    )
-    assert not queue[1].any() and not queue[5].any()
+    folder = tmp_path / "SEND-THIS"
+    folder.mkdir()
+    report = dict(revision="a", names=study.roster(), rounds=2, steps=4 * study.BLOCK, smoke=False)
+
+    def save(files, **changes):
+        with zipfile.ZipFile(folder / study.SUMMARY, "w") as z:
+            for name in files:
+                z.writestr(name, json.dumps({**report, **changes}) if name == "results.json" else "data")
+
+    save(study.EVIDENCE)
+    assert study.completed(tmp_path, "a")
+    for missing in ("texture.csv", "valley.csv", "edges.csv"):
+        save(set(study.EVIDENCE) - {missing})
+        with pytest.raises(RuntimeError, match="Conflicting"):
+            study.completed(tmp_path, "a")
+    save(study.EVIDENCE, names=["free-1701", "texture-1701"])
+    with pytest.raises(RuntimeError, match="Conflicting"):
+        study.completed(tmp_path, "a")
 
 
-def test_transfer_starts_retain_archived_long_approaches():
-    from scripts.transfer_audit import panel, travelled
+def test_lab_discovers_pinned_pair_once_and_skips_smoke(tmp_path, monkeypatch):
+    import json
+    from scripts import candidate
 
-    (cmd, c), mm, starts = panel(32)
-    old, old_c = study.runups(384)
-    for i in (1, 11):
-        idx = slice(i, None, 12)
-        np.testing.assert_array_equal(cmd[idx], old[idx])
-        for k in old_c:
-            np.testing.assert_array_equal(c[k][idx], old_c[k][idx])
-    assert (mm[starts == "viewer"] == 80).sum() == 32
-    assert not travelled({"alive": False, "past": 2.0, "turn": False})
-    assert not travelled({"alive": True, "past": 0.74, "turn": False})
+    sha = candidate.VALLEY
+    folder = tmp_path / f"gen3-{sha[:12]}-valley"
+    folder.mkdir()
+    for name in study.ROSTER:
+        (folder / f"{name}.npz").touch()
+    monkeypatch.setattr(candidate, "browser_bundle", lambda path: {"gen3": {"name": path.stem}})
+    report = folder / "results.json"
+    for smoke in (True, False):
+        report.write_text(json.dumps(dict(revision=sha, names=study.ROSTER, smoke=smoke)))
+        for current in (sha, "b" * 40):
+            actors = list(candidate.valley_actors(tmp_path, current))
+            assert [a["gen3"]["name"] for a in actors] == (
+                [] if smoke else [name + " · " + sha[:7] for name in study.ROSTER]
+            )

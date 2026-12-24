@@ -1,9 +1,9 @@
+import { loadLabActors, actorName } from './showcase.js';
 import { guidance, stick } from './drive.js';
 import { woodland, woodlandFog } from './woodland.js';
 
 import { EmuBrowserSim } from './sim.js';
-import { PolicyRunner } from './policy.js';
-import { LongRunner } from './long.js';
+import { createRunner } from './long.js';
 import { route, scenery, disposeScenery } from './course.js';
 
 const $ = (id) => document.getElementById(id),
@@ -134,7 +134,7 @@ function setup() {
     },
   };
   sim.bundle = bundle;
-  sim.policy = actor.gen3 ? new LongRunner(bundle) : new PolicyRunner(bundle);
+  sim.policy = createRunner(bundle);
   sim.routeField = field;
   sim.routePilot = drive;
   sim.routeHeight = field.height;
@@ -151,11 +151,10 @@ function setup() {
   sim.scene.add(plants);
   setDetails();
   sim.setAppearance({ grid: false, trail: false });
-  $('name').textContent = actor.gen3?.name || 'Coach-735';
-  $('info').textContent =
-    (actor.gen3 ? 'Long GRU · ' + (actor.gen3.steps / 1e6).toFixed(1) + 'M steps' : 'Main · Feedforward') +
-    ' · Seed ' +
-    seed;
+  $('name').textContent = actorName(actor);
+  const steps = actor.gen3?.steps ?? actor.source.step;
+  const architecture = actor.gen3 ? 'Long GRU' : 'Feedforward';
+  $('info').textContent = [architecture, steps.toLocaleString('en-AU') + ' steps', 'Trail seed ' + seed].join(' · ');
   frameCamera();
   done = false;
   pause(true);
@@ -248,10 +247,20 @@ function fail(e) {
 }
 async function main() {
   for (let i = 0; i < 32; i++) $('trial').add(new Option('Trial ' + (i + 1), i));
-  const response = await fetch('actors.json');
-  if (!response.ok) throw Error('Could not read local policies');
-  actors = await response.json();
-  actors.forEach((a, i) => $('actor').add(new Option(a.gen3?.name || 'Coach-735 · Main', i)));
+  const loaded = await loadLabActors(import.meta.env.EMU_LOCAL_ACTORS, document.baseURI);
+  actors = loaded.actors;
+  actors.forEach((a, i) => $('actor').add(new Option(actorName(a), i)));
+  $('actor').parentElement.hidden = actors.length === 1;
+  if (loaded.manifest) {
+    const { source_commit, source_url } = loaded.manifest;
+    $('release').hidden = false;
+    $('meadow').href = import.meta.env.DEV ? './index.html' : './meadow.html';
+    if (source_url) {
+      $('source').hidden = false;
+      $('source').href = source_url + (source_commit ? '/tree/' + source_commit : '');
+      $('source').textContent = 'Source ' + source_commit.slice(0, 8);
+    }
+  }
   sim = await EmuBrowserSim.create($('view'), actors[0], 'flat');
   atmosphere = woodland(sim);
   $('details').onclick = () => {
@@ -263,6 +272,7 @@ async function main() {
   });
   setup();
   $('note').hidden = true;
+  $('run').disabled = $('reset').disabled = false;
   $('run').onclick = toggle;
   $('reset').onclick = () => {
     restart();
@@ -290,7 +300,13 @@ async function main() {
       }
     };
   }
-  window.addEventListener('resize', () => sim.resize());
+  function resize() {
+    // Keep both feet clear of the stick on narrow screens.
+    sim.camera.fov = $('view').clientWidth < 500 ? 64 : 48;
+    sim.resize();
+  }
+  resize();
+  window.addEventListener('resize', resize);
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Space' && !e.repeat && !['BUTTON', 'SELECT'].includes(e.target.tagName)) {
       e.preventDefault();

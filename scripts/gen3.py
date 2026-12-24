@@ -1,4 +1,4 @@
-"""Overnight Gen3 study. Run from a clean checkout with python -m scripts.gen3 run."""
+"""Overnight Gen3 study. Run from a clean checkout with python -m scripts.gen3 valley."""
 
 import argparse
 import csv
@@ -20,7 +20,7 @@ BLOCK = WORLDS * 64 * UPDATES
 EXAM_WORLDS, FRAMES = 384, 640
 SECONDS = 8 * 3600
 MAX_STEPS = 210_000_000
-ROSTER = ("reference-735", "free-735", "free-1701")
+ROSTER = ("texture-1701", "valley-1701")
 LIMITS_MM = (-120, -90, -70, 80, 90, 100, 110, 115, 130, 150, 170, 190)
 EXAM = 910038
 CASES = (
@@ -38,6 +38,11 @@ CASES = (
     "surprise",
 )
 SUMMARY = "EMU-gen3-summary.zip"
+EVIDENCE = (
+    "contrasts.csv", "training.csv", "exam.csv", "heights.csv", "runups.csv",
+    "walks.html", "comparison.csv", "situations.csv", "valley.csv", "edges.csv",
+    "texture.csv", "results.json",
+)
 
 
 def routes(seed, n):
@@ -265,7 +270,7 @@ def approach_exam(engine, root, label, weights, n, frames, remember):
     return rows
 
 
-def build(n, textured=False, natural_edges=False):
+def build(n):
     from emu.policy_export import load_exported_actor_for_exam
     from emu.trails import trials
     from scripts.probes import evaluator
@@ -277,8 +282,8 @@ def build(n, textured=False, natural_edges=False):
         np.zeros((n, 3)),
         trail_rows=trials(1)[:1] * n,
         return_matrix=True,
-        textured=textured,
-        natural_edges=natural_edges,
+        textured=True,
+        natural_edges=True,
     )
 
 
@@ -467,13 +472,9 @@ def contrasts(records, names):
         groups.setdefault(row["model"], []).append(row)
     result = []
     for name in names:
-        arm, seed = name.split("-")
-        reference = ("free-" if arm in ("recover", "texture") else "reference-") + seed
-        if arm == "valley":
-            reference = "texture-" + seed
         pairs = [(name, name + "-erased")]
-        if arm != "reference":
-            pairs.append((name, reference))
+        if name == ROSTER[1]:
+            pairs.append((name, ROSTER[0]))
         if name + "-mid" in groups:
             pairs.append((name, name + "-mid"))
         for candidate, control in pairs:
@@ -533,12 +534,8 @@ def roster():
 
 def remaining_rounds(seconds, round_s, names, counts):
     """Only admit a full matched cycle, including any unfinished cycle."""
-    # Final, erased, midpoint and run-up per learner, plus two Coach panels.
-    exams = len(names) * 5 + 6
-    if "valley-1701" in names:
-        # Five additional terrain panels for both learners, Coach and Free.
-        # Each has 384 x 640 frames, roughly one quarter of a PPO block.
-        exams += 5
+    # Reserve time for baseline, midpoint, memory, approach and terrain panels.
+    exams = len(names) * 5 + 11
     available = int(max(0, seconds - 420) / (round_s * 1.04)) - exams
     return min(MAX_STEPS // BLOCK, (available + sum(counts)) // len(names))
 
@@ -585,15 +582,10 @@ def train_one(engine, root, name, state, n, updates, depth):
             cap,
         )
 
-    up_limit, down_limit = (80, 55) if arm == "reference" else (190, 120)
     lesson = model.lessons(
-        progress,
-        "recover" if arm == "recover" else "free",
-        next_band("height_mm", "", up_limit),
-        next_band("drop_mm", "drop_", down_limit),
+        progress, "free", next_band("height_mm", "", 190), next_band("drop_mm", "drop_", 120)
     )
-    if arm in ("texture", "valley"):
-        lesson["texture_m"] = 0.008 * np.clip((progress - 0.15) / 0.6, 0.0, 1.0)
+    lesson["texture_m"] = 0.008 * np.clip((progress - 0.15) / 0.6, 0.0, 1.0)
     if arm == "valley":
         lesson["bank"] = float(lesson["texture_m"] / 0.008)
     packet = env.params_array(lesson)
@@ -700,7 +692,7 @@ def examine(engine, root, label, weights, n, frames, remember):
     return result
 
 
-def study(root, revision, smoke, recovery=False, textured=False, valley=False):
+def study(root, revision, smoke):
     import jax
 
     from emu import gen3 as model
@@ -736,26 +728,13 @@ def study(root, revision, smoke, recovery=False, textured=False, valley=False):
         atomic_json(clock, schedule)
         return SECONDS - schedule["elapsed"]
 
-    title = (
-        "Natural ledges"
-        if valley
-        else "Physical texture"
-        if textured
-        else "Delayed progress"
-        if recovery
-        else "Round 5 | Higher ledges"
-    )
     print(
-        f"Gen3 {title} | Long memory | {revision} | {root} | {n} worlds × {updates} PPO updates/block",
+        f"Gen3 Natural ledges | Long memory | {revision} | {root} | {n} worlds × {updates} PPO updates/block",
         flush=True,
     )
     print("Building MJX. The first PPO round includes compilation.", flush=True)
-    engine = model.classroom(n, textured=textured, centered=valley)
-    expected = ["free-1701", "recover-1701"] if recovery else roster()
-    if textured:
-        expected = ["free-1701", "texture-1701"]
-    if valley:
-        expected = ["texture-1701", "valley-1701"]
+    engine = model.classroom(n, textured=True, centered=True)
+    expected = roster()
     names = schedule["names"] or expected
     if names != expected:
         raise RuntimeError("Conflicting study design")
@@ -776,7 +755,7 @@ def study(root, revision, smoke, recovery=False, textured=False, valley=False):
             names=names,
             calibration_s=cost,
             depth=3
-            if smoke and textured
+            if smoke
             else max(2, remaining_rounds(tick(), cost, names, [0] * len(names))),
         )
         tick()
@@ -797,7 +776,7 @@ def study(root, revision, smoke, recovery=False, textured=False, valley=False):
         )
         left = tick()
         target = (
-            (3 if textured else 1)
+            3
             if smoke
             else remaining_rounds(left, cost, names, counts)
         )
@@ -837,7 +816,7 @@ def study(root, revision, smoke, recovery=False, textured=False, valley=False):
     jax.clear_caches()
     n, frames = (12, 32) if smoke else (EXAM_WORLDS, FRAMES)
     print("Training complete. Compiling the independent physical exam.", flush=True)
-    engine = build(n, textured=textured, natural_edges=valley)
+    engine = build(n)
     coach, _, mean, std = engine[1]
     # A zero projection leaves Coach's first layer unchanged.
     gru = jax.tree.map(np.zeros_like, model.init(jax.random.PRNGKey(0)))
@@ -848,38 +827,36 @@ def study(root, revision, smoke, recovery=False, textured=False, valley=False):
     texture_summary = []
 
     def texture_exam(name, weights, mask):
-        if textured:
-            cmd, course = routes(EXAM, n)
-            course["texture_m"] = np.full(n, 0.008, np.float32)
-            out, _ = rollout(engine, n, frames, weights, mask, (cmd, course))
-            rows = scores(name, out)
-            if valley:
-                # Same start, same height, no banks. Isolate each geometry.
-                for mode, label in [(2, "angled"), (3, "curved"), (1, "mixed")]:
-                    course["edge_mode"] = np.full(n, mode, np.int32)
-                    shaped, _ = rollout(engine, n, frames, weights, mask, (cmd, course))
-                    panel = scores(name, shaped)
-                    edge_rows.extend(dict(row, geometry=label) for row in panel)
-                    print(
-                        f"{name} | {label} | {sum(r['walkaway'] for r in panel if r['case'] == 'up80')} supported 80 mm walk-aways",
-                        flush=True,
-                    )
-                course["edge_mode"] = np.ones(n, np.int32)
-                course["bank"] = np.ones(n, np.float32)
-                banked, _ = rollout(engine, n, frames, weights, mask, (cmd, course))
-                bank_rows = scores(name, banked)
-                valley_rows.extend(bank_rows)
-                print(
-                    f"{name} | banked trail | {sum(r['finish'] for r in bank_rows)}/{n} finished",
-                    flush=True,
-                )
-            texture_rows.extend(rows)
-            stats = describe(rows, texture_rows[:n])
-            texture_summary.append(stats)
+        cmd, course = routes(EXAM, n)
+        course["texture_m"] = np.full(n, 0.008, np.float32)
+        out, _ = rollout(engine, n, frames, weights, mask, (cmd, course))
+        rows = scores(name, out)
+        # Same start, same height, no banks. Isolate each geometry.
+        for mode, label in [(2, "angled"), (3, "curved"), (1, "mixed")]:
+            course["edge_mode"] = np.full(n, mode, np.int32)
+            shaped, _ = rollout(engine, n, frames, weights, mask, (cmd, course))
+            panel = scores(name, shaped)
+            edge_rows.extend(dict(row, geometry=label) for row in panel)
             print(
-                f"{name} | 8 mm relief | {stats['finished']}/{n} finished | {stats['survived']} survived",
+                f"{name} | {label} | {sum(r['walkaway'] for r in panel if r['case'] == 'up80')} supported 80 mm walk-aways",
                 flush=True,
             )
+        course["edge_mode"] = np.ones(n, np.int32)
+        course["bank"] = np.ones(n, np.float32)
+        banked, _ = rollout(engine, n, frames, weights, mask, (cmd, course))
+        bank_rows = scores(name, banked)
+        valley_rows.extend(bank_rows)
+        print(
+            f"{name} | banked trail | {sum(r['finish'] for r in bank_rows)}/{n} finished",
+            flush=True,
+        )
+        texture_rows.extend(rows)
+        stats = describe(rows, texture_rows[:n])
+        texture_summary.append(stats)
+        print(
+            f"{name} | 8 mm relief | {stats['finished']}/{n} finished | {stats['survived']} survived",
+            flush=True,
+        )
 
     texture_exam("Coach-735", base, model.memory_mask() * 0)
     baseline = examine(
@@ -955,31 +932,28 @@ def study(root, revision, smoke, recovery=False, textured=False, valley=False):
     folder = root / "SEND-THIS"
     folder.mkdir(exist_ok=True)
     differences = contrasts(records, names)
-    if textured:
-        for row in differences:
-            row["relief_mm"] = 0
+    for row in differences:
+        row["relief_mm"] = 0
+    differences.extend(
+        dict(row, relief_mm=8) for row in contrasts(texture_rows, names)
+    )
+    write_csv(root / "valley.csv", valley_rows)
+    write_csv(root / "edges.csv", edge_rows)
+    for row in differences:
+        row["geometry"] = "straight"
+        row["banks"] = 0
+    for label in ("angled", "curved", "mixed"):
+        panel = [r for r in edge_rows if r["geometry"] == label]
         differences.extend(
-            dict(row, relief_mm=8) for row in contrasts(texture_rows, names)
+            dict(row, relief_mm=8, banks=0, geometry=label)
+            for row in contrasts(panel, names)
         )
-    if valley:
-        write_csv(root / "valley.csv", valley_rows)
-        write_csv(root / "edges.csv", edge_rows)
-        for row in differences:
-            row["geometry"] = "straight"
-            row["banks"] = 0
-        for label in ("angled", "curved", "mixed"):
-            panel = [r for r in edge_rows if r["geometry"] == label]
-            differences.extend(
-                dict(row, relief_mm=8, banks=0, geometry=label)
-                for row in contrasts(panel, names)
-            )
-        differences.extend(
-            dict(row, relief_mm=8, banks=1, geometry="mixed")
-            for row in contrasts(valley_rows, names)
-        )
+    differences.extend(
+        dict(row, relief_mm=8, banks=1, geometry="mixed")
+        for row in contrasts(valley_rows, names)
+    )
     write_csv(root / "contrasts.csv", differences)
-    if textured:
-        write_csv(root / "texture.csv", texture_rows)
+    write_csv(root / "texture.csv", texture_rows)
     write_csv(root / "training.csv", log)
     write_csv(root / "exam.csv", records)
     write_csv(root / "heights.csv", sweep)
@@ -994,19 +968,7 @@ def study(root, revision, smoke, recovery=False, textured=False, valley=False):
     archive = folder / SUMMARY
     tmp = archive.with_suffix(".tmp")
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
-        for file in (
-            "contrasts.csv",
-            "training.csv",
-            "exam.csv",
-            "heights.csv",
-            "runups.csv",
-            "walks.html",
-            "comparison.csv",
-            "situations.csv",
-            *(("valley.csv", "edges.csv") if valley else ()),
-            *(("texture.csv",) if textured else ()),
-            "results.json",
-        ):
+        for file in EVIDENCE:
             z.write(root / file, file)
     with zipfile.ZipFile(tmp) as z:
         if z.testzip() is not None:
@@ -1027,25 +989,13 @@ def completed(root, revision):
     with zipfile.ZipFile(archive) as z:
         report = json.loads(z.read("results.json"))
         expected = BLOCK * report["rounds"] * len(report["names"])
-        files = {
-            "contrasts.csv",
-            "training.csv",
-            "exam.csv",
-            "heights.csv",
-            "runups.csv",
-            "walks.html",
-            "comparison.csv",
-            "situations.csv",
-        }
-        if "texture-1701" in report["names"]:
-            files.add("texture.csv")
-        if "valley-1701" in report["names"]:
-            files.update(("valley.csv", "edges.csv"))
         if (
             report["revision"] != revision
             or report["steps"] != expected
             or report["smoke"]
-            or not files.issubset(z.namelist())
+            or report["names"] != roster()
+            or expected <= 0
+            or not set(EVIDENCE).issubset(z.namelist())
             or z.testzip()
         ):
             raise RuntimeError(f"Conflicting results in {archive}")
@@ -1059,16 +1009,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "mode",
-        choices=(
-            "plan",
-            "smoke",
-            "run",
-            "recovery",
-            "texture",
-            "texture-smoke",
-            "valley",
-            "valley-smoke",
-        ),
+        choices=("plan", "valley", "valley-smoke"),
     )
     mode = parser.parse_args().mode
     os.chdir(ROOT)
@@ -1084,13 +1025,11 @@ def main():
                 f"{rate:,} steps/s | {len(names)} learners × {rounds * size:,} steps = {rounds * size * len(names):,}"
             )
         return
-    smoke = mode in ("smoke", "texture-smoke", "valley-smoke")
+    smoke = mode == "valley-smoke"
     if not smoke and subprocess.check_output(["git", "status", "--porcelain"]):
         parser.error("GPU studies require a clean checkout")
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    root = Path.home() / "emu-data/studies" / f"gen3-{revision[:12]}"
-    if mode in ("recovery", "texture", "valley"):
-        root = root.with_name(root.name + "-" + mode)
+    root = Path.home() / "emu-data/studies" / f"gen3-{revision[:12]}-valley"
     if not smoke and completed(root, revision):
         return
     if smoke:
@@ -1111,14 +1050,7 @@ def main():
         configure_jax("cpu" if smoke else "cuda")
         require_backend(smoke)
         root.mkdir(parents=True, exist_ok=True)
-        study(
-            root,
-            revision,
-            smoke,
-            recovery=mode == "recovery",
-            textured=mode.startswith(("texture", "valley")),
-            valley=mode.startswith("valley"),
-        )
+        study(root, revision, smoke)
 
 
 if __name__ == "__main__":

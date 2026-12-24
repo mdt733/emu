@@ -4,10 +4,13 @@ set -euo pipefail
 {
 repo="$HOME/emu"
 sha=$(git -C "$repo" rev-parse 'FETCH_HEAD^{commit}')
-mode=${1:-run}
+mode=${1:-}
 # The published Round 5 launcher must keep resuming the original training
 # directory even when an audit or viewer change advances the branch.
-if [[ "$mode" == run ]]; then
+if [[ "$mode" == audit ]]; then
+    # Already downloaded Free-736 audit launchers need their original tools.
+    sha=1e8ba1bf182956c1927afbbec68118d6fbeec9ae
+elif [[ "$mode" == run ]]; then
     sha=c97363d5e1efb64d826e701bb1ca765f53572ee0
 elif [[ "$mode" == valley ]]; then
     # Keep resuming the natural-edge study across viewer updates.
@@ -15,6 +18,9 @@ elif [[ "$mode" == valley ]]; then
 elif [[ "$mode" == texture ]]; then
     # Preserve the original paired study and its existing checkpoints.
     sha=e77cece2c51c36f449c64058927de0d1ef7f3af9
+elif [[ "$mode" != view ]]; then
+    echo "Expected valley or view" >&2
+    exit 2
 fi
 dir="$HOME/.local/share/emu-gen3/checkouts/$sha"
 python="$repo/.venv/bin/python"

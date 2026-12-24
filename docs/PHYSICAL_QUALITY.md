@@ -24,3 +24,7 @@ The default profile is `h40-spring-only`. The former `h40` profile remains avail
 A zone estimates range along its centre ray. Feet can obscure the ground. Delay, dropout and noise affect what reaches the learner. The terrain teacher can inspect simulated contacts when scoring a lesson. It cannot pass the answer to the policy as a future step height or a desired joint trajectory.
 
 The training carpet uses eight triangular prisms across four moving tiles. The uneven-route examination tests successive changes of height on graded surfaces. It leaves open questions about loose ground, compliance, sensor calibration and hardware wear.
+
+## Where the surfaces differ
+
+Gen3 adds fine relief and angled or curved ledges to the rolling prisms. Contact near an edge uses a local approximation for a spherical foot. The browser samples a winding path into MuJoCo heightfields. Its rendered surface and contact mesh share the same vertices. Soil shading, loose-looking pebbles and plants do not change the range array or the forces on the robot. Neither model simulates mobile scree.
