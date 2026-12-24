@@ -1,6 +1,6 @@
 # EMU · Release handover
 
-[Coach-735](showcase/champion.emupolicy) is the approved control. [Valley](GEN3.md) is the current experiment. The [woodland viewer](docs/PLAYGROUND.md) can be released independently of a change of robot.
+[Coach-735](showcase/champion.emupolicy) is the approved control. [Valley](GEN3.md) produced the selected graduate Texture-1701. The public weights are pending the [verified export](docs/RELEASE_READINESS.md#selected-gen3-successor). The [woodland viewer](docs/PLAYGROUND.md) can be released independently of a change of robot.
 
 ## When the training PC finishes
 

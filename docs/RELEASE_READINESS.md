@@ -24,3 +24,9 @@ Source changes and [GitHub Pages deployment](../.github/workflows/emu-playground
 ## Viewer changes
 
 A viewer build identifies its source revision separately from the training revision above. Previewing Terrain Lab with this policy preserves the approved bytes. The [release checklist](MAINTENANCE.md) covers an actor change and a manual Pages deployment separately.
+
+## Selected Gen3 successor
+
+The owner selected [Texture-1701](RESEARCH_FINDINGS.md#gen3-valley) from the natural-edge study. On the original training PC, [Export-EMU-Texture.bat](../Export-EMU-Texture.bat) runs the CPU exporter. It checks all 200 recorded training rows against the reviewed summary and writes `SEND-THIS/texture-1701.emupolicy`. The export contains the actor, memory, observation normalization, robot and provenance. The optimizer and critic stay on the training PC.
+
+The submitted results archive contains no model weights or checkpoint digest. The matching training history links the export to that study. The checkpoint hash recorded during export identifies the source bytes from that point forward. Publishing still requires checking the export and updating the approval and site together.

@@ -39,6 +39,32 @@ def _blob(blob: dict, shape: list[int], name: str) -> None:
         raise ValueError(f"invalid {name} binary length")
 
 
+def recurrent_digest(bundle):
+    """Cover the actor, memory and normalization used by browser inference."""
+    import base64
+    import math
+    import struct
+    gru = bundle['gen3']['gru']
+    shapes = {'inputs': [90, 96], 'recurrent': [32, 96],
+              'bias': [96], 'projection': [32, 256]}
+    if set(gru) != set(shapes) or bundle['policy']['hidden_sizes'] != [256, 256]:
+        raise ValueError('Unsupported Gen3 architecture')
+    for name, shape in shapes.items():
+        _blob(gru[name], shape, name)
+    parts = [layer[key] for layer in bundle['policy']['layers'] for key in ('w', 'b')]
+    parts.extend(gru[key] for key in shapes)
+    obs = bundle['observation']
+    parts.extend(obs[key] for key in ('mean', 'std', 'normalize_mask'))
+    digest = hashlib.sha256()
+    for part in parts:
+        raw = base64.b64decode(part['data_b64'], validate=True)
+        for value, in struct.iter_unpack('<f', raw):
+            if not math.isfinite(value) or (part is obs['std'] and value <= 0):
+                raise ValueError('Invalid Gen3 inference values')
+        digest.update(raw)
+    return digest.hexdigest()
+
+
 def validate_browser_bundle(bundle: dict, *, require_trained: bool = True) -> dict:
     if not isinstance(bundle, dict) or bundle.get('format') != 'emu-policy':
         raise ValueError('not an EMU browser policy')
@@ -80,8 +106,18 @@ def validate_browser_bundle(bundle: dict, *, require_trained: bool = True) -> di
         _blob(obs.get(key) or {}, [dim], 'observation ' + key)
     if require_trained and not (isinstance(source.get('step'), int) and source['step'] > 0):
         raise ValueError('refusing untrained policy')
-    if source.get('checkpoint_schema') != 9:
-        raise ValueError('Only schema-9 360-input training can publish')
+    if 'gen3' in bundle:
+        memory = bundle['gen3']
+        if (source.get('checkpoint_schema') != 'gen3-npz-v1' or
+                memory.get('name') != source.get('run_name') or
+                memory.get('steps') != source.get('step') or
+                not HEX64.fullmatch(str(source.get('checkpoint_sha256'))) or
+                not HEX64.fullmatch(str(source.get('training_ledger_sha256'))) or
+                source.get('robot_model_sha256') != hashlib.sha256(bundle['robot_xml'].encode()).hexdigest() or
+                source.get('actor_sha256') != recurrent_digest(bundle)):
+            raise ValueError('Gen3 identity, memory or inference digest mismatch')
+    elif source.get('checkpoint_schema') != 9:
+        raise ValueError('Only schema-9 feedforward training can publish')
     # A public 360 actor must be the physical, ARRAY-ONLY 4x4 sensor
     # lineage. A self-consistent hash alone is not proof of correct
     # extrinsics: every geometry/estimator constant must match the
@@ -223,9 +259,10 @@ def verify_approved_release(policy_path: Path, approval_path: Path) -> dict:
     policy_bytes = policy_path.read_bytes()
     if hashlib.sha256(policy_bytes).hexdigest() != approval['policy_sha256']:
         raise ValueError('Approved policy bytes changed')
-    identity = validate_browser_bundle(json.loads(policy_bytes))
-    if (identity['schema'],identity['checkpoint_schema'],identity['obs_dim']) != (3,9,360):
-        raise ValueError('Release must be the current physical 360 actor')
+    bundle = json.loads(policy_bytes)
+    identity = validate_browser_bundle(bundle)
+    if 'gen3' in bundle and bundle['source']['checkpoint_sha256'] != approval['checkpoint_sha256']:
+        raise ValueError('Gen3 checkpoint differs from approval')
     for field,value in identity.items():
         if approval.get(field) != value:
             raise ValueError(f'Approved {field} differs from actor')

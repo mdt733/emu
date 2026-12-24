@@ -18,8 +18,8 @@ elif [[ "$mode" == valley ]]; then
 elif [[ "$mode" == texture ]]; then
     # Preserve the original paired study and its existing checkpoints.
     sha=e77cece2c51c36f449c64058927de0d1ef7f3af9
-elif [[ "$mode" != view ]]; then
-    echo "Expected valley or view" >&2
+elif [[ "$mode" != view && "$mode" != export ]]; then
+    echo "Expected valley, view or export" >&2
     exit 2
 fi
 dir="$HOME/.local/share/emu-gen3/checkouts/$sha"
@@ -36,7 +36,10 @@ cd "$dir"
 }
 export PYTHONPATH="$dir"
 echo "EMU Gen3 $sha"
-if [[ "$mode" == view || "$mode" == audit ]]; then
+if [[ "$mode" == export ]]; then
+    "$python" -u -m scripts.export_texture
+    folder="$HOME/emu-data/studies/gen3-8e4284aa1091-valley/SEND-THIS"
+elif [[ "$mode" == view || "$mode" == audit ]]; then
     if [[ -s "$HOME/.nvm/nvm.sh" ]]; then
         set +u
         source "$HOME/.nvm/nvm.sh"

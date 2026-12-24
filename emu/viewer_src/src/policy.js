@@ -28,7 +28,7 @@ export function parsePolicy(text) {
      !b.control||typeof b.robot_xml!=='string'||
      a.action_dim!==6||a.history_len!==4||
      a.base_obs_dim!==90||a.obs_dim!==360||
-     b.source?.checkpoint_schema!==9)
+     b.source?.checkpoint_schema!==(b.gen3?'gen3-npz-v1':9))
     throw Error('Only the current 360-input EMU robot is supported');
   if(!Array.isArray(a.layers)||(lab?a.layers.length!==0:a.layers.length!==3))
     throw Error(lab?'Sensor laboratory cannot carry an actor':'Expected three trained actor layers');

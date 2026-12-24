@@ -1,4 +1,26 @@
-# What Coach-735 can do
+# Simulation results
+
+## Gen3 Valley
+
+Texture-1701 is the selected graduate from [the natural-edge study](https://github.com/mdt733/emu/tree/8e4284aa109105b76ef8795171c54703437b66cb). Both seed-1701 learners completed 200 blocks of 1,048,576 steps each. The comparison reuses 384 matched starts across six panels. The 2,304 outcomes per actor are correlated. They do not represent independent training seeds.
+
+| Completed missions | Coach-735 | Free-736 | Texture-1701 | Valley-1701 |
+|---|---:|---:|---:|---:|
+| Original | 290 | 364 | 369 | 361 |
+| Textured straight | 287 | 348 | 341 | 345 |
+| Angled | 287 | 334 | 353 | 340 |
+| Curved | 274 | 345 | 341 | 340 |
+| Mixed | 281 | 335 | 343 | 338 |
+| Mixed with banks | 278 | 330 | 331 | 329 |
+| Total | 1,697 | 2,056 | 2,078 | 2,053 |
+
+Texture finished 512 missions that Coach missed and lost 131 that Coach finished. Relative to Free, the advantage comes from the 80 mm and delayed-ledge tasks. Removing those two categories leaves Free ahead by 51 finishes. Texture also had greater mean yaw error than Coach (0.254 versus 0.151 rad/s). Valley used less mechanical work on average than Texture.
+
+In the isolated short-approach sweep Texture achieved supported walk-aways on 30/32 at 80 mm, 29/32 at 130 mm, 23/32 at 150 mm, 16/32 at 170 mm and 6/32 at 190 mm. The six 190 mm successes reached 3.90–5.30 m forward progress. These simulations test single ledges. They establish neither staircase reliability nor physical hardware performance.
+
+The [exam rules](../GEN3.md#held-out-walks) differ from Gen2 qualification. Disabling Texture’s recurrent memory reduced original-panel finishes from 369 to 243. An architecture comparison would require separate training runs.
+
+## Gen2 qualification
 
 The selection study compared two pairs of students. Coach-735 improved all six broad categories over the earlier H40 and stayed within the existing effort and saturation limits. We froze it before changing the reset seeds and terrain routes. The figures below come from that second examination.
 

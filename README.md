@@ -8,7 +8,7 @@ EMU is a simulated biped with six servos, spring-loaded knees and two round feet
 
 **Published robot · Coach-735.** This checkout includes the approved Gen2 controller and the physical model it learned on. The [release record](docs/RELEASE_READINESS.md) identifies the exact weights. The hosted site updates separately.
 
-**Current research · Gen3 Valley.** Two new learners start from the same random weights. Both practise on textured trails with irregular steps. One also learns on increasingly difficult banks. The [study guide](GEN3.md) explains how we test whether that helps on unfamiliar ground. No Gen3 winner has been selected.
+**Selected Gen3 graduate · Texture-1701.** It completed 2,078 of 2,304 simulated missions across six terrain conditions. Coach finished 1,697 on the same starts. Texture also walked away from six of 32 isolated 190 mm steps. Repeated staircases remain unproven. [See the results and tradeoffs](docs/RESEARCH_FINDINGS.md#gen3-valley) or [read the training recipe](GEN3.md). The public policy changes separately after checkpoint verification.
 
 ## Watch first
 
