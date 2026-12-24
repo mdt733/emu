@@ -1178,6 +1178,7 @@ export class EmuBrowserSim {
         && Number.isInteger(geomId) && geomId >= 0
         && geomId < Number(this.model.ngeom)
         && Number(this.model.geom_bodyid[geomId]) > 0
+        && this.model.body_mocapid[this.model.geom_bodyid[geomId]] < 0
         && !this.carpetGeomIds.has(geomId); // mocap tiles are TERRAIN, not self-occlusion
       // Heightfield collision is rendered by the seamless grass mesh above.
       // MuJoCo WASM returns a visual record for each mesh geom, but the

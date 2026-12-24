@@ -21,19 +21,45 @@ export function noise(x, y, seed) {
 }
 
 // Keep each vertical riser sharp by ending one grid and starting another.
-export function trail(tiles, seed, roughness, hills, bend) {
-  const center = (x) => bend * smooth(x / 1.4) * Math.sin(1.34 * x + seed * 0.01);
-  const rows = 289,
+export function trail({ seed, roughness, hills, bend, approach, rise, drop, grade, banks }) {
+  const center = (x) => bend * smooth(Math.abs(x) / 1.4) * Math.sin(1.34 * x + seed * 0.01);
+  const width = 1.25,
+    rows = 289,
     dy = 8 / (rows - 1),
-    grids = [];
+    cols = 46,
+    dx = width / (cols - 1),
+    scale = 2.5;
+  const grids = [],
+    tiles = [];
   let xml = '',
     assets = '<asset>';
-  for (const [i, t] of tiles.entries()) {
-    const cols = 1 + Math.ceil(t.width * 36),
-      dx = t.width / (cols - 1);
+  // Each section is a function of its signed world index. Integrate the
+  // grade in either direction from a retained neighbour to recover altitude.
+  function section(index, edge, back = false) {
+    const x = approach + index * width;
+    const random = (salt) => noise(index, salt, seed);
+    const runway = index < 0 && x + width > -0.2;
+    const step =
+      index === 0
+        ? rise
+        : runway || random(1) < 0.32
+          ? 0
+          : (random(2) < 0.5 ? -drop : rise) * (0.2 + 0.8 * random(3));
+    const a = runway ? 0 : ((grade * Math.PI) / 180) * (2 * random(4) - 1);
+    const dz = width * Math.tan(a);
+    return { index, x, width, a, step, dz, z: back ? edge - dz : edge + step };
+  }
+  function shoulder(index, x, y) {
+    const d = Math.max(0, Math.abs(y - center(x)) - 0.5);
+    const f = Math.min(1, d / 2);
+    const lift = 0.09 * d + 0.055 * Math.max(0, d - 1);
+    const shelf = (0.012 + 0.022 * noise(index, Math.sign(y - center(x)), seed)) * Math.min(3, d * 2);
+    const crags = 0.085 * noise(3 * x, 3 * y, seed) + 0.045 * noise(15 * x, 15 * y, seed);
+    return banks * (lift + shelf + f * crags);
+  }
+  function make(t, slot) {
+    const low = t.z - 0.65;
     const data = new Float32Array(rows * cols);
-    let low = Infinity,
-      high = -Infinity;
     for (let j = 0; j < rows; j++)
       for (let k = 0; k < cols; k++) {
         const x = t.x + k * dx,
@@ -42,40 +68,76 @@ export function trail(tiles, seed, roughness, hills, bend) {
         const broad = hills * (2 * noise(0.66 * x, 0.66 * y, seed) - 1);
         const fine =
           roughness * (0.67 * noise(10 * x, 10 * y, seed) + 0.33 * noise(28 * x, 28 * y, seed) - 1);
-        const h = t.z + (t.dz * k) / (cols - 1) + ramp * (broad + fine);
-        low = Math.min(low, h);
-        high = Math.max(high, h);
-        data[j * cols + k] = h;
+        const h = t.z + (t.dz * k) / (cols - 1) + ramp * (broad + fine) + shoulder(t.index, x, y);
+        data[j * cols + k] = clamp((h - low) / scale);
       }
-    const scale = Math.max(0.001, high - low);
-    for (let k = 0; k < data.length; k++) data[k] = clamp((data[k] - low) / scale);
-    grids.push({ cols, dx, data, low, scale, t });
+    return { t, slot, data, low, scale, cols, dx };
+  }
+  const origin = section(0, 0);
+  tiles.push(origin);
+  for (let i = -1; i >= -7; i--) tiles.unshift(section(i, tiles[0].z - tiles[0].step, true));
+  for (let i = 1; i <= 10; i++) tiles.push(section(i, tiles.at(-1).z + tiles.at(-1).dz));
+  for (const [slot, t] of tiles.entries()) {
+    const g = make(t, slot);
+    grids.push(g);
     assets +=
       '<hfield name="track_' +
-      i +
+      slot +
       '" nrow="' +
       rows +
       '" ncol="' +
       cols +
       '" size="' +
-      t.width / 2 +
+      width / 2 +
       ' 4 ' +
       scale +
       ' .45"/>';
     xml +=
-      '<geom name="route_' +
-      i +
-      '" type="hfield" hfield="track_' +
-      i +
-      '" pos="' +
-      (t.x + t.width / 2) +
+      '<body name="track_body_' +
+      slot +
+      '" mocap="true" pos="' +
+      (t.x + width / 2) +
       ' 0 ' +
-      low +
-      '"/>';
+      g.low +
+      '"><geom name="route_' +
+      slot +
+      '" type="hfield" hfield="track_' +
+      slot +
+      '"/></body>';
   }
   assets += '</asset>';
   function install(model) {
-    grids.forEach(({ data }, i) => model.hfield_data.set(data, model.hfield_adr[i]));
+    for (const g of grids) {
+      model.hfield_data.set(g.data, model.hfield_adr[g.slot]);
+      g.mocap = model.body_mocapid[model.body('track_body_' + g.slot).id];
+    }
+  }
+  // Keep at least six metres behind and eleven ahead. Only a distant
+  // mocap collider moves. The policy, clock and nearby contacts stay live.
+  function advance(x, model, data, changed) {
+    if (!Number.isFinite(x)) return;
+    while (x > tiles[7].x + width || x < tiles[7].x - width) {
+      const forward = x > tiles[7].x;
+      const edge = forward ? tiles.at(-1) : tiles[0];
+      const t = forward
+        ? section(edge.index + 1, edge.z + edge.dz)
+        : section(edge.index - 1, edge.z - edge.step, true);
+      const old = forward ? grids.shift() : grids.pop();
+      const g = make(t, old.slot);
+      if (forward) {
+        tiles.shift();
+        tiles.push(t);
+        grids.push(g);
+      } else {
+        tiles.pop();
+        tiles.unshift(t);
+        grids.unshift(g);
+      }
+      g.mocap = old.mocap;
+      model.hfield_data.set(g.data, model.hfield_adr[g.slot]);
+      data.mocap_pos.set([t.x + width / 2, 0, g.low], 3 * g.mocap);
+      changed?.(g);
+    }
   }
   function height(x, y = center(x)) {
     const { cols, data, low, scale, t } = grids.find((g) => x < g.t.x + g.t.width) || grids.at(-1);
@@ -99,6 +161,7 @@ export function trail(tiles, seed, roughness, hills, bend) {
   // of a ledge when its top would lie beyond the sensor range.
   function raycast(mj, model, data) {
     const ids = tiles.map((_, i) => mj.mj_name2id(model, mj.mjtObj.mjOBJ_GEOM.value, 'route_' + i));
+
     return (origin, dir) => {
       const x = origin[0],
         end = x + 1.5 * dir[0];
@@ -107,17 +170,17 @@ export function trail(tiles, seed, roughness, hills, bend) {
         const t = tiles[i];
         if (t.x > Math.max(x, end)) break;
         if (t.x + t.width < Math.min(x, end)) continue;
-        const d = mj.mj_rayHfield(model, data, ids[i], origin, dir, null);
+        const d = mj.mj_rayHfield(model, data, ids[grids[i].slot], origin, dir, null);
         if (d > 0) best = Math.min(best, d);
       }
       return best;
     };
   }
-  function ground() {
+  function ground(part = grids) {
     const pos = [],
       colors = [],
       faces = [];
-    for (const { t, cols, dx, data, low, scale } of grids) {
+    for (const { t, cols, dx, data, low, scale } of part) {
       for (let j = 0; j < rows; j++)
         for (let k = 0; k < cols; k++) {
           const x = t.x + k * dx,
@@ -136,11 +199,13 @@ export function trail(tiles, seed, roughness, hills, bend) {
           );
           if (k && j) faces.push(p - cols - 1, p - cols, p, p - cols - 1, p, p - 1);
         }
-      if (t.step) {
+      if (t.step || banks) {
         for (let j = 0; j < rows; j++) {
           const p = pos.length / 3,
             h = low + scale * data[j * cols];
-          pos.push(t.x, j * dy - 4, h, t.x, j * dy - 4, h - t.step);
+          const y = j * dy - 4;
+          const ledge = t.step + shoulder(t.index, t.x, y) - shoulder(t.index - 1, t.x, y);
+          pos.push(t.x, y, h, t.x, y, h - ledge);
           colors.push(0.35, 0.22, 0.105, 0.21, 0.12, 0.06);
           if (j) faces.push(p - 2, p - 1, p, p, p - 1, p + 1);
         }
@@ -168,6 +233,8 @@ export function trail(tiles, seed, roughness, hills, bend) {
     height,
     baseHeight: height,
     raycast,
-    end: tiles.at(-1).x + tiles.at(-1).width - 1,
+    end: Infinity,
+    grids,
+    advance,
   };
 }

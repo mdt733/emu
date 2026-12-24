@@ -71,3 +71,37 @@ def test_relief_changes_top_contacts_and_depth_together():
     assert rough.dist[1] == c.dist[1]
     assert abs(rough.dist[0] - c.dist[0] + z) < 1e-5
     np.testing.assert_allclose(rough.frame[0] @ rough.frame[0].T, np.eye(3), atol=1e-6)
+
+
+def test_banks_preserve_lesson_and_change_physical_shoulders():
+    from emu.relief import shoulders
+    from emu.terrain_carpet_mjx import TILE_SIZE_Z_M
+
+    centers = np.array([[[0.5, j + 0.5, 0.0] for j in range(-3, 4)]])
+    samples = np.full((1, 28), 0.5)
+    seed = np.array([735])
+    pos, heights = shoulders(np, centers, samples, seed, np.ones(1))
+    lift = pos[0, :, 2, None] + (heights.reshape(7, 4) - 0.5) * TILE_SIZE_Z_M
+    np.testing.assert_array_equal(lift[3], 0.0)
+    for flank in (lift[2::-1], lift[4:]):
+        assert np.all(flank > 0)
+        assert np.all(np.diff(flank.mean(axis=1)) > 0.08)
+        assert np.ptp(flank[1]) > np.ptp(flank[0])
+    p, h = shoulders(np, centers, samples, seed, np.zeros(1))
+    np.testing.assert_array_equal(p, centers)
+    np.testing.assert_array_equal(h, samples)
+    x = np.array([0.37, 0.37, 0.37])
+    y = np.array([0.76, 1.37, -1.24])
+    base = (seed, np.array([0.008]))
+    z = surface(np, x, y, base)[0]
+    banked = surface(np, x, y, (*base, np.ones(1)))[0]
+    assert z[0] == banked[0] and np.all(banked[1:] < z[1:])
+
+
+def test_paired_start_distribution():
+    from emu.relief import passage_start
+
+    y = passage_start(np, np.arange(5000))
+    assert np.count_nonzero((y < 0) | (y > 1)) == 1000
+    assert 425 < np.count_nonzero(y < 0) < 575
+    assert np.min(np.minimum(abs(y), abs(y - 1))) >= .11999

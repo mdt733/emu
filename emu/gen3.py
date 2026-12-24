@@ -146,6 +146,8 @@ def evidence(flags, m, height, down=None):
         return new & ~done[:, None], (events[:, None, :] & live[:, :, None]).sum(0)
 
     active = m["academy_active"] > 0.5
+    # A side shelf has a different lip. Do not advance the central lesson on it.
+    active = active & (m.get("lesson_shoulder_start", 0) == 0)
     frontier = active & (jnp.abs(m["lesson_height"] - height) < 0.0005)
     descent = active & (
         jnp.abs(m["lesson_height"] + (height if down is None else down)) < 0.0005
@@ -173,7 +175,7 @@ def evidence(flags, m, height, down=None):
     }
 
 
-def classroom(n, *, textured=False):
+def classroom(n, *, textured=False, centered=False):
     from .contracts import ROBOT_XML
     from .environment import EmuMJXEnv
     from .ppo import make_trainer, update_running_stats
@@ -199,6 +201,7 @@ def classroom(n, *, textured=False):
         science_followthrough_bonus=7.0,
     )
     env.reserved_steps = True
+    env.center_passages = centered
     if textured:
         from .relief import enable
 
@@ -248,6 +251,11 @@ def classroom(n, *, textured=False):
         dx = m["lesson_dx"]
         result.update(
             path_frames=lane.sum(),
+            shoulder_start_frames=(lane & m["lesson_shoulder_start"]).sum(),
+            outside_frames=(lane & m["lesson_outside"]).sum(),
+            returned_frames=(
+                lane & m["lesson_shoulder_start"] & ~m["lesson_outside"]
+            ).sum(),
             facing_away_frames=(
                 lane & (jnp.cos(m["physical_heading_rad_after_step"]) <= 0)
             ).sum(),

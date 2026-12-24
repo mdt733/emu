@@ -1720,7 +1720,7 @@ class EmuMJXEnv(TaskSampler):
             raise ValueError('Scaffold gain outside registered school')
         if getattr(self, "reserved_steps", False):
             if hasattr(self,"relief_step"):
-                packed=np.concatenate((packed,[float(params.get("texture_m",0.))]))
+                packed=np.concatenate((packed,[float(params.get("bank",0.)),float(params.get("texture_m",0.))]))
             from .passage import TREATMENTS
             packed=np.concatenate((packed,TREATMENTS[params.get("treatment","standard")]))
         return jnp.asarray(packed, dtype=jnp.float32)
@@ -2540,6 +2540,8 @@ class EmuMJXEnv(TaskSampler):
             'academy_active':state.academy_active.astype(jnp.float32),
             **(dict(lesson_top=academy['skill_first_top_feet'],
                     lesson_height=state.academy_birth_lip_m,
+                    lesson_outside=jnp.abs(data.qpos[:,1]-.5)>.5,
+                    lesson_shoulder_start=(state.carpet_seed%5==0) & getattr(self,"center_passages",False),
                     lesson_dx=data.qpos[:,0]-state.data.qpos[:,0],
                     lesson_age=state.ep_len,
                     lesson_up=academy['up_new'],
@@ -3188,6 +3190,11 @@ class EmuMJXEnv(TaskSampler):
         # timetable use. Sampling the same PRNG key with a DIFFERENT shape
         # (scalar versus 8 draws) is not guaranteed to return that assignment.
         academy=academy_active
+        if getattr(self,"center_passages",False):
+            from .relief import passage_start
+            y=passage_start(jnp,seeds)
+            data=data.replace(qpos=data.qpos.at[:,1].set(
+                jnp.where(academy,y,data.qpos[:,1])))
         up=jnp.where(academy,params[P.academy_height_up_m],
                            jnp.maximum(params[P.terrain_height_m],
                                        params[P.academy_height_up_m]))
@@ -3270,6 +3277,19 @@ class EmuMJXEnv(TaskSampler):
             jnp,window[:,0],window[:,1],seeds,xprof,yprof,up,down,slope,
             transition_limit_deg=self.carpet_transition_cap_deg,
             exact_grade_x=self.exam_fixture_grades)
+        relief=None
+        if hasattr(self,"relief_step"):
+            from .relief import shoulders
+            if course is not None:
+                bank=course.get("bank",jnp.zeros(self.num_envs))
+                amplitude=course.get("texture_m",jnp.zeros(self.num_envs))
+            elif getattr(self,"reserved_steps",False):
+                bank=params[-4]*academy_active
+                amplitude=params[-3]*academy_active
+            else:
+                bank=amplitude=jnp.zeros(self.num_envs)
+            relief=(seeds,amplitude,bank)
+            centers,heights=shoulders(jnp,centers,heights,seeds,bank)
         pos=data.mocap_pos
         pos=update_tile_mocaps(
             jnp,pos,self.carpet_mocap_ids,centers)
@@ -3287,7 +3307,7 @@ class EmuMJXEnv(TaskSampler):
                          -(2**30),dtype=jnp.int32)
         visited=visited.at[:,0,:].set(xy)
         return data,dict(
-            carpet_hfields=heights,carpet_center=window,carpet_seed=seeds,
+            carpet_hfields=heights,carpet_center=window,carpet_seed=seeds,relief=relief,
             carpet_xprofile=xprof,carpet_yprofile=yprof,
             carpet_up=up,carpet_down=down,carpet_slope=slope,
             cross_stair_birth=cross_stair_birth,
@@ -3332,6 +3352,9 @@ class EmuMJXEnv(TaskSampler):
             state.carpet_up,state.carpet_down,state.carpet_slope,
             transition_limit_deg=self.carpet_transition_cap_deg,
             exact_grade_x=self.exam_fixture_grades)
+        if state.relief is not None:
+            from .relief import shoulders
+            centers,hfields=shoulders(jnp,centers,hfields,state.carpet_seed,state.relief[2])
         pos=data.mocap_pos
         # Identical slot geometry for every world; only retired 2x2
         # row/column slots move. Never move support under a foot.
@@ -3582,15 +3605,7 @@ class EmuMJXEnv(TaskSampler):
         prev_action = jnp.zeros((self.num_envs, ACTION_DIM), dtype=jnp.float32)
         prev_foot_pos = data.xpos[:, self.foot_bodies, :]
         prev_raw_target = jnp.zeros((self.num_envs, ACTION_DIM), dtype=jnp.float32)
-        relief=None
-        if hasattr(self,"relief_step"):
-            if course is not None:
-                amplitude=course.get("texture_m", jnp.zeros(self.num_envs))
-            elif getattr(self,"reserved_steps",False):
-                amplitude=params[-3]*academy_active
-            else:
-                amplitude=jnp.zeros(self.num_envs)
-            relief=(carpet["carpet_seed"],amplitude)
+        relief=carpet["relief"]
         sensors = self._initial_sensor_state(
             data, task, phase, noise_keys, carpet_heights=carpet['carpet_hfields'],relief=relief)
         base = self._base_obs(data, task, prev_action, phase, prev_action, sensors)

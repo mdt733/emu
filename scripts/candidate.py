@@ -115,6 +115,11 @@ def browser_bundle(path, *, original=False):
         "name": history[-1]["name"],
         "steps": sum(h["steps"] for h in history),
     }
+    last = history[-1]
+    if {"height_mm", "drop_mm", "texture_mm", "slope_deg"} <= last.keys():
+        bundle["gen3"]["targets"] = {
+            k: last[k] for k in ("height_mm", "drop_mm", "texture_mm", "slope_deg")
+        }
     return bundle
 
 
@@ -142,6 +147,8 @@ def main():
     previous = "c97363d5e1efb64d826e701bb1ca765f53572ee0"
     for sha, suffix in [
         (previous, ""),
+        ("e77cece2c51c36f449c64058927de0d1ef7f3af9", "-texture"),
+        (revision, "-valley"),
         (revision, "-texture"),
         (revision, "-recovery"),
         (revision, ""),

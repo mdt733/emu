@@ -40,11 +40,31 @@ Select **free-736** and press **Walk**. Try the same kerb with different approac
 
 **Wild trail** combines independently adjustable hills, fine roughness, bends, grades and sharp ledges. Each section has a MuJoCo heightfield with samples about 28 mm apart. The render mesh uses the same samples and triangles, and the range sensor casts against the physical fields. The spawn area starts level. Changing roughness leaves the ledge sequence intact. Set Hills and Roughness to zero to isolate slopes and ledges. Rocks and plants are scenery. The carbon rods are drawn thicker for visibility.
 
-On seed 736 with the default 36 mm first rise, 35 mm hills, 10 mm roughness, 24 cm bends and 4° grade setting, Coach-735 completed eight 12-second simulations in each mode without falling. Mean absolute lateral error fell from 27.4 cm in Straight to 4.7 cm in Follow path. Mean forward distance changed from 3.59 to 3.51 m. This checks the viewer controller on trials 1–8 at 0.36 m/s. It says nothing about whether Free-736 has improved.
+In the previous finite viewer (e77cece), on seed 736 with the default 36 mm first rise, 35 mm hills, 10 mm roughness, 24 cm bends and 4° grade setting, Coach-735 completed eight 12-second simulations in each mode without falling. Mean absolute lateral error fell from 27.4 cm in Straight to 4.7 cm in Follow path. Mean forward distance changed from 3.59 to 3.51 m. This checks the viewer controller on trials 1–8 at 0.36 m/s. It says nothing about whether Free-736 has improved.
 
 Either launcher looks for the original study in `~/emu-data/studies/gen3-102a3d2a77b0/`. It validates the training ledger, copies `free-736.npz` and `results.json` to `~/emu-data/candidates/free-736-102a3d2a77b0/` and checks the saved checkpoint against a local SHA-256 digest. The summary ZIP alone cannot restore weights. With no checkpoint the viewer offers Coach and any completed local Round 5 actors. No weights are uploaded.
 
-## Train with fine terrain
+## Endless Wild trail
+
+The browser reuses 18 physical heightfields, each 1.25 m long. Travel forward or back to stream new ground. The terrain beneath the feet stays put, and the clock, sensor history and policy memory carry through each change. A fall, reset or leaving the 8 m wide world still ends a walk.
+
+The centre metre follows the selected ascent, descent, grade, hills and roughness settings. **Trail banks** adds rising slopes, rougher ground and shelves on both sides. Turn it down to zero to repeat the trail without them. The lower-right display reports distance from the centreline. Changing terrain resets the walk.
+
+For actors trained by the new study, **Use training targets** loads the final logged ascent and descent levels, roughness and maximum grade. It removes the viewer’s extra hills and keeps the bend and bank sliders available. Older actors without those measurements use manual settings. The viewer is a stress test. Its winding route and sampled terrain differ from the straight training strip and its distribution of challenges.
+
+## Overnight study with raised banks
+
+Download [Train-EMU-Valley.bat](Train-EMU-Valley.bat) or run `python -u -m scripts.gen3 valley`. This is an independent eight-hour target. No earlier run is required. The original Windows texture launcher remains pinned to e77cece so it can resume the earlier experiment.
+
+Both long-memory policies learn from scratch with seed 1701, the same passage starts and the same texture ramp to 8 mm. Each advances its own ascent and descent levels. Texture-1701 is the control. Valley-1701 adds banks on passage terrain as fine texture ramps up. The central metre keeps the normal curriculum. Beyond it the bank adds 90 mm of lift over the first metre and 145 mm per metre thereafter, plus seeded shelves. Fine relief grows to 18 mm. The same physical vertices and fine surface shape contacts, clearance checks and sensor readings. MJX continues to recycle eight prisms throughout each timed episode.
+
+Four out of five passage starts are inside the central metre on average. The other fifth start farther out on either side so even a policy that walks straight experiences the shoulders. Those practice starts contribute to PPO but cannot advance the central step lesson. No steering assistance or new lateral penalty enters training.
+
+The verified `SEND-THIS/EMU-gen3-summary.zip` includes three matched exams without steering assistance. Check `contrasts.csv` for Valley against Texture on ordinary ground, textured ground and textured ground with banks. Individual outcomes are in `exam.csv`, `texture.csv` and `valley.csv`. Look for gains in survival and completed walks that carry over when the banks are removed. In `training.csv`, `outside_frames` counts passage frames outside the central metre. Divide `returned_frames` by `shoulder_start_frames` for the share of time shoulder starters spend back inside, not a count of unique recoveries.
+
+Run `python -m scripts.gen3 valley-smoke` for a short CPU wiring check only.
+
+## Original texture experiment
 
 Run [Train-EMU-Texture.bat](Train-EMU-Texture.bat) or use `python -u -m scripts.gen3 texture` from a clean checkout. The existing Round 5 launcher remains pinned. The new study targets eight hours including compilation and exams. It trains two long-memory policies from the same random initialization. Both keep the continuous passage school and adaptive ledge progression. Free-1701 uses the original ground. Texture-1701 introduces relief in passage worlds after the first 15% of curriculum difficulty, reaching 8 mm at 75%. Other worlds retain the original contact model.
 

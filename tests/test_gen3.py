@@ -268,6 +268,10 @@ def test_teacher_requires_actual_continuation_and_separates_drops():
     assert counts["attempts"] == counts["drop_attempts"] == 1
     assert counts["walk"] == 1 and counts["drop_walk"] == 0
     assert not f.any()
+    m["lesson_shoulder_start"] = jnp.array([[True, False]])
+    _, bank = model.evidence(f, m, 0.032, 0.02)
+    assert bank["attempts"] == bank["walk"] == 0
+    assert bank["drop_attempts"] == 1
 
 
 def test_runups_match_birth_and_move_only_the_ledge():

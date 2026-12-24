@@ -253,7 +253,7 @@
     <label>Robot<select id="actor"></select></label>
     <label
       >Course<select id="mode">
-        <option value="trail">Wild trail</option>
+        <option value="trail">Wild trail · endless</option>
         <option value="kerb">Single kerb</option>
         <option value="stairs">Staircase</option>
         <option value="drop">Step down</option>
@@ -266,6 +266,13 @@
       ><input type="range" id="rise" min="0" max="190" step="1" value="36"
     /></label>
     <label
+      >Trail descent <output id="dropVal"></output><input type="range" id="drop" min="0" max="190" value="36"
+    /></label>
+    <button hidden id="lesson">Use training targets</button>
+    <label
+      >Trail banks <output id="banksVal"></output
+      ><input type="range" id="banks" min="0" max="100" value="100" /></label
+    ><label
       >Hills <output id="hillsVal"></output><input type="range" id="hills" min="0" max="120" value="35"
     /></label>
     <label
@@ -273,7 +280,7 @@
     /></label>
     <label
       >Roughness <output id="roughnessVal"></output>
-      <input type="range" id="roughness" min="0" max="24" step="1" value="10" />
+      <input type="range" id="roughness" min="0" max="24" step=".1" value="10" />
     </label>
     <label
       >Tread depth <output id="treadVal"></output
@@ -281,7 +288,7 @@
     /></label>
     <label
       >Grade <output id="gradeVal"></output
-      ><input type="range" id="grade" min="-12" max="12" step="1" value="4"
+      ><input type="range" id="grade" min="-12" max="12" step=".1" value="4"
     /></label>
     <label
       >Run-up <output id="approachVal"></output

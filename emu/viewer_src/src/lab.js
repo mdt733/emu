@@ -3,7 +3,7 @@ import * as T from 'three';
 import { EmuBrowserSim } from './sim.js';
 import { PolicyRunner } from './policy.js';
 import { LongRunner } from './long.js';
-import { route, scenery } from './course.js';
+import { route, scenery, disposeScenery } from './course.js';
 
 const $ = (id) => document.getElementById(id),
   num = (id) => Number($(id).value);
@@ -17,6 +17,8 @@ let joystick,
   side = false,
   done = false;
 const units = {
+  drop: ' mm',
+  banks: '%',
   hills: ' mm',
   bend: ' cm',
   roughness: ' mm',
@@ -32,7 +34,8 @@ function labels() {
   $('grade').parentElement.hidden = !['trail', 'slope'].includes(mode);
   $('rise').parentElement.hidden = ['slope', 'flat'].includes(mode);
   $('tread').parentElement.hidden = mode !== 'stairs';
-  for (const id of ['hills', 'bend', 'roughness']) $(id).parentElement.hidden = mode !== 'trail';
+  for (const id of ['drop', 'banks', 'hills', 'bend', 'roughness'])
+    $(id).parentElement.hidden = mode !== 'trail';
   $('seed').disabled = mode !== 'trail';
 }
 function pause(on) {
@@ -49,14 +52,11 @@ function frameCamera() {
 function clearPlants() {
   if (!plants) return;
   sim.scene.remove(plants);
-  for (const m of plants.children) {
-    m.dispose?.();
-    m.geometry.dispose();
-    m.material.dispose();
-  }
+  disposeScenery(plants);
 }
 function drive() {
   const [x, y] = sim.data.qpos;
+  field.advance?.(x, sim.model, sim.data, plants.replaceStrip);
   const mode = $('drive').value,
     speed = num('speed');
   const target =
@@ -68,6 +68,10 @@ function drive() {
   sim.setDemoCommands({ ...target, vy: 0, pitch: 0 });
 }
 function restart() {
+  if (field.advance && field.tiles[7].index !== 0) {
+    setup();
+    return;
+  }
   joystick.release();
   Object.assign(sim.commandTarget, { vx: $('drive').value === 'manual' ? 0 : num('speed'), yaw: 0 });
   Object.assign(sim.command, sim.commandTarget);
@@ -78,11 +82,23 @@ function setup() {
   labels();
   const actor = actors[num('actor')];
   const mode = $('mode').value;
+  const targets = actor.gen3?.targets;
+  $('lesson').hidden = mode !== 'trail' || !targets;
+  $('lesson').onclick = () => {
+    $('rise').value = targets.height_mm;
+    $('drop').value = targets.drop_mm;
+    $('roughness').value = targets.texture_mm;
+    $('grade').value = targets.slope_deg;
+    $('hills').value = 0;
+    setup();
+  };
   field = route({
     mode,
+    drop: num('drop') / 1000,
     rise: num('rise') / 1000,
     tread: num('tread') / 1000,
     grade: num('grade'),
+    banks: num('banks') / 100,
     hills: num('hills') / 1000,
     bend: num('bend') / 100,
     roughness: num('roughness') / 1000,
@@ -140,7 +156,7 @@ function toggle() {
 }
 function graph(x, lateral) {
   const ctx = $('profile').getContext('2d'),
-    start = Math.max(-0.25, x - 2),
+    start = field.advance ? x - 2 : Math.max(-0.25, x - 2),
     end = start + 6;
   const heights = Array.from({ length: 500 }, (_, i) => field.height(start + i * 0.012, lateral));
   const low = Math.min(...heights) - 0.05,
@@ -169,7 +185,10 @@ function animate(now) {
   last = now;
   if (running) sim.advance(dt * num('rate'));
   const [x, y, z] = sim.data.qpos;
-  if (running && (sim.fallenFor > 0.18 || x > field.end || Math.abs(y) > 3.8 || x < -3.8)) {
+  if (
+    running &&
+    (sim.fallenFor > 0.18 || x > field.end || Math.abs(y) > 3.8 || (!field.advance && x < -3.8))
+  ) {
     done = true;
     pause(true);
   }
@@ -180,6 +199,17 @@ function animate(now) {
     ' m/s  ' +
     sim.obs[312].toFixed(2) +
     ' rad/s';
+  if (field.advance) {
+    const offset = y - field.center(x);
+    const side = Math.abs(offset) < 0.005 ? '' : offset > 0 ? ' left' : ' right';
+    $('inputs').textContent +=
+      '\n' +
+      (Math.abs(offset) > 0.5 ? 'Shoulder' : 'Trail') +
+      ' · ' +
+      Math.round(100 * Math.abs(offset)) +
+      ' cm' +
+      side;
+  }
   $('x').textContent = x.toFixed(2) + ' m';
   $('v').textContent = sim.data.qvel[0].toFixed(2) + ' m/s';
   $('yaw').textContent = Math.round((sim.actualHeading() * 180) / Math.PI) + '°';

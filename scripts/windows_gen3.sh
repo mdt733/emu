@@ -9,6 +9,9 @@ mode=${1:-run}
 # directory even when an audit or viewer change advances the branch.
 if [[ "$mode" == run ]]; then
     sha=c97363d5e1efb64d826e701bb1ca765f53572ee0
+elif [[ "$mode" == texture ]]; then
+    # Preserve the original paired study and its existing checkpoints.
+    sha=e77cece2c51c36f449c64058927de0d1ef7f3af9
 fi
 dir="$HOME/.local/share/emu-gen3/checkouts/$sha"
 python="$repo/.venv/bin/python"
@@ -42,7 +45,7 @@ if [[ "$mode" == view || "$mode" == audit ]]; then
 else
     "$python" -u -m scripts.gen3 "$mode"
     suffix=""
-    if [[ "$mode" == texture ]]; then suffix=-texture; fi
+    if [[ "$mode" == texture || "$mode" == valley ]]; then suffix="-$mode"; fi
     folder="$HOME/emu-data/studies/gen3-${sha:0:12}$suffix/SEND-THIS"
     test -s "$folder/EMU-gen3-summary.zip"
 fi

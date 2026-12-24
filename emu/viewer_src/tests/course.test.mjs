@@ -84,7 +84,7 @@ test('heightfield samples change the actor ray and contact surface without movin
       field.raycast(mj, m, d),
     );
     assert.ok(Math.abs(ray - 0.4) < 1e-6);
-    const geom = mj.mj_name2id(m, mj.mjtObj.mjOBJ_GEOM.value, 'route_1');
+    const geom = mj.mj_name2id(m, mj.mjtObj.mjOBJ_GEOM.value, 'route_7');
     const hit = mj.mj_rayHfield(m, d, geom, [p.cx, p.y, ground + 0.4], [0, 0, -1], null);
     assert.ok(Math.abs(hit - 0.4) < 1e-6, String(hit));
     const foot = mj.mj_name2id(m, mj.mjtObj.mjOBJ_GEOM.value, 'r_foot_ball');
@@ -105,4 +105,55 @@ test('guidance corrects cross-track error and anticipates bends', () => {
   assert.ok(command(0, 0, (x) => x * 0.5).yaw > 0);
   assert.ok(command(0, 2 * Math.PI + 0.1).yaw < 0);
   assert.ok(command(0, Math.PI).vx < 0.2);
+});
+
+test('banks leave the lesson intact and raise both shoulders', () => {
+  const settings = { ...params, mode: 'trail', roughness: 0.008 };
+  const plain = route({ ...settings, banks: 0 }),
+    banked = route(settings);
+  for (const x of [0.01, 0.55, 1.095, 1.12, 3.01, 6.55]) {
+    const y = plain.center(x);
+    for (const sign of [-1, 1]) {
+      const lift = (d) => banked.height(x, y + sign * d) - plain.height(x, y + sign * d);
+      assert.equal(lift(0.39), 0);
+      assert.ok(lift(0.85) > 0.025);
+      assert.ok(lift(1.5) > lift(0.85));
+      assert.ok(lift(2.7) > lift(1.5));
+    }
+  }
+});
+
+test('recycle actual heightfields over 100 metres and reverse with no change to live state', async () => {
+  const mj = await load(),
+    field = route({ ...params, mode: 'trail', roughness: 0.008 });
+  const xml = actor.robot_xml
+    .replace(/<geom\s+name="floor"[^>]*\/>/, field.xml)
+    .replace('<worldbody>', field.assets + '<worldbody>');
+  const m = mj.MjModel.from_xml_string(xml),
+    d = new mj.MjData(m);
+  try {
+    field.install(m);
+    const ray = field.raycast(mj, m, d);
+    const count = m.nhfield;
+    const visited = [];
+    d.time = 42;
+    const qpos = Array.from(d.qpos);
+    for (let i = 0; i <= 200; i++) {
+      const x = (i <= 100 ? i : 200 - i) + 0.07,
+        y = field.center(x) + 0.16;
+      const before = field.height(x, y);
+      field.advance(x, m, d);
+      mj.mj_forward(m, d);
+      assert.equal(field.height(x, y), before);
+      if (i <= 100) visited.push(before);
+      else assert.ok(Math.abs(visited[200 - i] - before) < 1e-6);
+      assert.ok(Math.abs(ray([x, y, before + 0.4], [0, 0, -1]) - 0.4) < 1e-5, String(i));
+      assert.equal(field.grids.length, count);
+      assert.equal(d.time, 42);
+      assert.deepEqual(Array.from(d.qpos), qpos);
+    }
+  } finally {
+    d.delete();
+    m.delete();
+  }
 });

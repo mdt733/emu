@@ -9,6 +9,7 @@ function random(seed) {
 export function route({
   mode,
   rise,
+  drop = rise,
   tread,
   grade,
   approach,
@@ -16,9 +17,9 @@ export function route({
   roughness = 0,
   hills = 0.035,
   bend = 0.24,
+  banks = 1,
 }) {
-  const rand = random(seed),
-    tiles = [];
+  const tiles = [];
   let x = -4,
     z = 0;
   function add(width, step, angle = 0) {
@@ -33,14 +34,7 @@ export function route({
   if (mode === 'stairs') for (let i = 0; i < 6; i++) add(tread, rise);
   if (mode === 'kerb' || mode === 'drop') add(1, mode === 'kerb' ? rise : -rise);
   if (mode === 'slope') add(6, 0, grade);
-  if (mode === 'trail') {
-    for (let i = 0; i < 14; i++) {
-      const step = i === 0 ? rise : rand() < 0.32 ? 0 : (rand() < 0.5 ? -1 : 1) * rise * (0.2 + 0.8 * rand());
-      add(0.65 + rand() * 0.9, step, grade * (rand() * 2 - 1));
-    }
-    add(3, 0);
-    return trail(tiles, seed, roughness, hills, bend);
-  }
+  if (mode === 'trail') return trail({ seed, roughness, hills, bend, approach, rise, drop, grade, banks });
   add(10, 0);
   const baseHeight = (u) => {
     const t = tiles.find((t) => u < t.x + t.width) || tiles.at(-1);
@@ -66,7 +60,39 @@ export function route({
   return { tiles, xml, height: baseHeight, baseHeight, end: x - 1, seed, center: () => 0 };
 }
 
+export function disposeScenery(group) {
+  group.traverse((m) => {
+    if (m.isMesh) {
+      m.dispose?.();
+      m.geometry.dispose();
+      m.material.dispose();
+    }
+  });
+}
 export function scenery(route) {
+  if (route.grids) {
+    const group = new T.Group(),
+      slots = [];
+    group.replaceStrip = (g) => {
+      const previous = slots[g.slot];
+      if (previous) {
+        group.remove(previous);
+        disposeScenery(previous);
+      }
+      const strip = scenery({
+        ...route,
+        grids: null,
+        strip: g.t,
+        tiles: [g.t],
+        ground: () => route.ground([g]),
+        seed: route.seed + Math.imul(g.t.index, 7919),
+      });
+      slots[g.slot] = strip;
+      group.add(strip);
+    };
+    route.grids.forEach(group.replaceStrip);
+    return group;
+  }
   const root = new T.Group(),
     rand = random(route.seed + 53);
   const box = new T.BoxGeometry(),
@@ -171,10 +197,10 @@ export function scenery(route) {
       );
     }
   }
-  for (let i = 0; i < 260; i++) {
-    const x = rand() * (route.end + 16) - 8,
+  for (let i = 0; i < (route.strip ? 13 : 260); i++) {
+    const x = route.strip ? route.strip.x + rand() * route.strip.width : rand() * (route.end + 16) - 8,
       y = (rand() < 0.5 ? 1 : -1) * (2.2 + rand() * 9),
-      z = route.baseHeight(x) - 0.3,
+      z = (route.strip && Math.abs(y) > 4 ? route.strip.z - 1 : route.height(x, y)) - 0.3,
       h = 1 + rand() * 4;
     place(box, 0x49362a, x, y, z, 0.09, 0.09, h);
     for (let j = 0; j < 3; j++) {
@@ -193,11 +219,16 @@ export function scenery(route) {
       );
     }
   }
-  for (let i = 0; i < 65; i++) {
-    const a = rand() * 6.28;
-    place(rock, 0x527771, 6 + 16 * Math.cos(a), 16 * Math.sin(a), -3, 5, 5, 4 + rand() * 6);
+  if (route.strip) {
+    const t = route.strip;
+    place(box, 0x405c3d, t.x + t.width / 2, 0, t.z - 1.1, t.width, 48, 0.4);
+  } else {
+    for (let i = 0; i < 65; i++) {
+      const a = rand() * 6.28;
+      place(rock, 0x527771, 6 + 16 * Math.cos(a), 16 * Math.sin(a), -3, 5, 5, 4 + rand() * 6);
+    }
+    place(box, 0x405c3d, 5, 0, -3.2, 70, 70, 0.4);
   }
-  place(box, 0x405c3d, 5, 0, -3.2, 70, 70, 0.4);
   for (const [geometry, items] of pieces) {
     const mesh = new T.InstancedMesh(
       geometry,

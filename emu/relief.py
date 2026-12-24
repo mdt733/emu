@@ -32,7 +32,7 @@ def surface(xp, x, y, texture):
     Taper to zero near vertical tile walls. This preserves real step heights
     and permits native sphere/prism broad phase to bound all contacts.
     """
-    seed, amp = texture
+    seed, amp = texture[:2]
     while seed.ndim < x.ndim:
         seed, amp = seed[..., None], amp[..., None]
 
@@ -46,10 +46,24 @@ def surface(xp, x, y, texture):
     sx, dx = border(x)
     sy, dy = border(y)
     h = 0.67 * a + 0.33 * d - 1
+    extra = 0.0
+    if len(texture) == 3:
+        strength = texture[2]
+        while strength.ndim < x.ndim:
+            strength = strength[..., None]
+        # Central one-metre strip is identical to the texture control.
+        d = xp.abs(y - 0.5) - 0.5
+        w = xp.clip(d / 1.5, 0.0, 1.0)
+        extra = (
+            0.010
+            * strength
+            * xp.where((d > 0) & (d < 1.5), xp.sign(y - 0.5) / 1.5, 0.0)
+        )
+        amp = amp + 0.010 * strength * w
     return (
         amp * sx * sy * h,
         amp * sy * (sx * (6.7 * b + 9.24 * e) + dx * h),
-        amp * sx * (sy * (6.7 * c + 9.24 * f) + dy * h),
+        extra * sx * sy * h + amp * sx * (sy * (6.7 * c + 9.24 * f) + dy * h),
     )
 
 
@@ -118,3 +132,34 @@ def enable(env):
         return d
 
     env.relief_step = env.jax.vmap(step, in_axes=(env.model_in_axes, 0, 0))
+
+
+def shoulders(xp, centers, samples, seeds, strength):
+    """Raise real prism vertices outside y=[0,1], using world coordinates.
+
+    Piecewise slopes steepen outward. A seeded offset per outer tile
+    creates additional rock shelves without changing the central lesson.
+    """
+    from .terrain_carpet_mjx import TILE_SIZE_Z_M
+
+    x, y = centers[:, :, 0], centers[:, :, 1]
+    band = xp.minimum(xp.abs(y - 0.5), 3.0)
+    d = xp.maximum(
+        0.0, xp.abs(y[..., None] + xp.asarray([-0.5, -0.5, 0.5, 0.5]) - 0.5) - 0.5
+    )
+    bank = 0.09 * d + 0.055 * xp.maximum(d - 1.0, 0.0)
+    # Constant across each tile. Avoid a gradient discontinuity inside a prism.
+    shelf = band * (0.012 + 0.022 * noise(xp, x - 0.5, y - 0.5, seeds[:, None])[0])
+    lift = strength[:, None, None] * (bank + shelf[..., None])
+    mean = xp.mean(lift, axis=-1)
+    delta = xp.stack((xp.zeros_like(mean), xp.zeros_like(mean), mean), axis=-1)
+    values = samples + ((lift - mean[..., None]) / TILE_SIZE_Z_M).reshape(samples.shape)
+    return centers + delta, values
+
+
+def passage_start(xp, seeds):
+    """Shared starts for both learners. One fifth practise on the flanks."""
+    from .terrain_carpet_mjx import hash_float
+
+    y = 0.12 + 0.76 * hash_float(xp, 0, 0, seeds, 6110)
+    return y + xp.where(seeds % 5 == 0, xp.where(y < 0.5, -0.70, 0.70), 0.0)
