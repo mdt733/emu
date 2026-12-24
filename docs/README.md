@@ -1,12 +1,23 @@
-# EMU guide
+# EMU documentation
 
-| Goal | Guide |
+**Start with [How EMU learned to walk](../GEN3.md).** It explains Texture-1701 from the first motor command through the final exam. You can read it without installing anything.
+
+## Use the current robot
+
+| I want to… | Open |
 |---|---|
-| Drive the robot, repeat a trial or inspect a sensor | [Terrain Lab and Meadow](PLAYGROUND.md) |
-| Set up WSL, run on Linux or resume training | [Installation](INSTALL.md) |
-| Understand the motor loop, memory and teacher | [School and code map](CORE_SKELETON.md) |
-| Run the paired Gen3 experiment and read the results | [Valley](../GEN3.md) |
-| Check spring travel, motor limits and range geometry | [Physical model](PHYSICAL_QUALITY.md) |
-| Understand the earlier scores and their limits | [Gen2 qualification](RESEARCH_FINDINGS.md) |
-| Trace the approved controller to its checkpoint | [Release record](RELEASE_READINESS.md) |
-| Test a branch and publish the reviewed site | [Maintenance](MAINTENANCE.md) |
+| Drive, change terrain or inspect sensors | [Terrain Lab and Meadow](PLAYGROUND.md) |
+| Understand what the simulator assumes about the robot | [H40 mechanics and sensors](PHYSICAL_QUALITY.md) |
+| See which missions improved and which got worse | [Matched results](RESEARCH_FINDINGS.md#gen3-valley) |
+| Train from scratch | [Set up the machine](INSTALL.md), then [run the paired study](../GEN3.md#run-the-paired-study) |
+| Diagnose a learner that stops improving | [Read the training counts](../GEN3.md#what-to-inspect-when-learning-stalls) |
+
+## Maintain the project
+
+- [Code map](../GEN3.md#where-the-rules-live) locates the implementation of each teaching rule.
+- [Release record](RELEASE_READINESS.md) identifies the checkpoint behind the public controller.
+- [Maintenance](MAINTENANCE.md) covers verification, builds and Pages deployment.
+
+## Reproduce the previous generation
+
+[Coach-735](CORE_SKELETON.md) used a different teaching sequence and scoring rules. Its [training instructions](INSTALL.md#gen2-training) are only needed to reproduce that baseline.
