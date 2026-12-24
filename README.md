@@ -4,15 +4,15 @@ EMU is a simulated biped with six servos, spring-loaded knees and two round feet
 
 [Open the published playground](https://mdt733.github.io/emu/) · [Try Terrain Lab locally](#watch-first) · [Train a learner](docs/INSTALL.md) · [Explore the code](docs/README.md)
 
-![Coach-735 approaching a curved step on the woodland trail in Terrain Lab](docs/terrain-lab.webp)
+![Texture-1701 approaching a curved step on the woodland trail in Terrain Lab](docs/terrain-lab.webp)
 
-**Published robot · Coach-735.** This checkout includes the approved Gen2 controller and the physical model it learned on. The [release record](docs/RELEASE_READINESS.md) identifies the exact weights. The hosted site updates separately.
+**Published controller · Texture-1701.** This Gen3 walker uses a recurrent neural network to remember recent movement. It learned from scratch in 209,715,200 simulation steps. The [release record](docs/RELEASE_READINESS.md) identifies the exact checkpoint and browser export.
 
-**Selected Gen3 graduate · Texture-1701.** It completed 2,078 of 2,304 simulated missions across six terrain conditions. Coach finished 1,697 on the same starts. Texture also walked away from six of 32 isolated 190 mm steps. Repeated staircases remain unproven. [See the results and tradeoffs](docs/RESEARCH_FINDINGS.md#gen3-valley) or [read the training recipe](GEN3.md). The public policy changes separately after checkpoint verification.
+Texture completed 2,078 of 2,304 simulated missions across six terrain conditions. Coach-735 finished 1,697 on the same starts. Texture also walked away from six of 32 isolated 190 mm steps. Repeated staircases remain unproven. [See the results and tradeoffs](docs/RESEARCH_FINDINGS.md#gen3-valley) or [read the training recipe](GEN3.md).
 
 ## Watch first
 
-For a local preview of the proposed Pages site, use Python 3.10+ and Node 24 in this checkout. The browser runs MuJoCo and the neural network locally. This preview needs no GPU training environment.
+For a local copy of the Pages site, use Python 3.10+ and Node 24 in this checkout. The browser runs MuJoCo and the neural network locally. This preview needs no GPU training environment.
 
 ```bash
 python3 scripts/prepare_showcase.py --policy showcase/champion.emupolicy --source-commit "$(git rev-parse HEAD)"

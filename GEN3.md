@@ -2,6 +2,8 @@
 
 The goal is a generalist that follows walking commands over unpredictable terrain. A high step is useful because it exposes weak approaches, poor balance and bad landings. It is one of several tests.
 
+The [released graduate](docs/RELEASE_READINESS.md) is Texture-1701. [See the six-panel comparison](docs/RESEARCH_FINDINGS.md#gen3-valley).
+
 ## Run the paired study
 
 On a [configured WSL training PC](docs/INSTALL.md), double-click [Train-EMU-Valley.bat](Train-EMU-Valley.bat). The launcher fetches the research branch and runs the natural-edge study at [8e4284a](https://github.com/mdt733/emu/tree/8e4284aa109105b76ef8795171c54703437b66cb). Reopen the same launcher to resume. A viewer update leaves that study in place.

@@ -496,7 +496,7 @@ def run(*, policy: Path, output: Path, worlds: int = DEFAULT_WORLDS,
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--policy", type=Path,
-                   default=Path("showcase/champion.emupolicy"),
+                   default=Path("showcase/gen2/champion.emupolicy"),
                    help="Frozen .emupolicy or complete .pkl checkpoint snapshot")
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--worlds", type=int, default=DEFAULT_WORLDS)

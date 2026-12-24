@@ -2,7 +2,7 @@
 """Prepare static-only browser assets for GitHub Pages, without training deps.
 
 Does not alter training/checkpoints or the committed source policy. This output is
-build-only and is ignored by Git; only showcase/champion.emupolicy is committed.
+build-only and is ignored by Git; only the approved actor is copied to the public site.
 """
 from __future__ import annotations
 

@@ -159,7 +159,11 @@ def main():
     src = ROOT / "emu/viewer_src"
     dist = src / "dist-gen3"
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    actors = list(valley_actors(Path.home() / "emu-data/studies", revision))
+    champion = json.loads((ROOT / "showcase/champion.emupolicy").read_text())
+    actors = [champion]
+    for actor in valley_actors(Path.home() / "emu-data/studies", revision):
+        if actor["gen3"]["gru"] != champion["gen3"]["gru"] or actor["policy"] != champion["policy"] or actor["observation"] != champion["observation"]:
+            actors.append(actor)
     saved = preserve()
     if saved:
         actors.append(browser_bundle(saved, original=True))

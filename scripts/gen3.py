@@ -14,7 +14,7 @@ from time import perf_counter
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-BASE = ROOT / "showcase/champion.emupolicy"
+BASE = ROOT / "showcase/gen2/champion.emupolicy"
 WORLDS, UPDATES = 1024, 16
 BLOCK = WORLDS * 64 * UPDATES
 EXAM_WORLDS, FRAMES = 384, 640

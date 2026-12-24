@@ -37,13 +37,13 @@ npm run build:lab --prefix emu/viewer_src
 python -m scripts.candidate
 ```
 
-Choose the actor by name and revision. Coach is always available. The viewer looks for Valley results at the current revision and the pinned Windows revision. It also offers the preserved Free-736 candidate when present. The trail seed changes the course independently of the training seed. If only one actor is available the selector stays hidden. Keep the original study folder and restart the viewer after training finishes. A summary ZIP cannot restore a policy.
+Choose the actor by name and revision. Texture-1701 opens first. Coach-735 is also included. The viewer looks for Valley results at the current revision and the pinned Windows revision. It also offers the preserved Free-736 candidate when present. The trail seed changes the course independently of the training seed. If only one actor is available the selector stays hidden. Keep the original study folder and restart the viewer after training finishes. A summary ZIP cannot restore a policy.
 
 For actors trained by the new study, **Use training targets** loads the final logged ascent and descent levels, roughness and maximum grade. It removes the viewer’s extra hills and keeps the bend and bank sliders available. Older actors without those measurements use manual settings. The viewer is a stress test. Its winding route and sampled terrain differ from the straight training strip and its distribution of challenges.
 
 ## Meadow and sensor inspection
 
-The original viewer accepts released feedforward policies. With the [Python installation](INSTALL.md) active, choose one command and open [port 8765](http://127.0.0.1:8765/).
+The original viewer can load both released policies. With the [Python installation](INSTALL.md) active, choose one command and open [port 8765](http://127.0.0.1:8765/).
 
 ```bash
 emu viewer showcase/champion.emupolicy --no-open

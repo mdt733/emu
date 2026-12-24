@@ -35,10 +35,10 @@ Open [the preview](http://127.0.0.1:8767/). Check the policy name, source revisi
 
 ## Changing the robot
 
-The [release record](RELEASE_READINESS.md) applies to Coach-735. Publishing a different robot is a separate decision from changing the viewer.
+The [release record](RELEASE_READINESS.md) applies to Texture-1701. Publishing a different robot is a separate decision from changing the viewer.
 
-1. Review the [matched results](../GEN3.md#compare-the-graduates) and retain the chosen checkpoint, training revision, evidence and hashes. Preserve Coach as the reference for the Gen2 and Gen3 exam loaders before changing the champion path.
-2. Produce a reviewed inference export with the robot model, sensor contract, normalization, actions and all recurrent weights. The current local Gen3 bundle lacks public release provenance. It cannot be substituted for the approved file.
+1. Review the [matched results](../GEN3.md#compare-the-graduates) and retain the chosen checkpoint, training revision, evidence and hashes. Keep the exam loaders pointed at the archived Coach baseline.
+2. Produce a reviewed inference export with the robot model, sensor contract, normalization, actions and all recurrent weights. Use the [Texture export](../scripts/export_texture.py) as a reference for the training ledger, inference digest and checkpoint identity.
 3. Validate the recurrent tensor shapes and export identity in the release verifier. Compare Python and browser actions on identical observations, including memory reset, then check closed-loop transfer. Never edit the embedded model to pass an exam.
 4. Update the benchmark, approval, release record and README together after review. Rebuild and verify the static site.
 

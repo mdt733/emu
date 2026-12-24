@@ -427,13 +427,13 @@ class MatrixExamTests(unittest.TestCase):
                       "transition_final_vx_mps",
                       "positive_servo_shaft_work_j"):
             self.assertEqual(out[field].shape, (4,))
-        # Integration smoke: exercise the *real* exported 120M actor through
+        # Integration smoke: exercise the *real* exported Coach-735 actor through
         # the actual JAX trace endpoint, rather than only synthetic NumPy
         # scoring. Three frames are API/physics evidence, NOT certification.
         from emu.policy_export import load_exported_actor_for_exam
         from pathlib import Path
         policy, norm, actor = load_exported_actor_for_exam(
-            Path("showcase/champion.emupolicy"))
+            Path("showcase/gen2/champion.emupolicy"))
         self.assertEqual(actor["obs_dim"], 360)
         trace = trainer["evaluate_trace"](
             policy, task, jnp.asarray(norm["mean"]),

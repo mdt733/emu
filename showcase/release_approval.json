@@ -1,14 +1,14 @@
 {
-  "actor_sha256": "68fdd2adf61bd2008308147d65cdfc2119696435e6fba730f5108a182e817765",
-  "checkpoint_schema": 9,
-  "checkpoint_sha256": "9466f6fe7b9e88722ddffd909f315bc7e8df186e42ea2e512c71406962ccdc5e",
+  "actor_sha256": "ddd701288ecff0f7b2519f31af2b67a74bf9aa43db168f9897974f683689489b",
+  "checkpoint_schema": "gen3-npz-v1",
+  "checkpoint_sha256": "055ae160b3857d3bb1fb3b623af32f8e62a4cfce5f1b07fe65ee4a3554732017",
   "obs_dim": 360,
   "policy_file": "showcase/champion.emupolicy",
-  "policy_git_blob": "ce7ecb90ace2ac0379040616afe721576304a765",
-  "policy_sha256": "d2f6405c4c8b6e3b0cb41a5002f6322c5373312b458a6778ef2c16213648667a",
+  "policy_git_blob": "aeb95940c2782f2b95493626eef8bb3df0ebe5bd",
+  "policy_sha256": "4f0141062f1be955d5c9515747fd973d0565403be758ae7a71e8afb6f530c5a2",
   "release_schema": 1,
   "schema": 3,
   "sensor_contract_sha256": "d8f559641d240f6eb4bd54a3dc7e96f414994682ebc1b478209df202cc903995",
-  "step": 193462272,
-  "training_source_commit": "a060594d8f368bdeebfd8ee2400e461cd1f45eae"
+  "step": 209715200,
+  "training_source_commit": "8e4284aa109105b76ef8795171c54703437b66cb"
 }

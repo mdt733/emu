@@ -17,7 +17,7 @@ from emu.school import FINAL as STEPS
 from emu import crossing_exam as exam
 
 REPO = Path(__file__).resolve().parents[1]
-BASE = REPO / "showcase/champion.emupolicy"
+BASE = REPO / "showcase/gen2/champion.emupolicy"
 SEEDS = (97211, 97212, 97213, 97214)
 PULSE_SEED = 97221  # Frozen qualification only
 

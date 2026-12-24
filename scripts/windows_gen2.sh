@@ -24,7 +24,7 @@ case "${1:-}" in
             source "$HOME/.nvm/nvm.sh"
             nvm use --silent
         fi
-        "$python" -m emu.cli viewer showcase/champion.emupolicy --no-open
+        "$python" -m emu.cli viewer showcase/gen2/champion.emupolicy --no-open
         ;;
     train) "$python" -u -m scripts.school run ;;
     *) echo "Expected view or train"; exit 2 ;;

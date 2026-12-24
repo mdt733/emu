@@ -713,7 +713,7 @@ def run(*, policy: Path, output: Path, worlds: int = 8, seed: int = 1701,
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--policy", type=Path,
-                        default=Path("showcase/champion.emupolicy"))
+                        default=Path("showcase/gen2/champion.emupolicy"))
     parser.add_argument("--output", type=Path, required=True,
                         help="New ZIP path; never overwritten")
     parser.add_argument("--worlds", type=int, default=8)
