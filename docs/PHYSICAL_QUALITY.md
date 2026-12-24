@@ -2,7 +2,7 @@
 
 EMU is a simulation project. Dimensions, actuator limits and sensor geometry constrain what the learner can do. They do not establish that a physical prototype will behave the same way.
 
-| Property | Gen2 model |
+| Property | H40 model |
 |---|---|
 | Neutral hip height | 400 mm |
 | Estimated mass | 506 g |

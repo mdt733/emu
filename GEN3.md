@@ -1,33 +1,61 @@
-# Gen3 · Can difficult banks teach better walking?
+# How EMU learned to walk
 
-The goal is a generalist that follows walking commands over unpredictable terrain. A high step is useful because it exposes weak approaches, poor balance and bad landings. It is one of several tests.
+Imagine the robot gets its head over a ledge and lands on its face. Did that work? **It might earn a little forward reward. It cannot advance the lesson by diving across the lip, and a fall fails the exam.** Those are three separate decisions, made at different times.
 
-The [released graduate](docs/RELEASE_READINESS.md) is Texture-1701. [See the six-panel comparison](docs/RESEARCH_FINDINGS.md#gen3-valley).
+This is the school that produced **Texture-1701**. One network handles balance, turning, climbing and recovery. It started with random weights. No one supplied a sequence of leg movements. Coach-735 was a comparison robot. The old supported practice and replay stages belong to Gen2.
 
-## Run the paired study
+![EMU sensors, shared policy and six servos](docs/images/emu-architecture.svg)
 
-On a [configured WSL training PC](docs/INSTALL.md), double-click [Train-EMU-Valley.bat](Train-EMU-Valley.bat). The launcher fetches the research branch and runs the natural-edge study at [8e4284a](https://github.com/mdt733/emu/tree/8e4284aa109105b76ef8795171c54703437b66cb). Reopen the same launcher to resume. A viewer update leaves that study in place.
+## One stride
 
-Use `python -m scripts.gen3 plan` to estimate steps at several throughput rates without starting training.
+Every 20 milliseconds the simulator gives the robot 90 numbers. They include the requested motion, readings from the joints and inertial sensors, and a delayed 4 × 4 view of nearby ground. The controller receives four frames together. It has to infer what kind of obstacle lies ahead from those signals. The teacher knows the exact ledge height and the position of each foot, but keeps those answers out of the controller inputs.
 
-For a **new** study on Linux, activate the training environment in a clean checkout and run `python -u -m scripts.gen3 valley`. The command uses the checked-out revision. Running it at a different revision creates a different study. The short `valley-smoke` mode checks the wiring on CPU.
+Those 360 inputs capture a short slice of movement. A second path through the network updates 32 remembered values from the newest frame. This gated recurrent unit (GRU) can carry information from the approach into the landing. It decides what to retain during training. We have no evidence that any single value means “step height”. Disabling memory in the trained robot cut original-panel finishes from 369 to 243 out of 384.
 
-| Learner | Shared practice | Difference |
-|---|---|---|
-| `texture-1701` | Long memory, fine relief, straight and irregular ledges | No raised banks |
-| `valley-1701` | Same seed, training budget and lesson rules | Banks rise and get rougher away from the centre |
+The network requests six joint positions relative to a home pose. The simulated motors, springs, gravity and contacts determine what actually moves. A rolling strip of ground lets the robot keep walking without clearing its memory. A new life clears it. In the viewer, **Follow path** supplies steering commands from outside the network. **Straight** removes that help.
 
-Both start from random weights with fresh observation statistics and optimizer state. Neither inherits a robot or demonstrations. Coach-735 and an optional locally saved Free-736 serve as comparisons after training. This experiment isolates the change in terrain practice. It cannot establish whether a different memory architecture would train better.
+## Why try the step?
 
-## What to expect
+A robot that earns points for standing and loses heavily for falling can find a good reason to park at the lip. On continuous routes we changed what pays.
 
-The eight-hour target includes compilation, PPO and exams. Each block collects 64 frames from 1,024 worlds for 16 updates, or **1,048,576 steps**. The runner alternates learners, estimates the remaining rounds from measured throughput and saves after each block. It finishes matched rounds even if that takes longer than expected. An interruption can cost an unfinished block and compilation time.
+| Behaviour on a route | Immediate consequence |
+|---|---|
+| Wait facing forward | Keep 30% of positive base reward and earn no progress points. |
+| Move at half the requested speed along the route, facing forward | Add 1.225 progress points per frame. |
+| Reach the requested speed | Earn the maximum 2.45 progress points. Going faster adds nothing. |
+| Turn away or back up | Heading reduces positive credit to zero at 90°. Moving backwards incurs a separate cost. |
+| Transfer onto the new surface and continue | The simulator pays separate bonuses for bilateral transfer and follow-through, worth 6 and 7 points respectively. |
+| Fall | The life ends and future rewards disappear. The extra fall charge is zero on valid route simulations. Invalid physics still incurs its penalty. |
 
-The console prints cumulative steps, actor weight change, falls, current lessons, terrain exposure and throughput. Look for **Results verified** and the number of new steps. Reopening a completed study checks its archive and reports zero new work.
+Sideways motion can help a climb. There is no lane disqualification. The route pays for progress along world +X, so wandering sideways alone cannot earn progress. Ordinary command practice keeps its own rewards, including for intentionally walking backwards.
 
-The pinned Windows study writes to `~/emu-data/studies/gen3-8e4284aa1091-valley/`. Share **SEND-THIS/EMU-gen3-summary.zip**. Keep the parent directory on the training PC. The ZIP contains measurements and replays. The local `.npz` files contain the actual learners needed by [Terrain Lab](docs/PLAYGROUND.md).
+## How a better stride spreads
 
-## How the lesson changes
+In training, 1,024 simulated robots share the same controller and try slightly different actions. Every 64 frames the learner has 65,536 transitions. A second network, the critic, estimates how much reward to expect from each situation. A landing that goes better than expected can give credit to earlier actions, including the approach.
+
+Proximal policy optimization (PPO) makes actions with better estimated outcomes more likely and discourages worse ones. It clips the incentive for large changes so a lucky attempt has limited influence. The update trains memory as well as motor output. The critic stays in training. The browser only needs the controller and its input normalization.
+
+After 16 updates the runner saves a block of 1,048,576 transitions. It checks that both the action layer and the memory weights changed. Live worlds and memory restart together at the next block. Learned weights, input statistics and optimizer state carry over. Texture completed 200 blocks, or **209,715,200 transitions**.
+
+## Who sets the next height?
+
+Two things change independently. A schedule gradually introduces more varied ground and more route practice. A separate teacher adjusts the height of rises and drops according to what the learner just managed.
+
+For example, suppose the current rise is **36 mm**. The teacher follows the first ledge of each eligible central start at that height. Each life can add one count to each column, even if it crosses a PPO update boundary.
+
+| Example block | Count | What the simulator saw |
+|---|---:|---|
+| attempts | 40 | The life started. Waiting or retreating still counts. |
+| approach | 35 | The body got within 10 cm of the lip or went past it. |
+| lead | 31 | One foot made qualifying contact on the new surface. |
+| both | 26 | Each foot has made contact, possibly at different times. |
+| walk | 22 | After both contacts the body reached at least 35 cm past the edge with support, upright posture and no fall or bad contact on that sample. |
+
+The denominator is **40**. With 22 walks, 55% succeeded, so the next rise is **40 mm**. With 21 it stays at 36 mm. With seven it falls to 32 mm. Fewer than 32 attempts always holds the level. The descent counts have their own decision. These illustrative numbers show why counting only the robots that reached the lip would reward avoidance.
+
+A training walk is recorded once. A later fall does not undo that count. The separate exam requires survival to the end. This is why the teacher can move on while a robot still struggles to string steps together.
+
+## What the ground looks like
 
 Ordinary ground comes first. Route practice opens after about 13% of the initial estimated depth and ramps to 30% of parallel worlds. The other worlds retain command, recovery, transition, slope, step and control practice. Route allocation is checked every block.
 
@@ -44,8 +72,6 @@ Each learner starts at 12 mm up and 12 mm down. Each non-flat boundary independe
 
 Once a direction passes its previous limit, its challenge level moves to 24 mm above current practice, bounded by its new maximum. A learner can finish without reaching these heights.
 
-After at least 32 exact-level first attempts in a block, a continuation rate of 55% or better advances that direction 4 mm. Below 20% it retreats 4 mm, down to 8 mm. Otherwise it holds. The teacher counts all starts, including retreats and unfinished lives. Only training data affects the next lesson. The two directions and the two learners may progress differently, so compare final results on common exams.
-
 The upper limits are 190 mm up and 120 mm down. Those are limits on the sampler, not measured capabilities. Fine relief begins at 15% of curriculum difficulty and grows to 8 mm at 75%. Valley scales the banks over the same interval.
 
 Both learners encounter approximately 25% straight, 35% angled and 40% curved edges in passage practice. Each new edge can lean either way. Angles range from about 13° to 27° across the middle 60 cm and then level off. Curves vary in phase and wavelength. The offset stays within 150 mm of the nominal edge. The lesson still controls vertical rise and drop.
@@ -54,9 +80,14 @@ MJX maps foot centres into the rolling prism grid before collision detection. It
 
 Four out of five passage starts are inside the central metre on average. The other fifth start farther out on either side so even a policy that walks straight experiences the shoulders. Those practice starts contribute to PPO but cannot advance the central step lesson. No steering assistance or new lateral penalty enters training.
 
-The passage reward removes the explicit fall charge on routes. All falls end the life. Invalid physics retains the full penalty. Ordinary commands, including turns and reverse walking, keep their original rewards.
+## What to inspect when learning stalls
 
-Continuous routes request straight travel along world +X. Multiply 30% of the positive per-frame reward and up to 2.45 points of forward progress by the nonnegative cosine of the heading error. Progress is measured relative to the requested speed and saturates at that speed. Reverse motion costs 2.45 points per unit of speed ratio, capped at four times the requested speed. Negative base rewards and separate physical contact bonuses remain. Facing away earns no positive per-frame tracking reward. There is no lateral position cutoff or forced turn controller.
+- **Few attempts** can mean little exposure at the current height. Check the route share and the sampled heights before concluding the robot failed.
+- **Many starts, few approaches** suggests checking speed and retreats. Replay the run-up before changing knee torque.
+- **Many leads, few bilateral contacts** points to weight transfer. Inspect the trailing foot and body pitch.
+- **Many walks, poor exam finishes** warrants watching the next few seconds. Check for late falls, lost heading or failure at the second obstacle.
+
+For Texture the next question is repeatability. It walked away from 30 of 32 isolated 80 mm rises and six of 32 at 190 mm. Free-736 finished more missions when the two 80 mm categories were excluded. A useful next test would vary the spacing between two ledges and record survival after each landing while keeping turn and recovery trials in the exam.
 
 ## Compare the graduates
 
@@ -92,6 +123,41 @@ For stop and restart, command compliance replaces the distance threshold. Mean f
 The dedicated 80 mm walk-away measure requires independent top contacts from both feet, then 51 upright frames beyond the ledge with at least 75 mm more progress and at least 21 supported samples. The robot must survive the walk without turning around. Riser grazes receive no foothold credit.
 
 The study is exploratory. An improvement on one seed needs replication. Nothing here automatically replaces the published policy.
+
+## Run the paired study
+
+On a [configured WSL training PC](docs/INSTALL.md), double-click [Train-EMU-Valley.bat](Train-EMU-Valley.bat). The launcher fetches the research branch and runs the natural-edge study at [8e4284a](https://github.com/mdt733/emu/tree/8e4284aa109105b76ef8795171c54703437b66cb). Reopen the same launcher to resume. A viewer update leaves that study in place.
+
+Use `python -m scripts.gen3 plan` to estimate steps at several throughput rates without starting training.
+
+For a **new** study on Linux, activate the training environment in a clean checkout and run `python -u -m scripts.gen3 valley`. The command uses the checked-out revision. Running it at a different revision creates a different study. The short `valley-smoke` mode checks the wiring on CPU.
+
+| Learner | Shared practice | Difference |
+|---|---|---|
+| `texture-1701` | Long memory, fine relief, straight and irregular ledges | No raised banks |
+| `valley-1701` | Same seed, training budget and lesson rules | Banks rise and get rougher away from the centre |
+
+Both start from random weights with fresh observation statistics and optimizer state. Neither inherits a robot or demonstrations. Coach-735 and an optional locally saved Free-736 serve as comparisons after training. This experiment isolates the change in terrain practice. It cannot establish whether a different memory architecture would train better.
+
+## What to expect
+
+The eight-hour target includes compilation, PPO and exams. Each block collects 64 frames from 1,024 worlds for 16 updates, or **1,048,576 steps**. The runner alternates learners, estimates the remaining rounds from measured throughput and saves after each block. It finishes matched rounds even if that takes longer than expected. An interruption can cost an unfinished block and compilation time.
+
+The console prints cumulative steps, actor weight change, falls, current lessons, terrain exposure and throughput. Look for **Results verified** and the number of new steps. Reopening a completed study checks its archive and reports zero new work.
+
+The pinned Windows study writes to `~/emu-data/studies/gen3-8e4284aa1091-valley/`. Share **SEND-THIS/EMU-gen3-summary.zip**. Keep the parent directory on the training PC. The ZIP contains measurements and replays. The local `.npz` files contain the actual learners needed by [Terrain Lab](docs/PLAYGROUND.md).
+
+## Where the rules live
+
+| Change | Start here |
+|---|---|
+| Inputs, motor limits and contact bonuses | [Environment](emu/environment.py) |
+| Memory, scheduled difficulty and milestone counts | [Gen3 actor and classroom](emu/gen3.py) |
+| Heights, sampling and route reward | [Passage](emu/passage.py) |
+| Lip shape and local ground texture | [Edges](emu/edges.py) and [relief](emu/relief.py) |
+| Learning from sequences | [PPO](emu/ppo.py) |
+| Block resets, checkpoints and exams | [Study runner](scripts/gen3.py) |
+| Running the trained network in the viewer | [Browser inference](emu/viewer_src/src/long.js) |
 
 ## Earlier experiments
 

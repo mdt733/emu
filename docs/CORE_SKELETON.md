@@ -1,17 +1,6 @@
-# How EMU learns
+# Gen2 · How Coach-735 learned
 
-The same policy balances, steers, climbs and recovers. A teacher chooses what to practise. During an exam, the teacher has no control over the robot.
-
-![From sensor readings to motor actions and training feedback](images/emu-architecture.svg)
-
-## Gen3 · A walk through the loop
-
-Every 20 ms the controller receives another 90-value observation. Four frames form the 360 inputs. The [Gen3 actor](../emu/gen3.py) also updates a 32-value recurrent state from the newest frame. It combines that memory with the first hidden layer and outputs six motor actions. Resetting the robot clears the memory. Rolling the terrain forward does not.
-
-1. The [environment](../emu/environment.py) simulates contacts, delayed range readings and motion. An integrated heading error uses commands and inertial measurements. The actor receives no ground map.
-2. The [passage teacher](../emu/passage.py) samples rises, drops and clear stretches. [Ledge geometry](../emu/edges.py) locates each lip at each foot. [Surface relief](../emu/relief.py) adjusts the local contacts.
-3. [PPO](../emu/ppo.py) updates the policy from batches of experience. The [study runner](../scripts/gen3.py) adjusts the next lesson from attempts and supported walks. Uphill and downhill levels can diverge.
-4. [Matched exams](../GEN3.md#held-out-walks) run separately. [Browser inference](../emu/viewer_src/src/long.js) uses the same recurrent equations. The winding viewer trail provides a separate transfer check.
+This page describes the historical baseline. For the current robot read [How EMU learned to walk](../GEN3.md).
 
 ## Gen2 · Reproducing Coach-735
 

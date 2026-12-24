@@ -31,12 +31,8 @@ Getting the torso over an edge is easy to mistake for a climb. The Gen3 examiner
 
 In its [original qualification](docs/RESEARCH_FINDINGS.md), Coach-735 stayed upright on 373 of 384 uneven routes and finished 99 under the old lane rule. It completed zero of 128 in-lane 80 mm climbs. Gen3 uses different tests. To compare generations, run them on the same starts under the same scoring rules.
 
-## Inside the school
+## How the robot learns
 
-[The training guide](docs/CORE_SKELETON.md) follows the observations, the six motor commands and the feedback that changes the policy. MuJoCo simulates the robot. JAX and MJX let PPO collect experience in thousands of parallel worlds.
+[Read the school guide](GEN3.md) to follow one stride from sensor readings to motor commands, see why a robot might stop at a ledge and work through the decision to raise a 36 mm step to 40 mm.
 
-- [Gen3 Valley](GEN3.md) tests recurrent memory and terrain practice in a paired overnight study.
-- [Gen2 reproduction](docs/INSTALL.md#gen2-training) trains one learner through balance, replay and targeted coaching.
-- [Checks and release review](docs/MAINTENANCE.md) cover local builds, validation and manual deployment.
-
-All reported results are simulations. [Robot and sensor assumptions](docs/PHYSICAL_QUALITY.md) matter when interpreting them.
+For setup, controls, hardware assumptions and historical experiments, use the [documentation index](docs/README.md).

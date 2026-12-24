@@ -21,7 +21,7 @@ Skip the clone on an existing installation. The setup script creates a local env
 
 ## Gen3 Valley
 
-[Train-EMU-Valley.bat](../Train-EMU-Valley.bat) starts or resumes the pinned study from Windows. [View-EMU-Gen3.bat](../View-EMU-Gen3.bat) fetches the current viewer separately. Both use detached checkouts and the environment under `~/emu`. The [Valley guide](../GEN3.md) lists the output files and explains the two training arms.
+[Train-EMU-Valley.bat](../Train-EMU-Valley.bat) starts or resumes the pinned study from Windows. [View-EMU-Gen3.bat](../View-EMU-Gen3.bat) fetches the current viewer separately. Both use detached checkouts and the environment under `~/emu`. The [paired study instructions](../GEN3.md#run-the-paired-study) lists the output files and explains the two training arms.
 
 To resume the same Windows study from WSL after the launcher has created its worktree, run the following commands.
 
