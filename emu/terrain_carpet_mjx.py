@@ -436,21 +436,25 @@ def ray_surface(xp,data,mocap_ids,hfield_data,origin,rays,*,
         raise ValueError('Expected four physical source tiles')
     pos=data.mocap_pos[:,xp.asarray(mocap_ids,dtype=xp.int32),:]
     samples=hfield_data.reshape((hfield_data.shape[0],TILE_COUNT,4))
+    from . import edges as ledges
     vertical=rays[:,None,:,2]
     safe=xp.where(xp.abs(vertical)>1e-6,vertical,-1.)
     middle=pos[:,:,2]+TILE_SIZE_Z_M*xp.mean(samples,axis=-1)
     t=(middle[:,:,None]-origin[:,None,None,2])/safe
     a,b,c,d=[samples[:,:,k,None] for k in range(4)]
     for _ in range(3):
-        u=(origin[:,None,None,0]+t*rays[:,None,:,0]-pos[:,:,None,0]+TILE_HALF_M)/TILE_M
+        x=origin[:,None,None,0]+t*rays[:,None,:,0]
+        y=origin[:,None,None,1]+t*rays[:,None,:,1]
+        if ledges.enabled(relief):
+            x=ledges.mapping(xp,x,y,relief)[0]
+        u=(x-pos[:,:,None,0]+TILE_HALF_M)/TILE_M
         v=(origin[:,None,None,1]+t*rays[:,None,:,1]-pos[:,:,None,1]+TILE_HALF_M)/TILE_M
         near=a*(1.-u-v)+b*u+c*v
         far=d*(u+v-1.)+b*(1.-v)+c*(1.-u)
         height=pos[:,:,None,2]+TILE_SIZE_Z_M*xp.where(u+v<=1.,near,far)
         if relief is not None:
             from .relief import surface
-            height=height+surface(xp,origin[:,None,None,0]+t*rays[:,None,:,0],
-                origin[:,None,None,1]+t*rays[:,None,:,1],relief)[0]
+            height=height+surface(xp,x,y,relief)[0]
         t=(height-origin[:,None,None,2])/safe
     inside=(u>=0.)&(u<=1.)&(v>=0.)&(v<=1.)
     good=inside&(t>0.)&(vertical<-.05)
@@ -465,6 +469,23 @@ def ray_surface(xp,data,mocap_ids,hfield_data,origin,rays,*,
             edge_pos=pos[:,:,axis]+(-TILE_HALF_M if side==0 else TILE_HALF_M)
             tt=(edge_pos[:,:,None]-origin[:,None,None,axis])/safe_dir
             other_at=origin[:,None,None,other]+tt*other_dir
+            valid=xp.abs(direction)>1e-7
+            if ledges.enabled(relief):
+                if axis==0:
+                    # Newton solve for the ray crossing x=edge+shift(y).
+                    # A sideways ray can hit a slanted wall even with dx=0.
+                    tt=xp.clip(tt,0.,1.5)
+                    for _ in range(4):
+                        yy=origin[:,None,None,1]+tt*other_dir
+                        shift,slope=ledges.offset(xp,edge_pos[:,:,None],yy,relief)
+                        err=origin[:,None,None,0]+tt*direction-edge_pos[:,:,None]-shift
+                        rate=direction-slope*other_dir
+                        tt=xp.clip(tt-err/xp.where(xp.abs(rate)>1e-6,rate,1.),0.,1.5)
+                    other_at=origin[:,None,None,1]+tt*other_dir
+                    shift,slope=ledges.offset(xp,edge_pos[:,:,None],other_at,relief)
+                    valid=(xp.abs(origin[:,None,None,0]+tt*direction-edge_pos[:,:,None]-shift)<1e-5)&(xp.abs(direction-slope*other_dir)>1e-6)
+                else:
+                    other_at=ledges.mapping(xp,other_at,edge_pos[:,:,None],relief)[0]
             fraction=(other_at-pos[:,:,None,other]+TILE_HALF_M)/TILE_M
             z_at=origin[:,None,None,2]+tt*vertical
             z_top=pos[:,:,None,2]+TILE_SIZE_Z_M*(
@@ -473,7 +494,7 @@ def ray_surface(xp,data,mocap_ids,hfield_data,origin,rays,*,
             z_bottom=(z_top-prism_bottom_depth_m if
                       prism_bottom_depth_m is not None else
                       pos[:,:,None,2]-TILE_BASE_M)
-            hit=(xp.abs(direction)>1e-7)&(tt>1e-7)&(
+            hit=valid&(tt>1e-7)&(
                  fraction>=0.)&(fraction<=1.)&(
                  z_at<=z_top)&(z_at>=z_bottom)
             nearest=xp.minimum(nearest,xp.where(hit,tt,xp.inf))

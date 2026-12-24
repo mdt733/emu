@@ -34,7 +34,7 @@ function labels() {
   $('grade').parentElement.hidden = !['trail', 'slope'].includes(mode);
   $('rise').parentElement.hidden = ['slope', 'flat'].includes(mode);
   $('tread').parentElement.hidden = mode !== 'stairs';
-  for (const id of ['drop', 'banks', 'hills', 'bend', 'roughness'])
+  for (const id of ['edges', 'drop', 'banks', 'hills', 'bend', 'roughness'])
     $(id).parentElement.hidden = mode !== 'trail';
   $('seed').disabled = mode !== 'trail';
 }
@@ -94,6 +94,7 @@ function setup() {
   };
   field = route({
     mode,
+    edges: num('edges'),
     drop: num('drop') / 1000,
     rise: num('rise') / 1000,
     tread: num('tread') / 1000,

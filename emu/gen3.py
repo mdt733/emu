@@ -202,6 +202,7 @@ def classroom(n, *, textured=False, centered=False):
     )
     env.reserved_steps = True
     env.center_passages = centered
+    env.natural_edges = centered
     if textured:
         from .relief import enable
 

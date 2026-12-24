@@ -125,7 +125,7 @@ test('banks leave the lesson intact and raise both shoulders', () => {
 
 test('recycle actual heightfields over 100 metres and reverse with no change to live state', async () => {
   const mj = await load(),
-    field = route({ ...params, mode: 'trail', roughness: 0.008 });
+    field = route({ ...params, mode: 'trail', roughness: 0.008, edges: 1 });
   const xml = actor.robot_xml
     .replace(/<geom\s+name="floor"[^>]*\/>/, field.xml)
     .replace('<worldbody>', field.assets + '<worldbody>');
@@ -148,6 +148,9 @@ test('recycle actual heightfields over 100 metres and reverse with no change to 
       if (i <= 100) visited.push(before);
       else assert.ok(Math.abs(visited[200 - i] - before) < 1e-6);
       assert.ok(Math.abs(ray([x, y, before + 0.4], [0, 0, -1]) - 0.4) < 1e-5, String(i));
+      const grid = field.grids.find((g) => x >= g.t.x && x < g.t.x + g.t.width);
+      const id = mj.mj_name2id(m, mj.mjtObj.mjOBJ_GEOM.value, 'route_' + grid.slot);
+      assert.ok(Math.abs(mj.mj_rayHfield(m, d, id, [x, y, before + 0.4], [0, 0, -1], null) - 0.4) < 1e-5);
       assert.equal(field.grids.length, count);
       assert.equal(d.time, 42);
       assert.deepEqual(Array.from(d.qpos), qpos);
@@ -155,5 +158,38 @@ test('recycle actual heightfields over 100 metres and reverse with no change to 
   } finally {
     d.delete();
     m.delete();
+  }
+});
+
+import { edgeOffset } from '../src/trail.js';
+test('natural lips change physical range depth at different X for each foot', async () => {
+  const mj = await load();
+  for (const edges of [2, 3]) {
+    const f = route({ ...params, mode: 'trail', banks: 0, bend: 0, hills: 0, grade: 0, edges });
+    const xml = actor.robot_xml
+      .replace(/<geom\s+name="floor"[^>]*\/>/, f.xml)
+      .replace('<worldbody>', f.assets + '<worldbody>');
+    const m = mj.MjModel.from_xml_string(xml),
+      d = new mj.MjData(m);
+    try {
+      f.install(m);
+      mj.mj_forward(m, d);
+      const ray = f.raycast(mj, m, d);
+      const offsets = [-0.25, 0, 0.25].map((y) => edgeOffset(params.seed, 1, y, edges));
+      assert.ok(Math.abs(offsets[0] - offsets[2]) > 0.06);
+      if (edges === 3) assert.ok(Math.abs(offsets[0] + offsets[2]) > 0.02);
+      for (const y of [-0.25, 0, 0.25]) {
+        const x = params.approach + edgeOffset(params.seed, 1, y, edges);
+        for (const sign of [-1, 1]) {
+          const hit = ray([x + 0.025 * sign, y, 0.4], [0, 0, -1]);
+          const slant = ray([x + 0.025 * sign - 0.006, y + 0.003, 0.4], [0.02, -0.01, -1]);
+          assert.ok(Math.abs(hit - slant) < 1e-5);
+          assert.ok(Math.abs(hit - (sign > 0 ? 0.4 - params.rise : 0.4)) < 1e-5);
+        }
+      }
+    } finally {
+      d.delete();
+      m.delete();
+    }
   }
 });

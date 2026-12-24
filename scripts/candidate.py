@@ -148,6 +148,7 @@ def main():
     for sha, suffix in [
         (previous, ""),
         ("e77cece2c51c36f449c64058927de0d1ef7f3af9", "-texture"),
+        ("41a6a887e0cb79bf7d2baa894e069af528e3ac98", "-valley"),
         (revision, "-valley"),
         (revision, "-texture"),
         (revision, "-recovery"),

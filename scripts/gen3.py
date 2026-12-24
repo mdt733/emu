@@ -265,7 +265,7 @@ def approach_exam(engine, root, label, weights, n, frames, remember):
     return rows
 
 
-def build(n, textured=False):
+def build(n, textured=False, natural_edges=False):
     from emu.policy_export import load_exported_actor_for_exam
     from emu.trails import trials
     from scripts.probes import evaluator
@@ -278,6 +278,7 @@ def build(n, textured=False):
         trail_rows=trials(1)[:1] * n,
         return_matrix=True,
         textured=textured,
+        natural_edges=natural_edges,
     )
 
 
@@ -291,6 +292,7 @@ def rollout(engine, n, frames, weights, remember, panel=None):
     cmd, course = routes(EXAM, n) if panel is None else panel
     course = {
         "bank": np.zeros(n, np.float32),
+        "edge_mode": np.zeros(n, np.int32),
         "texture_m": np.zeros(n, np.float32),
         **course,
     }
@@ -533,6 +535,10 @@ def remaining_rounds(seconds, round_s, names, counts):
     """Only admit a full matched cycle, including any unfinished cycle."""
     # Final, erased, midpoint and run-up per learner, plus two Coach panels.
     exams = len(names) * 5 + 6
+    if "valley-1701" in names:
+        # Five additional terrain panels for both learners, Coach and Free.
+        # Each has 384 x 640 frames, roughly one quarter of a PPO block.
+        exams += 5
     available = int(max(0, seconds - 420) / (round_s * 1.04)) - exams
     return min(MAX_STEPS // BLOCK, (available + sum(counts)) // len(names))
 
@@ -731,7 +737,7 @@ def study(root, revision, smoke, recovery=False, textured=False, valley=False):
         return SECONDS - schedule["elapsed"]
 
     title = (
-        "Banked trail"
+        "Natural ledges"
         if valley
         else "Physical texture"
         if textured
@@ -831,11 +837,12 @@ def study(root, revision, smoke, recovery=False, textured=False, valley=False):
     jax.clear_caches()
     n, frames = (12, 32) if smoke else (EXAM_WORLDS, FRAMES)
     print("Training complete. Compiling the independent physical exam.", flush=True)
-    engine = build(n, textured=textured)
+    engine = build(n, textured=textured, natural_edges=valley)
     coach, _, mean, std = engine[1]
     # A zero projection leaves Coach's first layer unchanged.
     gru = jax.tree.map(np.zeros_like, model.init(jax.random.PRNGKey(0)))
     base = ({"pi": coach["pi"], "gru": gru}, mean, std)
+    edge_rows = []
     valley_rows = []
     texture_rows = []
     texture_summary = []
@@ -847,6 +854,17 @@ def study(root, revision, smoke, recovery=False, textured=False, valley=False):
             out, _ = rollout(engine, n, frames, weights, mask, (cmd, course))
             rows = scores(name, out)
             if valley:
+                # Same start, same height, no banks. Isolate each geometry.
+                for mode, label in [(2, "angled"), (3, "curved"), (1, "mixed")]:
+                    course["edge_mode"] = np.full(n, mode, np.int32)
+                    shaped, _ = rollout(engine, n, frames, weights, mask, (cmd, course))
+                    panel = scores(name, shaped)
+                    edge_rows.extend(dict(row, geometry=label) for row in panel)
+                    print(
+                        f"{name} | {label} | {sum(r['walkaway'] for r in panel if r['case'] == 'up80')} supported 80 mm walk-aways",
+                        flush=True,
+                    )
+                course["edge_mode"] = np.ones(n, np.int32)
                 course["bank"] = np.ones(n, np.float32)
                 banked, _ = rollout(engine, n, frames, weights, mask, (cmd, course))
                 bank_rows = scores(name, banked)
@@ -945,10 +963,19 @@ def study(root, revision, smoke, recovery=False, textured=False, valley=False):
         )
     if valley:
         write_csv(root / "valley.csv", valley_rows)
+        write_csv(root / "edges.csv", edge_rows)
         for row in differences:
+            row["geometry"] = "straight"
             row["banks"] = 0
+        for label in ("angled", "curved", "mixed"):
+            panel = [r for r in edge_rows if r["geometry"] == label]
+            differences.extend(
+                dict(row, relief_mm=8, banks=0, geometry=label)
+                for row in contrasts(panel, names)
+            )
         differences.extend(
-            dict(row, relief_mm=8, banks=1) for row in contrasts(valley_rows, names)
+            dict(row, relief_mm=8, banks=1, geometry="mixed")
+            for row in contrasts(valley_rows, names)
         )
     write_csv(root / "contrasts.csv", differences)
     if textured:
@@ -976,7 +1003,7 @@ def study(root, revision, smoke, recovery=False, textured=False, valley=False):
             "walks.html",
             "comparison.csv",
             "situations.csv",
-            *(("valley.csv",) if valley else ()),
+            *(("valley.csv", "edges.csv") if valley else ()),
             *(("texture.csv",) if textured else ()),
             "results.json",
         ):
@@ -1013,7 +1040,7 @@ def completed(root, revision):
         if "texture-1701" in report["names"]:
             files.add("texture.csv")
         if "valley-1701" in report["names"]:
-            files.add("valley.csv")
+            files.update(("valley.csv", "edges.csv"))
         if (
             report["revision"] != revision
             or report["steps"] != expected

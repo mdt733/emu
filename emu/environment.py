@@ -42,6 +42,7 @@ from .capability_focus import (focus_indices, diamond_commands,
                                SLOPE, STEP, TRANSITION, CONTROL,
                                NONFOCUS_STRENGTH, CONTROL_STRENGTH)
 from .developmental_school import clean_refresher_assignment, clean_refresher_terrain
+from . import edges as ledges
 from .terrain_carpet_mjx import (
     update_tile_mocaps, validate_prism_only_geoms,
     add_carpet_geoms, BODY_NAMES as CARPET_BODY_NAMES,
@@ -2547,7 +2548,7 @@ class EmuMJXEnv(TaskSampler):
                     lesson_up=academy['up_new'],
                     lesson_down=academy['down_new'],
                     lesson_later=academy['cross_new'] & (data.qpos[:,0]>=2.),
-                    lesson_progress=data.qpos[:,0]-jnp.floor(state.academy_goal_xy[:,0]))
+                    lesson_progress=ledges.past(jnp,data.qpos[:,:2],jnp.floor(state.academy_goal_xy[:,0]),state.relief))
                if getattr(self,"reserved_steps",False) else {}),
             # Episode-local cross-specialty stair assignment is preserved
             # through the same real first-life physics as normal roles.
@@ -3289,6 +3290,9 @@ class EmuMJXEnv(TaskSampler):
             else:
                 bank=amplitude=jnp.zeros(self.num_envs)
             relief=(seeds,amplitude,bank)
+            if getattr(self,"natural_edges",False):
+                mode=course.get("edge_mode",jnp.zeros_like(seeds)) if course is not None else academy_active.astype(jnp.int32)
+                relief=(*relief,mode)
             centers,heights=shoulders(jnp,centers,heights,seeds,bank)
         pos=data.mocap_pos
         pos=update_tile_mocaps(
@@ -3300,7 +3304,7 @@ class EmuMJXEnv(TaskSampler):
             jnp.ones((self.num_envs,CARPET_TILE_COUNT),dtype=jnp.bool_))
         data=data.replace(mocap_pos=pos)
         top=carpet_sample_surface(jnp,data,self.carpet_mocap_ids,
-                  heights,data.qpos[:,:3][:,None,:])[:,0]
+                  heights,ledges.project(jnp,data.qpos[:,:3][:,None,:],relief))[:,0]
         top=jnp.where(jnp.isfinite(top),top,0.)
         data=data.replace(qpos=data.qpos.at[:,2].set(birth_root_z+top))
         visited=jnp.full((self.num_envs,CARPET_VISIT_HISTORY,2),
@@ -3333,6 +3337,7 @@ class EmuMJXEnv(TaskSampler):
         # Use the actual rotated collider AABBs as a conservative exclusion.
         from .terrain_carpet_mjx import feet_clear_of_abandoned_prisms
         feet_xy=data.xpos[:,self.foot_bodies,:2]
+        feet_xy=ledges.project(jnp,feet_xy,state.relief)
         foot_cell=jnp.floor(feet_xy/CARPET_TILE_M).astype(jnp.int32)
         foot_inside_new_window=jnp.all(
             (foot_cell>=desired[:,None,:]) &
@@ -3340,7 +3345,8 @@ class EmuMJXEnv(TaskSampler):
         foot_geom_ids=np.asarray(self.ids['foot_geoms'],dtype=np.int32)
         foot_radii=jnp.asarray(self.mj_model.geom_size[foot_geom_ids,0])
         foot_safe=foot_inside_new_window&feet_clear_of_abandoned_prisms(
-            jnp,state.carpet_center,desired,feet_xy,foot_radii)
+            jnp,state.carpet_center,desired,feet_xy,foot_radii,
+            clearance_m=.020 if ledges.enabled(state.relief) else .004)
         # A controller should never jump two full 1m tiles in 20ms.
         # Refuse such a teleport even if neither foot is detected.
         near=jnp.all(jnp.abs(desired-state.carpet_center)<=1,axis=1)
@@ -3917,6 +3923,7 @@ class EmuMJXEnv(TaskSampler):
         """Teacher-only support height from the SAME actual prism vertices."""
         if carpet_heights is None:
             raise ValueError('Prism top needs live physical vertex samples')
+        positions=ledges.project(self.jnp,positions,relief)
         top=carpet_sample_surface(
             self.jnp,data,self.carpet_mocap_ids,carpet_heights,positions)
         if relief is not None:
@@ -3940,7 +3947,7 @@ class EmuMJXEnv(TaskSampler):
         jnp=self.jnp
         zero=jnp.zeros((self.num_envs,),dtype=jnp.float32)
         false=jnp.zeros((self.num_envs,),dtype=jnp.bool_)
-        root=jnp.floor(data.qpos[:,:2]/CARPET_TILE_M).astype(jnp.int32)
+        root=jnp.floor(ledges.project(jnp,data.qpos[:,:2],state.relief)/CARPET_TILE_M).astype(jnp.int32)
         previous=state.carpet_confirmed
         delta=root-previous
         moved=jnp.any(delta!=0,axis=1)
@@ -4003,7 +4010,8 @@ class EmuMJXEnv(TaskSampler):
             top_contacts_by_tile,
             jnp.broadcast_to(target_slot[:,None,None],
                              (self.num_envs,1,2)),axis=1)[:,0,:]
-        foot_cell=jnp.floor(foot_xyz[:,:,:2]/
+        grid_feet=ledges.project(jnp,foot_xyz[:,:,:2],state.relief)
+        foot_cell=jnp.floor(grid_feet/
                             CARPET_TILE_M).astype(jnp.int32)
         on_target_foot=jnp.any(
             jnp.all(foot_cell==root[:,None,:],axis=2)&target_pairs,axis=1)
@@ -4119,7 +4127,7 @@ class EmuMJXEnv(TaskSampler):
             # Contact on the upper surface even if the robot moved sideways.
             edge=jnp.floor(state.academy_goal_xy[:,0])
             first_top_feet=(jnp.any(top_contacts_by_tile,axis=1) &
-                (foot_xyz[:,:,0]>=edge[:,None]) & (foot_xyz[:,:,0]<edge[:,None]+1.) & healthy[:,None])
+                (grid_feet[:,:,0]>=edge[:,None]) & (grid_feet[:,:,0]<edge[:,None]+1.) & healthy[:,None])
         return dict(
             skill_first_top_feet=first_top_feet,
             confirmed_tile=jnp.where(confirmed[:,None],root,previous),

@@ -18,6 +18,7 @@ export function route({
   hills = 0.035,
   bend = 0.24,
   banks = 1,
+  edges = 0,
 }) {
   const tiles = [];
   let x = -4,
@@ -34,7 +35,8 @@ export function route({
   if (mode === 'stairs') for (let i = 0; i < 6; i++) add(tread, rise);
   if (mode === 'kerb' || mode === 'drop') add(1, mode === 'kerb' ? rise : -rise);
   if (mode === 'slope') add(6, 0, grade);
-  if (mode === 'trail') return trail({ seed, roughness, hills, bend, approach, rise, drop, grade, banks });
+  if (mode === 'trail')
+    return trail({ seed, roughness, hills, bend, approach, rise, drop, grade, banks, edges });
   add(10, 0);
   const baseHeight = (u) => {
     const t = tiles.find((t) => u < t.x + t.width) || tiles.at(-1);

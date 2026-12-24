@@ -1287,8 +1287,10 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
                 grounded=jnp.any(jnp.stack(tuple(
                     supported_tile_foot_pairs(jnp,c.geom1,c.geom2,c.dist,c.frame,
                         g,foot_geoms,bottom,top) for g in env.carpet_prism_geom_ids)),axis=0)
-                valid_feet=grounded & (feet[:,:,0]>=walk_edge[:,None]) & (
-                    feet[:,:,0]<walk_edge[:,None]+TILE_M) & healthy[:,None]
+                from .edges import project
+                grid_x=project(jnp,feet,out.state.relief)[:,:,0]
+                valid_feet=grounded & (grid_x>=walk_edge[:,None]) & (
+                    grid_x<walk_edge[:,None]+TILE_M) & healthy[:,None]
             lead_seen=lead_seen | (target_mask & jnp.any(
                 valid_feet,axis=1))
             foot_streak=jnp.where(valid_feet,foot_streak+1,0)
@@ -1312,8 +1314,9 @@ def make_trainer(env, *, seed: int, lr: float, rollout: int, epochs: int, miniba
             counts=counts+valid_feet.astype(jnp.int32)
             turned=turned | (healthy & (jnp.cos(m['physical_heading_rad_after_step'])<=0))
             in_lane=True if course is not None else (jnp.abs(xy[:,1]-.5*TILE_M)<=.35)
+            from .edges import past
             eligible=(healthy & target_mask & jnp.all(counts>=2,axis=1) &
-                      (xy[:,0]>=walk_edge+.45) & in_lane &
+                      (past(jnp,xy,walk_edge,out.state.relief)>=.45) & in_lane &
                       (m['gravity_z']>=.85) & clean_contact)
             # Non-overlapping 51-sample windows bound memory on the broad panel.
             start_x=jnp.where(age==0,xy[:,0],start_x)

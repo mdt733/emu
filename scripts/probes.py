@@ -19,6 +19,7 @@ def evaluator(
     trail_rows=None,
     return_matrix=False,
     textured=False,
+    natural_edges=False,
 ):
     import jax, jax.numpy as jnp
     from emu.environment import EmuMJXEnv
@@ -80,6 +81,7 @@ def evaluator(
     if textured:
         from emu.relief import enable
 
+        env.natural_edges = natural_edges
         enable(env)
     trainer = make_trainer(
         env, seed=735, lr=PPO_LR, rollout=32, epochs=1, minibatches=1

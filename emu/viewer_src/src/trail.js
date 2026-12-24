@@ -20,15 +20,34 @@ export function noise(x, y, seed) {
   );
 }
 
+// Mirrors emu.edges.offset with the lateral origin on the painted path.
+export function edgeOffset(seed, edge, y, mode) {
+  const k = ((((seed % 997) + 37 * edge) % 997) + 997) % 997,
+    r = (k * 193 + 71) % 997;
+  const kind = mode === 1 ? (r < 249 ? 0 : r < 600 ? 2 : 3) : mode;
+  const sign = k % 2 ? -1 : 1;
+  if (kind === 2) return sign * (0.24 + (0.26 * ((k * 73) % 997)) / 997) * Math.max(-0.3, Math.min(0.3, y));
+  if (kind !== 3) return 0;
+  const phase = sign * (0.28 + (0.58 * ((k * 43) % 997)) / 997);
+  const freq = sign * (k % 3 === 0 ? -1 : 1) * (3.5 + (2.5 * ((k * 29) % 997)) / 997);
+  return (0.15 * (Math.sin(y * freq + phase) - Math.sin(phase))) / (1 + Math.abs(Math.sin(phase)));
+}
+
 // Keep each vertical riser sharp by ending one grid and starting another.
-export function trail({ seed, roughness, hills, bend, approach, rise, drop, grade, banks }) {
+export function trail({ seed, roughness, hills, bend, approach, rise, drop, grade, banks, edges = 0 }) {
   const center = (x) => bend * smooth(Math.abs(x) / 1.4) * Math.sin(1.34 * x + seed * 0.01);
   const width = 1.25,
     rows = 289,
     dy = 8 / (rows - 1),
-    cols = 46,
+    cols = edges ? 126 : 46,
     dx = width / (cols - 1),
     scale = 2.5;
+  // Put the whole irregular lip inside a single physical grid. A half-cell
+  // offset straddles the nominal lip rather than moving it a full sample.
+  const inset = edges ? 0.205 : 0;
+  function displacement(i, y) {
+    return edgeOffset(seed, i + 1, y - center(approach + i * width), edges);
+  }
   const grids = [],
     tiles = [];
   let xml = '',
@@ -47,7 +66,7 @@ export function trail({ seed, roughness, hills, bend, approach, rise, drop, grad
           : (random(2) < 0.5 ? -drop : rise) * (0.2 + 0.8 * random(3));
     const a = runway ? 0 : ((grade * Math.PI) / 180) * (2 * random(4) - 1);
     const dz = width * Math.tan(a);
-    return { index, x, width, a, step, dz, z: back ? edge - dz : edge + step };
+    return { index, x: x - inset, width, a, step, dz, z: back ? edge - dz : edge + step };
   }
   function shoulder(index, x, y) {
     const d = Math.max(0, Math.abs(y - center(x)) - 0.5);
@@ -60,7 +79,11 @@ export function trail({ seed, roughness, hills, bend, approach, rise, drop, grad
   function make(t, slot) {
     const low = t.z - 0.65;
     const data = new Float32Array(rows * cols);
-    for (let j = 0; j < rows; j++)
+    const previous = section(t.index - 1, t.z - t.step, true);
+    for (let j = 0; j < rows; j++) {
+      const lateral = j * dy - 4;
+      const left = displacement(t.index, lateral),
+        right = displacement(t.index + 1, lateral);
       for (let k = 0; k < cols; k++) {
         const x = t.x + k * dx,
           y = j * dy - 4;
@@ -68,9 +91,19 @@ export function trail({ seed, roughness, hills, bend, approach, rise, drop, grad
         const broad = hills * (2 * noise(0.66 * x, 0.66 * y, seed) - 1);
         const fine =
           roughness * (0.67 * noise(10 * x, 10 * y, seed) + 0.33 * noise(28 * x, 28 * y, seed) - 1);
-        const h = t.z + (t.dz * k) / (cols - 1) + ramp * (broad + fine) + shoulder(t.index, x, y);
+        const local = k * dx - inset;
+        const distance = local > width / 2 ? local - width : local;
+        const shift = local > width / 2 ? right : left;
+        const u = local - shift * (1 - smooth((Math.abs(distance) - 0.18) / 0.32));
+        const source = u < 0 ? previous : t;
+        const h =
+          source.z +
+          source.dz * (u < 0 ? 1 + u / width : u / width) +
+          ramp * (broad + fine) +
+          shoulder(source.index, x, y);
         data[j * cols + k] = clamp((h - low) / scale);
       }
+    }
     return { t, slot, data, low, scale, cols, dx };
   }
   const origin = section(0, 0);
@@ -165,6 +198,19 @@ export function trail({ seed, roughness, hills, bend, approach, rise, drop, grad
     return (origin, dir) => {
       const x = origin[0],
         end = x + 1.5 * dir[0];
+      // A vertical ray exactly along a grid line can miss the native
+      // triangle and return the buried base. Use the same triangles directly.
+      if (
+        dir[0] === 0 &&
+        dir[1] === 0 &&
+        dir[2] < 0 &&
+        Math.abs(origin[1]) <= 4 &&
+        x >= tiles[0].x &&
+        x <= tiles.at(-1).x + width
+      ) {
+        const distance = (height(x, origin[1]) - origin[2]) / dir[2];
+        return distance > 0 ? distance : Infinity;
+      }
       let best = Infinity;
       for (let i = 0; i < tiles.length; i++) {
         const t = tiles[i];
@@ -190,7 +236,11 @@ export function trail({ seed, roughness, hills, bend, approach, rise, drop, grad
           const grass = smooth(
             (Math.abs(y - center(x)) - 0.41 + 0.22 * (noise(x * 3, y * 3, seed) - 0.5)) / 0.19,
           );
-          const light = 0.55 + 0.45 * noise(x * 7, y * 7, seed) + 0.44 * noise(53 * x, 53 * y, seed);
+          const wall =
+            edges && k > 0 && Math.abs(data[j * cols + k] - data[j * cols + k - 1]) * scale > 0.009;
+          const light = wall
+            ? 0.62
+            : 0.55 + 0.45 * noise(x * 7, y * 7, seed) + 0.44 * noise(53 * x, 53 * y, seed);
           pos.push(x, y, z);
           colors.push(
             light * (0.53 - 0.36 * grass),
@@ -199,7 +249,7 @@ export function trail({ seed, roughness, hills, bend, approach, rise, drop, grad
           );
           if (k && j) faces.push(p - cols - 1, p - cols, p, p - cols - 1, p, p - 1);
         }
-      if (t.step || banks) {
+      if (!edges && (t.step || banks)) {
         for (let j = 0; j < rows; j++) {
           const p = pos.length / 3,
             h = low + scale * data[j * cols];

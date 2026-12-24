@@ -38,7 +38,7 @@ Select **free-736** and press **Walk**. Try the same kerb with different approac
 
 **Manual** takes over as soon as you drag the stick or press WASD. Up and down request forward and reverse speed. Left and right request yaw. Release to ask for a stop. Watch the live NN inputs in the lower right as the command ramps, and compare them with measured speed and heading. You can switch steering or adjust speed mid-walk. **Straight** requests zero yaw even if the robot drifts. Terrain, trial and actor changes reset the simulation.
 
-**Wild trail** combines independently adjustable hills, fine roughness, bends, grades and sharp ledges. Each section has a MuJoCo heightfield with samples about 28 mm apart. The render mesh uses the same samples and triangles, and the range sensor casts against the physical fields. The spawn area starts level. Changing roughness leaves the ledge sequence intact. Set Hills and Roughness to zero to isolate slopes and ledges. Rocks and plants are scenery. The carbon rods are drawn thicker for visibility.
+**Wild trail** combines independently adjustable hills, fine roughness, bends, grades and sharp ledges. Natural ledges use MuJoCo heightfields sampled every 10 mm along the trail and about 28 mm across it. A lip transitions over one grid cell. Straight across retains independent vertical walls between sections. The render mesh uses the same samples and triangles, and the range sensor casts against the physical fields. The spawn area starts level. Changing roughness leaves the ledge sequence intact. Set Hills and Roughness to zero to isolate slopes and ledges. Rocks and plants are scenery. The carbon rods are drawn thicker for visibility.
 
 In the previous finite viewer (e77cece), on seed 736 with the default 36 mm first rise, 35 mm hills, 10 mm roughness, 24 cm bends and 4° grade setting, Coach-735 completed eight 12-second simulations in each mode without falling. Mean absolute lateral error fell from 27.4 cm in Straight to 4.7 cm in Follow path. Mean forward distance changed from 3.59 to 3.51 m. This checks the viewer controller on trials 1–8 at 0.36 m/s. It says nothing about whether Free-736 has improved.
 
@@ -47,6 +47,8 @@ Either launcher looks for the original study in `~/emu-data/studies/gen3-102a3d2
 ## Endless Wild trail
 
 The browser reuses 18 physical heightfields, each 1.25 m long. Travel forward or back to stream new ground. The terrain beneath the feet stays put, and the clock, sensor history and policy memory carry through each change. A fall, reset or leaving the 8 m wide world still ends a walk.
+
+**Step edges** defaults to Natural mix. Select Angled, Curved or Straight across to repeat the course with one shape. Try a 60 mm rise, no hills and no roughness, then orbit overhead to see where each foot will meet the ledge. The centreline run-up stays fixed when the edge changes. Single kerb and Staircase retain their original straight edges.
 
 The centre metre follows the selected ascent, descent, grade, hills and roughness settings. **Trail banks** adds rising slopes, rougher ground and shelves on both sides. Turn it down to zero to repeat the trail without them. The lower-right display reports distance from the centreline. Changing terrain resets the walk.
 
@@ -58,9 +60,22 @@ Download [Train-EMU-Valley.bat](Train-EMU-Valley.bat) or run `python -u -m scrip
 
 Both long-memory policies learn from scratch with seed 1701, the same passage starts and the same texture ramp to 8 mm. Each advances its own ascent and descent levels. Texture-1701 is the control. Valley-1701 adds banks on passage terrain as fine texture ramps up. The central metre keeps the normal curriculum. Beyond it the bank adds 90 mm of lift over the first metre and 145 mm per metre thereafter, plus seeded shelves. Fine relief grows to 18 mm. The same physical vertices and fine surface shape contacts, clearance checks and sensor readings. MJX continues to recycle eight prisms throughout each timed episode.
 
+Both learners encounter approximately 25% straight, 35% angled and 40% curved edges in passage practice. Each new edge can lean either way. Angles range from about 13° to 27° across the middle 60 cm and then level off. Curves vary in phase and wavelength. The offset stays within 150 mm of the nominal edge. The lesson still controls vertical rise and drop.
+
+MJX maps foot centres into the rolling prism grid before collision detection. It transforms the local contact normal, position and penetration back into world coordinates for the solver. This is a local approximation for the 18 mm spherical feet. Range rays solve for the shifted wall intersection. Foot support and walk-away checks use the ledge at each sample’s lateral position. The viewer uses the same shape family on its winding path, so it is a separate test of transfer.
+
 Four out of five passage starts are inside the central metre on average. The other fifth start farther out on either side so even a policy that walks straight experiences the shoulders. Those practice starts contribute to PPO but cannot advance the central step lesson. No steering assistance or new lateral penalty enters training.
 
-The verified `SEND-THIS/EMU-gen3-summary.zip` includes three matched exams without steering assistance. Check `contrasts.csv` for Valley against Texture on ordinary ground, textured ground and textured ground with banks. Individual outcomes are in `exam.csv`, `texture.csv` and `valley.csv`. Look for gains in survival and completed walks that carry over when the banks are removed. In `training.csv`, `outside_frames` counts passage frames outside the central metre. Divide `returned_frames` by `shoulder_start_frames` for the share of time shoulder starters spend back inside, not a count of unique recoveries.
+The verified `SEND-THIS/EMU-gen3-summary.zip` includes six matched exams without steering assistance. Each uses the same 384 starts in the GPU study.
+
+| File | Edges | Fine relief | Banks |
+| --- | --- | --- | --- |
+| `exam.csv` | Straight | Off | Off |
+| `texture.csv` | Straight | 8 mm | Off |
+| `edges.csv` | Angled, curved and mixed in separate panels | 8 mm | Off |
+| `valley.csv` | Mixed | 8 mm | On |
+
+Compare `geometry`, `relief_mm` and `banks` in `contrasts.csv` for Valley against Texture. To isolate the effect of edge shape, compare the three panels in `edges.csv` with `texture.csv`. To isolate the effect of the banks, compare mixed edges with and without banks. In `training.csv`, `outside_frames` counts passage frames outside the central metre. Divide `returned_frames` by `shoulder_start_frames` for the share of time shoulder starters spend back inside, not a count of unique recoveries.
 
 Run `python -m scripts.gen3 valley-smoke` for a short CPU wiring check only.
 

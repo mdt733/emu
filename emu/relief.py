@@ -47,7 +47,7 @@ def surface(xp, x, y, texture):
     sy, dy = border(y)
     h = 0.67 * a + 0.33 * d - 1
     extra = 0.0
-    if len(texture) == 3:
+    if len(texture) >= 3:
         strength = texture[2]
         while strength.ndim < x.ndim:
             strength = strength[..., None]
@@ -69,7 +69,12 @@ def surface(xp, x, y, texture):
 
 def adjust(xp, contact, centers, feet, prisms, texture):
     """Local tangent approximation for 18 mm feet, preserving contact IDs."""
-    h, gx, gy = surface(xp, centers[:, 0], centers[:, 1], texture)
+    from .edges import enabled, mapping
+
+    x, y = centers[:, 0], centers[:, 1]
+    if enabled(texture):
+        x, jx, jy = mapping(xp, x, y, texture)
+    h, gx, gy = surface(xp, x, y, texture)
     a, b = contact.geom1, contact.geom2
     foot = (a == feet[0]) | (a == feet[1])
     other = xp.where(foot, b, a)
@@ -85,13 +90,40 @@ def adjust(xp, contact, centers, feet, prisms, texture):
         return v / xp.maximum(1e-8, xp.linalg.norm(v, axis=1, keepdims=True))
 
     grad = xp.stack((gx, gy, xp.zeros_like(h)), axis=1)[index]
-    n = unit(normal - nz[:, None] * grad)
+    raw = normal - nz[:, None] * grad
+    deformed = xp.zeros_like(active)
+    if enabled(texture):
+        # Transform contact normals by the transpose of the world-to-grid
+        # Jacobian. Include horizontal wall contacts and the rounded corner.
+        deformed = (
+            eligible
+            & (contact.dist < 0.02)
+            & (
+                (jx[index] != 1.0)
+                | (jy[index] != 0.0)
+                | (x[index] != centers[index, 0])
+            )
+        )
+        raw = xp.where(active[:, None], raw, normal)
+        raw = (
+            raw
+            + raw[:, 0, None] * xp.stack((jx - 1, jy, xp.zeros_like(x)), axis=1)[index]
+        )
+    n = unit(raw)
     tangent = unit(xp.cross(contact.frame[:, 2, :], n))
     frame = xp.stack((n, tangent, xp.cross(n, tangent)), axis=1)
     radius = 0.018
     distance = (radius + contact.dist - h[index] * xp.abs(nz)) * xp.sum(
         n * normal, axis=1
     ) - radius
+    if enabled(texture):
+        signed = radius + contact.dist - xp.where(active, h[index] * xp.abs(nz), 0.0)
+        distance = xp.where(
+            deformed,
+            signed / xp.maximum(1e-6, xp.linalg.norm(raw, axis=1)) - radius,
+            distance,
+        )
+        active = active | deformed
     pos = (
         centers[index]
         + xp.where(foot, 1.0, -1.0)[:, None] * (radius + 0.5 * distance[:, None]) * n
@@ -115,7 +147,16 @@ def enable(env):
 
     def step(model, data, texture):
         d = mjx.fwd_position(model, data)
-        contact = adjust(jnp, d._impl.contact, d.geom_xpos[feet], feet, prisms, texture)
+        from .edges import enabled, project
+
+        centers = d.geom_xpos[feet]
+        collision = d
+        if enabled(texture):
+            local = project(jnp, centers, texture)
+            collision = mjx.collision(
+                model, d.replace(geom_xpos=d.geom_xpos.at[feet].set(local))
+            )
+        contact = adjust(jnp, collision._impl.contact, centers, feet, prisms, texture)
         d = d.replace(_impl=d._impl.replace(contact=contact))
         d = mjx.make_constraint(model, d)
         for stage in (
