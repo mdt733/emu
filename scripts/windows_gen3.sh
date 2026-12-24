@@ -9,6 +9,9 @@ mode=${1:-run}
 # directory even when an audit or viewer change advances the branch.
 if [[ "$mode" == run ]]; then
     sha=c97363d5e1efb64d826e701bb1ca765f53572ee0
+elif [[ "$mode" == valley ]]; then
+    # Keep resuming the natural-edge study across viewer updates.
+    sha=8e4284aa109105b76ef8795171c54703437b66cb
 elif [[ "$mode" == texture ]]; then
     # Preserve the original paired study and its existing checkpoints.
     sha=e77cece2c51c36f449c64058927de0d1ef7f3af9

@@ -1,3 +1,4 @@
+import { foliage } from './woodland.js';
 import { trail } from './trail.js';
 import * as T from 'three';
 
@@ -98,7 +99,9 @@ export function scenery(route) {
   const root = new T.Group(),
     rand = random(route.seed + 53);
   const box = new T.BoxGeometry(),
-    pine = new T.ConeGeometry(1, 1, 8),
+    trunk = new T.CylinderGeometry(0.26, 0.55, 1, 8).rotateX(Math.PI / 2),
+    pine = foliage(true),
+    tuft = foliage(false),
     rock = new T.IcosahedronGeometry(1, 0);
   const pieces = new Map(),
     matrix = new T.Matrix4();
@@ -142,7 +145,7 @@ export function scenery(route) {
         );
       }
     }
-    for (let i = 0; i < width * 280; i++) {
+    for (let i = 0; i < width * 136; i++) {
       const u = x + rand() * width,
         y = route.center(u) + rand() * 1.15 - 0.575,
         s = 0.002 + rand() * 0.011;
@@ -160,25 +163,44 @@ export function scenery(route) {
         rand() * 6,
       );
     }
-    for (let i = 0; i < width * 350; i++) {
+    for (let i = 0; i < width * 285; i++) {
       const u = x + rand() * width,
         y = route.center(u) + (rand() < 0.5 ? 1 : -1) * (0.58 + rand() ** 2 * 2.8),
         v = route.height(u, y);
       const h = 0.025 + 0.095 * rand();
       place(
-        pine,
-        [0x758c3b, 0x9baf53, 0x506b36, 0xbcc76a][i % 4],
+        tuft,
+        [0x93b445, 0xb4bf50, 0x547f34, 0xe2bf5f, 0x6e9a38][i % 5],
         u,
         y,
-        v + h * 0.3,
-        0.009,
+        v - 0.005,
         h,
-        0.009,
+        h,
+        h,
         0,
-        1.57 + 0.42 * (rand() - 0.5),
+        0,
         rand() * 6,
       );
-      if (i % 12 === 0) place(rock, i % 24 ? 0xfcd466 : 0xfff7d5, u, y, v + h * 0.74, 0.012, 0.012, 0.01);
+      if (i % 7 === 0) {
+        const tint = [0xffbf28, 0xfff4c4, 0xc1a6ff][i % 3];
+        for (let k = 0; k < 5; k++) {
+          const a = k * 1.257;
+          place(
+            rock,
+            tint,
+            u + 0.008 * Math.cos(a),
+            y + 0.008 * Math.sin(a),
+            v + h - 0.005,
+            0.009,
+            0.005,
+            0.004,
+            0,
+            0,
+            a,
+          );
+        }
+        place(rock, 0xffa80c, u, y, v + h, 0.006, 0.006, 0.005);
+      }
     }
     for (let i = 0; i < width * 12; i++) {
       const u = x + rand() * width,
@@ -199,28 +221,20 @@ export function scenery(route) {
       );
     }
   }
-  for (let i = 0; i < (route.strip ? 13 : 260); i++) {
-    const x = route.strip ? route.strip.x + rand() * route.strip.width : rand() * (route.end + 16) - 8,
-      y = (rand() < 0.5 ? 1 : -1) * (2.2 + rand() * 9),
-      z = (route.strip && Math.abs(y) > 4 ? route.strip.z - 1 : route.height(x, y)) - 0.3,
-      h = 1 + rand() * 4;
-    place(box, 0x49362a, x, y, z, 0.09, 0.09, h);
-    for (let j = 0; j < 3; j++) {
-      let r = h * (0.225 - j * 0.044);
-      place(
-        pine,
-        [0x204d3c, 0x30674d, 0x46805a][j],
-        x,
-        y,
-        z + h * (0.5 + j * 0.21),
-        r,
-        h * 0.56,
-        r,
-        0,
-        Math.PI / 2,
-      );
-    }
-  }
+  // Jittered cells with a minimum gap, also across strip boundaries.
+  const start = route.strip?.x ?? -5,
+    count = route.strip ? 1 : Math.ceil((route.end + 10) / 1.25);
+  for (let n = 0; n < count; n++)
+    for (const side of [-1, 1])
+      for (let row = 0; row < 7; row++) {
+        if (rand() < 0.25) continue;
+        const x = start + 1.25 * (n + 0.22 + 0.56 * rand()),
+          y = side * (2.5 + row * 1.24 + 0.62 * rand()),
+          z = Math.abs(y) > 4 ? (route.strip?.z ?? 0) - 0.95 : route.height(x, y) - 0.16,
+          h = 2.6 + rand() * 4;
+        place(trunk, 0x593c2e, x, y, z + h * 0.47, 0.025 * h, 0.025 * h, h, 0, 0, rand() * 6);
+        place(pine, [0x265840, 0x376d42, 0x558146, 0x275a50][row % 4], x, y, z, h, h, h, 0, 0, rand() * 6);
+      }
   if (route.strip) {
     const t = route.strip;
     place(box, 0x405c3d, t.x + t.width / 2, 0, t.z - 1.1, t.width, 48, 0.4);
@@ -234,13 +248,17 @@ export function scenery(route) {
   for (const [geometry, items] of pieces) {
     const mesh = new T.InstancedMesh(
       geometry,
-      new T.MeshStandardMaterial({ roughness: 1, flatShading: true }),
+      geometry === tuft || geometry === pine
+        ? new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
+        : new T.MeshStandardMaterial({ roughness: 1, flatShading: true }),
       items.length,
     );
     items.forEach(([m, c], i) => {
       mesh.setMatrixAt(i, m);
       mesh.setColorAt(i, c);
     });
+    mesh.userData.decoration = geometry !== box;
+    mesh.castShadow = geometry === rock || geometry === tuft || geometry === trunk;
     mesh.receiveShadow = true;
     root.add(mesh);
   }

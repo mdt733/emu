@@ -48,6 +48,8 @@ Either launcher looks for the original study in `~/emu-data/studies/gen3-102a3d2
 
 The browser reuses 18 physical heightfields, each 1.25 m long. Travel forward or back to stream new ground. The terrain beneath the feet stays put, and the clock, sensor history and policy memory carry through each change. A fall, reset or leaving the 8 m wide world still ends a walk.
 
+The viewer layers soil grain and dappled colour over the physical surface. Soft shadows follow the robot as elevation changes. Firs, flowers, grass, pebbles and pollen are decorative. **Hide foliage** removes those details during a walk so you can inspect foot placement. The collision surface, sensor readings and policy memory are independent of this switch. The viewer limits paused rendering to 20 frames per second.
+
 **Step edges** defaults to Natural mix. Select Angled, Curved or Straight across to repeat the course with one shape. Try a 60 mm rise, no hills and no roughness, then orbit overhead to see where each foot will meet the ledge. The centreline run-up stays fixed when the edge changes. Single kerb and Staircase retain their original straight edges.
 
 The centre metre follows the selected ascent, descent, grade, hills and roughness settings. **Trail banks** adds rising slopes, rougher ground and shelves on both sides. Turn it down to zero to repeat the trail without them. The lower-right display reports distance from the centreline. Changing terrain resets the walk.
@@ -56,7 +58,7 @@ For actors trained by the new study, **Use training targets** loads the final lo
 
 ## Overnight study with raised banks
 
-Download [Train-EMU-Valley.bat](Train-EMU-Valley.bat) or run `python -u -m scripts.gen3 valley`. This is an independent eight-hour target. No earlier run is required. The original Windows texture launcher remains pinned to e77cece so it can resume the earlier experiment.
+Download [Train-EMU-Valley.bat](Train-EMU-Valley.bat) or run `python -u -m scripts.gen3 valley`. This is an independent eight-hour target. No earlier run is required. The Windows Valley launcher stays on 8e4284a so viewer updates preserve the existing study directory. The original Windows texture launcher remains pinned to e77cece so it can resume the earlier experiment.
 
 Both long-memory policies learn from scratch with seed 1701, the same passage starts and the same texture ramp to 8 mm. Each advances its own ascent and descent levels. Texture-1701 is the control. Valley-1701 adds banks on passage terrain as fine texture ramps up. The central metre keeps the normal curriculum. Beyond it the bank adds 90 mm of lift over the first metre and 145 mm per metre thereafter, plus seeded shelves. Fine relief grows to 18 mm. The same physical vertices and fine surface shape contacts, clearance checks and sensor readings. MJX continues to recycle eight prisms throughout each timed episode.
 

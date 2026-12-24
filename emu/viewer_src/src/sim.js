@@ -1218,8 +1218,10 @@ export class EmuBrowserSim {
     const root = this.torsoId * 3;
     const x = Number(this.data.xpos[root]);
     const y = Number(this.data.xpos[root + 1]);
-    this.keyLight.position.set(x - 1.8, y - 2.4, 3.5);
-    this.keyLight.target.position.set(x, y, 0.08);
+    const baseZ = this.routeHeight ? this.data.xpos[root + 2] - .4 : 0;
+    const direction = this.routeHeight ? 1 : -1;
+    this.keyLight.position.set(x + direction * 1.8, y + direction * 2.4, baseZ + 3.5);
+    this.keyLight.target.position.set(x, y, baseZ + 0.08);
     if (this.pathTrail.add(x, y)) {
       this.trailLine.geometry.attributes.position.needsUpdate = true;
       this.trailLine.geometry.setDrawRange(0, this.pathTrail.count);

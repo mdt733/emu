@@ -149,6 +149,7 @@ def main():
         (previous, ""),
         ("e77cece2c51c36f449c64058927de0d1ef7f3af9", "-texture"),
         ("41a6a887e0cb79bf7d2baa894e069af528e3ac98", "-valley"),
+        ("8e4284aa109105b76ef8795171c54703437b66cb", "-valley"),
         (revision, "-valley"),
         (revision, "-texture"),
         (revision, "-recovery"),

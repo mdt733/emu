@@ -1,3 +1,4 @@
+import { soil } from './woodland.js';
 import * as T from 'three';
 
 const clamp = (x) => Math.max(0, Math.min(1, x));
@@ -224,6 +225,7 @@ export function trail({ seed, roughness, hills, bend, approach, rise, drop, grad
   }
   function ground(part = grids) {
     const pos = [],
+      uv = [],
       colors = [],
       faces = [];
     for (const { t, cols, dx, data, low, scale } of part) {
@@ -242,10 +244,18 @@ export function trail({ seed, roughness, hills, bend, approach, rise, drop, grad
             ? 0.62
             : 0.55 + 0.45 * noise(x * 7, y * 7, seed) + 0.44 * noise(53 * x, 53 * y, seed);
           pos.push(x, y, z);
+          uv.push(x + 0.32 * z, y + 0.21 * z);
+          const shade =
+            noise(1.16 * x, 0.93 * y, seed + 3) +
+            0.37 * noise(5 * x, 5 * y, seed) +
+            0.16 * noise(16 * x, 16 * y, seed);
+          const sun = 0.52 + 0.8 * smooth((shade - 0.53) / 0.3);
+          const tint = noise(x * 2, y * 2, seed + 10);
+          const value = light * sun;
           colors.push(
-            light * (0.53 - 0.36 * grass),
-            light * (0.35 - 0.105 * grass),
-            light * (0.18 - 0.11 * grass),
+            value * (0.55 - (0.47 - 0.12 * tint) * grass),
+            value * (0.35 - (0.2 - 0.13 * tint) * grass),
+            value * (0.185 - 0.15 * grass),
           );
           if (k && j) faces.push(p - cols - 1, p - cols, p, p - cols - 1, p, p - 1);
         }
@@ -255,6 +265,7 @@ export function trail({ seed, roughness, hills, bend, approach, rise, drop, grad
             h = low + scale * data[j * cols];
           const y = j * dy - 4;
           const ledge = t.step + shoulder(t.index, t.x, y) - shoulder(t.index - 1, t.x, y);
+          uv.push(t.x + h, y, t.x + h - ledge, y);
           pos.push(t.x, y, h, t.x, y, h - ledge);
           colors.push(0.35, 0.22, 0.105, 0.21, 0.12, 0.06);
           if (j) faces.push(p - 2, p - 1, p, p, p - 1, p + 1);
@@ -262,12 +273,21 @@ export function trail({ seed, roughness, hills, bend, approach, rise, drop, grad
       }
     }
     const geo = new T.BufferGeometry();
+    geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
     geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
     geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
     geo.setIndex(faces);
+    geo.computeVertexNormals();
     const mesh = new T.Mesh(
       geo,
-      new T.MeshStandardMaterial({ vertexColors: true, flatShading: true, side: T.DoubleSide }),
+      new T.MeshStandardMaterial({
+        map: soil(),
+        bumpMap: soil(),
+        bumpScale: 0.0016,
+        vertexColors: true,
+        flatShading: true,
+        side: T.DoubleSide,
+      }),
     );
     mesh.receiveShadow = true;
     return mesh;

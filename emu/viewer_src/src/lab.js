@@ -1,5 +1,6 @@
 import { guidance, stick } from './drive.js';
-import * as T from 'three';
+import { woodland, woodlandFog } from './woodland.js';
+
 import { EmuBrowserSim } from './sim.js';
 import { PolicyRunner } from './policy.js';
 import { LongRunner } from './long.js';
@@ -7,7 +8,9 @@ import { route, scenery, disposeScenery } from './course.js';
 
 const $ = (id) => document.getElementById(id),
   num = (id) => Number($(id).value);
-let joystick,
+let atmosphere,
+  details = true,
+  joystick,
   sim,
   field,
   plants,
@@ -46,7 +49,7 @@ function pause(on) {
 function frameCamera() {
   const [x, y, z] = sim.data.qpos;
   sim.controls.target.set(x + 0.34, y, z - 0.12);
-  sim.camera.position.set(x + (side ? 0.34 : -0.82), y - (side ? 1.38 : 0.96), z + (side ? 0.04 : 0.44));
+  sim.camera.position.set(x + (side ? 0.34 : -1.03), y - (side ? 1.38 : 0.73), z + (side ? 0.04 : 0.28));
   sim.controls.update();
 }
 function clearPlants() {
@@ -54,9 +57,18 @@ function clearPlants() {
   sim.scene.remove(plants);
   disposeScenery(plants);
 }
+function setDetails() {
+  plants.traverse((m) => {
+    if (m.userData.decoration) m.visible = details;
+  });
+  $('details').textContent = details ? 'Hide foliage' : 'Show foliage';
+}
 function drive() {
   const [x, y] = sim.data.qpos;
-  field.advance?.(x, sim.model, sim.data, plants.replaceStrip);
+  field.advance?.(x, sim.model, sim.data, (g) => {
+    plants.replaceStrip(g);
+    if (!details) setDetails();
+  });
   const mode = $('drive').value,
     speed = num('speed');
   const target =
@@ -132,10 +144,12 @@ function setup() {
   sim.controlFrames = 0;
   sim.trialGroup = num('trial') < 0 ? null : num('trial');
   sim.loadModel();
-  sim.scene.fog = new T.FogExp2(0xc6ded8, 0.107);
+  sim.scene.fog = woodlandFog;
+
   clearPlants();
   plants = scenery(field);
   sim.scene.add(plants);
+  setDetails();
   sim.setAppearance({ grid: false, trail: false });
   $('name').textContent = actor.gen3?.name || 'Coach-735';
   $('info').textContent =
@@ -182,6 +196,11 @@ function graph(x, lateral) {
 }
 let last = 0;
 function animate(now) {
+  // Keep a paused lab from competing at full refresh rate with local training.
+  if (!running && now - last < 1000 / 20) {
+    requestAnimationFrame(animate);
+    return;
+  }
   const dt = Math.min(0.08, (now - last) / 1000);
   last = now;
   if (running) sim.advance(dt * num('rate'));
@@ -218,6 +237,7 @@ function animate(now) {
   const depth = sim.obs[308];
   $('depth').textContent = depth > 0 ? Math.round(depth * 1000) + ' mm' : 'No return';
   graph(x, y);
+  atmosphere(dt, x, y, z, details);
   sim.render(dt);
   requestAnimationFrame(animate);
 }
@@ -233,6 +253,11 @@ async function main() {
   actors = await response.json();
   actors.forEach((a, i) => $('actor').add(new Option(a.gen3?.name || 'Coach-735 · Main', i)));
   sim = await EmuBrowserSim.create($('view'), actors[0], 'flat');
+  atmosphere = woodland(sim);
+  $('details').onclick = () => {
+    details = !details;
+    setDetails();
+  };
   joystick = stick($('pad'), $('drive'), () => {
     if (!running && !done) toggle();
   });
