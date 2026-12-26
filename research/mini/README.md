@@ -1,3 +1,41 @@
+# Mini · First steps
+
+Can a 428 g free biped learn to walk on two small cable-driven legs? This branch gives it a 120 g core, a pair of 154 g legs and six position targets. It learns from scratch. There is no test stand, external stabilizer, reference gait or H40 policy.
+
+## Run on the EMU training PC
+
+Download [Train-EMU-Mini.bat](https://raw.githubusercontent.com/mdt733/emu/research/perfect-leg-mini/Train-EMU-Mini.bat) and double-click it. It fetches this branch in WSL, leaves your working tree alone and uses the existing CUDA environment in ~/emu/.venv. It refuses a full CPU run. Allow time for JAX compilation before the first report. The JAX implementation does not require Warp.
+
+On Linux with the [EMU GPU environment](../../docs/INSTALL.md) active, run these commands from the checkout of this branch.
+
+```bash
+cd research/mini
+python check_school.py
+python -u train.py
+```
+
+For a CPU wiring check use **python train.py --smoke** in the training environment. It runs four small updates and nine first lives in a separate folder. A CPU test used MuJoCo and MJX 3.4.0, JAX 0.8.1 and Optax 0.2.9. The mechanical bench environment below lacks the learning dependencies.
+
+**Share Mini-results.zip** from the printed directory under ~/emu-data/studies. It contains study.json and one actor snapshot per completed exam. Keep checkpoint.npz locally. Every 32 updates the runner saves the learner, optimizer, random key, histories and live worlds. Relaunch the same code and seed to resume. A source change creates a separate run. A finished run reports zero new steps. Use --seed 1702 on Linux for a fresh replication.
+
+## What happens overnight
+
+One seed receives 4,096 PPO updates across 576 parallel worlds with 64 frames per rollout, giving 150,994,944 transitions. The console reports measured throughput, estimated remaining training time, average reward, resets and actor weight change. Compilation distorts the first estimate. Duration on a 4060 Ti is unmeasured.
+
+- **First 16%** — flat starts with 16% standing commands and the rest requesting 0.10–0.20 m/s. Every life begins with a small velocity disturbance.
+- **Next 55%** — a time schedule gradually increases both terrain frequency and magnitude. The learner retains easy practice throughout.
+- **Final 29%** — 65% of moving starts use terrain. Five adjoining solid slabs provide ±5° hills, 6 and 12 mm rises, 8 mm drops, uneven strips with up to ±4 mm offsets and a mixed uphill course. First edges are 24–36 cm away. Roughness is piecewise flat, with no loose stones or lateral texture.
+
+[World](world.py) runs ten 2 ms physics ticks per decision. [PPO](learn.py) uses four frames of 32 inputs, including simulated velocity, gravity, joint feedback, foot proximity, command and a clock. There is no depth map or recurrent state in this first experiment. Reward favours commanded speed, forward progress and balance, charging for slip, effort, sudden commands and falls. Terrain difficulty follows training progress even if the robot struggles.
+
+## Read the exams
+
+[The runner](train.py) evaluates four snapshots against the same 64 starts per category with exploration off. Only the first seven-second life counts. Standing must remain within 8 cm. Walking must survive, pass 65 cm, show independent support and repeated landings on both sides, register each foot beyond the first boundary and continue over 55 mm in the final second with some support. A dive or a replacement life cannot win. Check survived and median_peak_m alongside pass_count.
+
+**Limits.** Only the spherical feet collide with the ground. Support uses foot proximity, not measured force. The actor gets idealized velocity estimates. Motor commands use assumed PD gains, an 80% knee torque transfer and a speed-dependent stall envelope. The over_rated_fraction field measures frames where at least one motor exceeds rated torque at the final substep. It cannot establish thermal safety. Mini snapshots are separate from H40 viewer policies.
+
+---
+
 # Perfect Leg Mini · Can two small legs carry a robot?
 
 **Worth a walking experiment, especially with a nearly straight stance leg.** The largest uncertainty is how the real transmission behaves under load. This independent MuJoCo model is a feasibility screen, separate from the H40 school. It uses no rail, root stabilizer or external balance torque.
