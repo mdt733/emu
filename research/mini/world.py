@@ -124,7 +124,7 @@ def local(x, z, t):
 
 def pose(t):
     c, s = j.cos(t[1]), j.sin(t[1])
-    x, z = t[2] + CENTRES, t[4:] - 0.05
+    x, z = t[2] + CENTRES, t[4:9] - 0.05
     pos = j.stack([x * c - z * s, j.zeros(5), x * s + z * c], 1)
     quat = j.array([j.cos(t[1] / 2), 0.0, -j.sin(t[1] / 2), 0.0])
     return pos, j.tile(quat, (5, 1))
@@ -188,7 +188,12 @@ def gait(r):
     sign = j.array([1.0, -1.0])
     swing = j.maximum(0.0, sign * j.sin(phase)) ** 2
     bend = 0.34 * swing
-    pitch = sign * 0.095 * j.cos(phase) - 0.60 * bend
+    scale = (
+        1.0
+        if r.track.shape[0] == 9
+        else 1.0 - r.track[9] * j.clip((r.age - 40) / 35.0, 0.0, 1.0)
+    )
+    pitch = sign * scale * 0.095 * j.cos(phase) - 0.60 * bend
     ramp = j.minimum(1.0, r.age / 20.0) * j.clip(r.track[0] / 0.14, 0.0, 1.0)
     return ramp * j.stack([j.zeros(2), pitch, bend], axis=1).reshape(6)
 
@@ -199,7 +204,10 @@ def make_step(shoes=False):
     def step(r, raw, rhythm):
         t = r.track
         pos, rot = pose(t)
-        d = template.replace(qpos=r.q, qvel=r.v, mocap_pos=pos, mocap_quat=rot)
+        initial_v = r.v
+        if t.shape[0] > 9:
+            initial_v = r.v.at[1].add(j.where(r.age == 120, t[10], 0.0))
+        d = template.replace(qpos=r.q, qvel=initial_v, mocap_pos=pos, mocap_quat=rot)
         action = 0.55 * r.action + 0.45 * j.tanh(raw)
         target = (
             HOME

@@ -47,18 +47,29 @@ def loss(p, b):
 optimizer = optax.chain(optax.clip_by_global_norm(1.0), optax.adam(3e-4, eps=1e-5))
 
 
-def engine(n, frames, shoes=False):
+def engine(
+    n,
+    frames,
+    shoes=False,
+    birth=reset,
+    trainer=optimizer,
+    shaping=None,
+    inputs=lambda r: r.history,
+):
     step = jax.vmap(make_step(shoes), (0, 0, None))
-    births = jax.vmap(reset, (0, None, 0))
+    births = jax.vmap(birth, (0, None, 0))
     along = jax.vmap(lambda s: local(s.q[0], s.q[2], s.track)[0])
 
     @jax.jit
     def collect(p, state, key, level, testing, rhythm):
         def body(r, k):
             a, b = jax.random.split(k)
-            mu, val, ls = policy(p, r.history)
+            obs = inputs(r)
+            mu, val, ls = policy(p, obs)
             act = mu + j.where(testing, 0.0, j.exp(ls)) * jax.random.normal(a, mu.shape)
             nxt, reward, done, fall, load = step(r, act, rhythm)
+            if shaping is not None:
+                reward = shaping(r, nxt, reward, fall, load)
             fresh = births(jax.random.split(b, n), level, j.full(n, -1))
 
             def choose(x, y):
@@ -75,7 +86,7 @@ def engine(n, frames, shoes=False):
                 nxt.q[:, 1],
                 nxt.frontier,
             )
-            return live, ((r.history, act, logp(act, mu, ls), val, reward), metric)
+            return live, ((obs, act, logp(act, mu, ls), val, reward), metric)
 
         return jax.lax.scan(body, state, jax.random.split(key, frames))
 
@@ -89,7 +100,7 @@ def engine(n, frames, shoes=False):
             adv = r + 0.99 * (1.0 - end) * (next_v + 0.95 * gae) - value
             return (adv, value), adv
 
-        last = policy(p, state.history)[1]
+        last = policy(p, inputs(state))[1]
         _, adv = jax.lax.scan(
             back, (j.zeros_like(last), last), (v, reward, done), reverse=True
         )
@@ -101,7 +112,7 @@ def engine(n, frames, shoes=False):
                 lambda x: x.reshape((frames * n,) + x.shape[2:])[idx], batch
             )
             value, g = jax.value_and_grad(loss)(p, data)
-            delta, opt = optimizer.update(g, opt, p)
+            delta, opt = trainer.update(g, opt, p)
             return (optax.apply_updates(p, delta), opt), value
 
         ids = jax.vmap(lambda k: jax.random.permutation(k, n * frames))(

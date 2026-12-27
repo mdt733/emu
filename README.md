@@ -1,6 +1,6 @@
 # EMU · Learning to walk on uneven ground
 
-**Mini research branch** · [Train the 428 g biped](research/mini/README.md) · [Windows GPU launcher](https://raw.githubusercontent.com/mdt733/emu/research/perfect-leg-mini/Train-EMU-Mini.bat)
+**Round Rhythm research** · [Faster walking and recovery](research/mini/PACE.md) · [Windows GPU launcher](https://raw.githubusercontent.com/mdt733/emu/research/mini-round-pace/Train-EMU-Pace.bat)
 
 EMU is a simulated biped with six servos, spring-loaded knees and two round feet. Its hips stand 40 cm above the ground. When the left foot meets a ledge before the right, can the robot adjust its next stride and keep following you?
 
