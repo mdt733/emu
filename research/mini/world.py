@@ -11,8 +11,8 @@ from mujoco import mjx
 # Along-track intervals start at edge + these offsets. Wide start/end pads.
 CUTS = j.array([0.0, 0.16, 0.32, 0.48])
 CENTRES = j.array([-0.7, 0.08, 0.24, 0.40, 1.74])
-HOME = j.array([0.0, -0.218, 0.36] * 2)
-SPAN = j.array([0.38, 0.70, 0.98] * 2)
+HOME = j.array([0.0, -0.21511951, 0.34906585] * 2)
+SPAN = j.array([0.29, 0.48, 0.68] * 2)
 ETA = j.array([1.0, 1.0, 0.8] * 2)
 LIFE = 350
 NAMES = [
@@ -38,12 +38,33 @@ class State(NamedTuple):
     feet: j.ndarray
     contacts: j.ndarray
     visits: j.ndarray
+    planted: j.ndarray
+    frontier: j.ndarray
 
 
-def build():
+def add_shoes(xml):
+    # Two massless contact samples per foot, aligned at the loaded shin angle.
+    import math
+
+    angle = 0.34906585 - 0.21511951
+    for side in "LR":
+        contacts = "".join(
+            f'<geom name="{side}{i}foot" type="sphere" pos="{dx * math.cos(angle)} 0 {-0.116 + dx * math.sin(angle)}" size=".009" mass="0"/>'
+            for i, dx in enumerate((-0.012, 0.012))
+        )
+        tag = f'<geom name="{side}foot"'
+        if tag not in xml:
+            raise ValueError(tag)
+        xml = xml.replace(tag, contacts + tag)
+    return xml
+
+
+def build(shoes=False):
     xml = bench.xml(0.120).replace(
         'iterations="60"', 'iterations="5" ls_iterations="5"'
     )
+    if shoes:
+        xml = add_shoes(xml)
     xml = xml.replace('contype="1" conaffinity="2"', 'contype="0" conaffinity="0"')
     xml = xml.replace('foot" type=', 'foot" contype="1" conaffinity="2" type=')
     pads = "".join(
@@ -58,7 +79,15 @@ def build():
     return (
         mjx.put_model(m),
         mjx.make_data(m),
-        j.array([m.geom(s + "foot").id for s in "LR"]),
+        j.array(
+            [
+                [
+                    m.geom(s + tag + "foot").id
+                    for tag in (["", "0", "1"] if shoes else [""])
+                ]
+                for s in "LR"
+            ]
+        ),
     )
 
 
@@ -133,7 +162,9 @@ def reset(key, level, exam=-1):
     a, b = jax.random.split(key)
     t = course(a, level, exam)
     c, s = j.cos(t[1]), j.sin(t[1])
-    q = j.concatenate((j.array([-0.207 * s, 0.0, 0.207 * c]), pose(t)[1][0], HOME))
+    q = j.concatenate(
+        (j.array([-0.20560925 * s, 0.0, 0.20560925 * c]), pose(t)[1][0], HOME)
+    )
     v = 0.015 * jax.random.normal(b, (12,))
     r = State(
         q,
@@ -145,19 +176,37 @@ def reset(key, level, exam=-1):
         j.zeros((2, 3)),
         j.zeros(2, bool),
         j.zeros(2, bool),
+        j.zeros(2),
+        j.float32(0),
     )
     return r._replace(history=j.tile(observe(r), 4))
 
 
-def make_step():
-    m, template, ids = build()
+def gait(r):
+    # A small position reference. The policy can cancel it or step out of phase.
+    phase = r.track[3] + r.age * 0.02 * 2 * j.pi * 2
+    sign = j.array([1.0, -1.0])
+    swing = j.maximum(0.0, sign * j.sin(phase)) ** 2
+    bend = 0.34 * swing
+    pitch = sign * 0.095 * j.cos(phase) - 0.60 * bend
+    ramp = j.minimum(1.0, r.age / 20.0) * j.clip(r.track[0] / 0.14, 0.0, 1.0)
+    return ramp * j.stack([j.zeros(2), pitch, bend], axis=1).reshape(6)
 
-    def step(r, raw):
+
+def make_step(shoes=False):
+    m, template, ids = build(shoes)
+
+    def step(r, raw, rhythm):
         t = r.track
         pos, rot = pose(t)
         d = template.replace(qpos=r.q, qvel=r.v, mocap_pos=pos, mocap_quat=rot)
         action = 0.55 * r.action + 0.45 * j.tanh(raw)
-        target = HOME + SPAN * action
+        target = (
+            HOME
+            + j.array([0.0, 0.0, -0.02251617] * 2)
+            + SPAN * action
+            + rhythm * gait(r)
+        )
 
         def tick(i, d):
             # Approximate position servos, knee loss and speed-dependent peak limits.
@@ -169,11 +218,17 @@ def make_step():
 
         d = jax.lax.fori_loop(0, 10, tick, d)
         q, v = d.qpos, d.qvel
-        feet = d.geom_xpos[ids]
+        samples = d.geom_xpos[ids]
+        feet = samples[:, 0]
         x, height = local(q[0], q[2], t)
-        fx, gap = local(feet[:, 0], feet[:, 2], t)
-        contact = (gap < 0.010) & (gap > 0.003)
-        visits = r.visits | (contact & (fx > t[2] + 0.012))
+        fx, gap = local(samples[:, :, 0], samples[:, :, 2], t)
+        on = (gap < 0.010) & (gap > 0.003)
+        contact = on.any(1)
+        visits = r.visits | (on & (fx > t[2] + 0.012)).any(1)
+        # Only advance on a fresh landing. Both feet must make ground.
+        planted = j.where(contact & ~r.contacts, fx[:, 0], r.planted)
+        frontier = j.maximum(r.frontier, j.minimum(planted.min(), x))
+        credit = j.clip(frontier - r.frontier, 0.0, 0.09)
         up, heading = axes(q)
         bad = (
             (height < 0.13)
@@ -193,18 +248,45 @@ def make_step():
             )
         )
         effort = j.mean(j.square(d.ctrl / ETA / bench.RATED))
-        reward = (
-            0.45 * up[2]
-            + 0.20 * heading
-            + 0.85 * j.exp(-35 * (speed - t[0]) ** 2)
-            + j.where(t[0] > 0, 0.85 * j.clip(speed / t[0].clip(0.1), -1, 1), 0.0)
-            - 0.15 * j.abs(v[1])
-            - 0.04 * j.mean((action - r.action) ** 2)
-            - 0.012 * effort
-            - 25 * slip
-            - 0.01 * j.sum(v[3:6] ** 2)
+        # No forward reward for the body outrunning its feet.
+        balanced = j.exp(-120 * (x - planted.mean()) ** 2) * j.clip(
+            (up[2] - 0.75) * 4, 0.0, 1.0
         )
-        new = State(q, v, t, r.age + 1, action, r.history, feet, contact, visits)
+        walking = t[0] > 0
+        tracking = j.exp(-50 * (speed - t[0]) ** 2)
+        single = contact[0] ^ contact[1]
+        reward = (
+            balanced
+            * (
+                0.40
+                + 0.52 * tracking
+                + 0.14 * heading
+                + j.where(
+                    walking,
+                    0.18 * single + 0.44 * j.clip(speed / j.maximum(0.1, t[0]), -1, 1),
+                    0.0,
+                )
+            )
+            + j.where(walking, 110.0 * credit, 0.0)
+            - 0.14 * j.abs(v[1])
+            - 0.05 * j.mean((action - r.action) ** 2)
+            - 0.018 * effort
+            - 30 * slip
+            - 0.008 * j.sum(v[3:6] ** 2)
+        )
+        new = State(
+            q,
+            v,
+            t,
+            r.age + 1,
+            action,
+            r.history,
+            feet,
+            contact,
+            visits,
+            planted,
+            frontier,
+        )
         new = new._replace(history=j.concatenate((r.history[32:], observe(new))))
         # Sample motor loading at the last substep of every control frame.
         return (

@@ -16,6 +16,7 @@ cd "$dir"
     exit 1
 }
 echo "EMU Mini $sha"
+echo "Four learners, 301,989,888 total transitions. Terrain unlocked by unaided walking."
 cd research/mini
 hash=$(cat bench.py world.py learn.py train.py | sha256sum)
 folder="$HOME/emu-data/studies/mini-gpu-1701-${hash:0:12}"

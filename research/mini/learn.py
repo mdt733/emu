@@ -19,7 +19,7 @@ def init(key):
         ]
 
     a, b = jax.random.split(key)
-    return net(a, 6, 0.02), net(b, 1, 1.0), j.full(6, -2.0)
+    return net(a, 6, 0.02), net(b, 1, 1.0), j.full(6, -3.35)
 
 
 def policy(p, x):
@@ -29,7 +29,7 @@ def policy(p, x):
             y = j.tanh(y @ w + b)
         return y @ layers[-1][0] + layers[-1][1]
 
-    return net(p[0]), net(p[1]).squeeze(-1), j.clip(p[2], -3.0, -0.9)
+    return net(p[0]), net(p[1]).squeeze(-1), j.clip(p[2], -4.2, -1.8)
 
 
 def logp(a, mu, ls):
@@ -47,18 +47,18 @@ def loss(p, b):
 optimizer = optax.chain(optax.clip_by_global_norm(1.0), optax.adam(3e-4, eps=1e-5))
 
 
-def engine(n, frames):
-    step = jax.vmap(make_step())
+def engine(n, frames, shoes=False):
+    step = jax.vmap(make_step(shoes), (0, 0, None))
     births = jax.vmap(reset, (0, None, 0))
     along = jax.vmap(lambda s: local(s.q[0], s.q[2], s.track)[0])
 
     @jax.jit
-    def collect(p, state, key, level, testing):
+    def collect(p, state, key, level, testing, rhythm):
         def body(r, k):
             a, b = jax.random.split(k)
             mu, val, ls = policy(p, r.history)
             act = mu + j.where(testing, 0.0, j.exp(ls)) * jax.random.normal(a, mu.shape)
-            nxt, reward, done, fall, load = step(r, act)
+            nxt, reward, done, fall, load = step(r, act, rhythm)
             fresh = births(jax.random.split(b, n), level, j.full(n, -1))
 
             def choose(x, y):
@@ -73,6 +73,7 @@ def engine(n, frames):
                 nxt.contacts,
                 load,
                 nxt.q[:, 1],
+                nxt.frontier,
             )
             return live, ((r.history, act, logp(act, mu, ls), val, reward), metric)
 

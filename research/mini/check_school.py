@@ -4,11 +4,25 @@ import unittest
 
 import jax
 import numpy as np
-from train import evaluate
+from train import evaluate, promote
 from world import LIFE, NAMES, build, local, pose, reset
 
 
 class School(unittest.TestCase):
+    def test_grade(self):
+        self.assertEqual(promote(0.0, {"starts": 64, "pass_count": 0}), 0.0)
+        self.assertEqual(promote(0.5, {"starts": 64, "pass_count": 6}), 0.25)
+        self.assertEqual(promote(0.5, {"starts": 64, "pass_count": 15}), 0.5)
+        self.assertEqual(promote(0.5, {"starts": 64, "pass_count": 16}), 0.75)
+        self.assertEqual(promote(1.0, {"starts": 64, "pass_count": 64}), 1.0)
+
+    def test_shoes(self):
+        model, _, ids = build(True)
+        self.assertEqual(ids.shape, (2, 3))
+        self.assertAlmostEqual(
+            float(model.body_mass[model.body_mocapid < 0].sum()), 0.428, places=5
+        )
+
     def test_surfaces(self):
         model, _, ids = build()
         self.assertEqual(len(ids), 2)
@@ -43,12 +57,23 @@ class School(unittest.TestCase):
         feet[:, :, 0] = np.arange(LIFE)[:, None] % 20 < 10
         feet[:, :, 1] = ~feet[:, :, 0]
         feet[:, 6, 1] = feet[:, 6, 0]
-        metrics = (done, done, x, both, feet, np.zeros(shape), np.zeros(shape))
+        frontier = x.copy()
+        frontier[:, 7] = 0.01
+        metrics = (
+            done,
+            done,
+            x,
+            both,
+            feet,
+            np.zeros(shape),
+            np.zeros(shape),
+            frontier,
+        )
         results = evaluate(
             None, 9, LIFE, lambda *_: None, lambda *_: (None, (None, metrics))
         )
         self.assertEqual(
-            [results[name]["pass_count"] for name in NAMES], [1, 1, 0, 0, 0, 0, 0, 1, 1]
+            [results[name]["pass_count"] for name in NAMES], [1, 1, 0, 0, 0, 0, 0, 0, 1]
         )
 
 

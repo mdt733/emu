@@ -1,6 +1,6 @@
-# Mini · First steps
+# Mini · Getting a foothold
 
-Can a 428 g free biped learn to walk on two small cable-driven legs? This branch gives it a 120 g core, a pair of 154 g legs and six position targets. It learns from scratch. There is no test stand, external stabilizer, reference gait or H40 policy.
+Can a 428 g free biped learn to walk on two small cable-driven legs? This branch gives it a 120 g core, a pair of 154 g legs and six position targets. It learns from scratch. There is no test stand, external stabilizer or H40 policy.
 
 ## Run on the EMU training PC
 
@@ -14,25 +14,38 @@ python check_school.py
 python -u train.py
 ```
 
-For a CPU wiring check use **python train.py --smoke** in the training environment. It runs four small updates and nine first lives in a separate folder. A CPU test used MuJoCo and MJX 3.4.0, JAX 0.8.1 and Optax 0.2.9. The mechanical bench environment below lacks the learning dependencies.
+For a CPU wiring check use **python train.py --smoke** in the training environment. It runs four small updates per learner and exercises all nine courses in a separate folder. A CPU test used MuJoCo and MJX 3.4.0, JAX 0.8.1 and Optax 0.2.9. The mechanical bench environment below lacks the learning dependencies.
 
-**Share Mini-results.zip** from the printed directory under ~/emu-data/studies. It contains study.json and one actor snapshot per completed exam. Keep checkpoint.npz locally. Every 32 updates the runner saves the learner, optimizer, random key, histories and live worlds. Relaunch the same code and seed to resume. A source change creates a separate run. A finished run reports zero new steps. Use --seed 1702 on Linux for a fresh replication.
+**Share Mini-results.zip** from the printed directory under ~/emu-data/studies. It contains midpoint and final actor snapshots for each learner alongside four JSON logs. Keep the four per-learner checkpoints locally. Every 32 updates the runner saves the learner, optimizer, random key, histories and live worlds. Relaunch the same code and seed to resume. A source change creates a separate run. A finished run reports zero new steps. Use --seed 1702 on Linux for a fresh replication.
+
+## What changed after zero finishes
+
+The [first school](https://github.com/mdt733/emu/tree/2e817277bdba8f46c4be45b27d481f285076ac21/research/mini) failed all 2,304 examinations. A falling robot could cover about 16 cm with stationary feet. This study compares four fresh policies with the same seed, motor limits, body and budget.
+
+| Learner | Ground contacts per leg | Motor reference |
+|---|---|---|
+| round-direct | Original 9 mm radius tip | Loaded stance |
+| shoe-direct | Tip plus heel and toe | Loaded stance |
+| round-rhythm | Original tip | Alternating knee and hip movement |
+| shoe-rhythm | Tip plus heel and toe | Alternating knee and hip movement |
+
+The shoe is a geometry experiment. Two massless spheres extend the contact centres 12 mm ahead and behind the tip in the initial pose. No ankle, spring or external support is added. Rhythm adds a 2 Hz reference to moving commands, ramps up over 0.4 seconds and remains active at evaluation. The network can override it. Run **python control.py** to compare all four with the network output fixed to zero.
+
+The neutral pose and motor target now differ. The original round-foot inverse statics at 20° knee bend give a hip height of 205.61 mm and about 0.03062 Nm per knee. At 80% efficiency and 1.7 Nm/rad position gain, the knee target is 0.02252 radians straighter than the starting joint angle. Both geometries use this common reset. Exploration starts smaller to avoid overwhelming balance with random commands.
+
+Each foot records its last landing position. A progress bonus follows the furthest point reached by the torso and **both** recorded foot placements together. Leaning past stationary feet cannot move this marker. Continuous reward still covers speed, heading and posture, with less credit as the body moves away from the midpoint of the landings. Slip, excessive effort and falls cost points.
 
 ## What happens overnight
 
-One seed receives 4,096 PPO updates across 576 parallel worlds with 64 frames per rollout, giving 150,994,944 transitions. The console reports measured throughput, estimated remaining training time, average reward, resets and actor weight change. Compilation distorts the first estimate. Duration on a 4060 Ti is unmeasured.
+The runner rotates through four learners every 256 updates. Each gets 2,048 updates × 576 worlds × 64 frames = 75,497,472 transitions. The whole batch totals 301,989,888 transitions. The printed ETA covers the current group of updates. Each geometry compiles separately. Shoe contacts can cost more GPU time.
 
-- **First 16%** — flat starts with 16% standing commands and the rest requesting 0.10–0.20 m/s. Every life begins with a small velocity disturbance.
-- **Next 55%** — a time schedule gradually increases both terrain frequency and magnitude. The learner retains easy practice throughout.
-- **Final 29%** — 65% of moving starts use terrain. Five adjoining solid slabs provide ±5° hills, 6 and 12 mm rises, 8 mm drops, uneven strips with up to ±4 mm offsets and a mixed uphill course. First edges are 24–36 cm away. Roughness is piecewise flat, with no loose stones or lateral texture.
-
-[World](world.py) runs ten 2 ms physics ticks per decision. [PPO](learn.py) uses four frames of 32 inputs, including simulated velocity, gravity, joint feedback, foot proximity, command and a clock. There is no depth map or recurrent state in this first experiment. Reward favours commanded speed, forward progress and balance, charging for slip, effort, sudden commands and falls. Terrain difficulty follows training progress even if the robot struggles.
+Every group ends with a development exam. If at least 16 of 64 flat walking trials pass, terrain difficulty increases by a quarter. Below 10% it retreats by a quarter. Otherwise it holds. A learner can spend the entire run on flat ground. Standing trials remain in the mix. At full difficulty, 65% of moving starts sample uneven strips, ±5° slopes, 6 or 12 mm rises, an 8 mm drop or mixed terrain. These five solid slabs have no loose gravel or lateral variation.
 
 ## Read the exams
 
-[The runner](train.py) evaluates four snapshots against the same 64 starts per category with exploration off. Only the first seven-second life counts. Standing must remain within 8 cm. Walking must survive, pass 65 cm, show independent support and repeated landings on both sides, register each foot beyond the first boundary and continue over 55 mm in the final second with some support. A dive or a replacement life cannot win. Check survived and median_peak_m alongside pass_count.
+The last **exam** field uses fixed starts separate from the **probe** fields used for teaching. Every category gets 64 first lives with exploration disabled. Standing requires seven seconds within 8 cm. Walking requires survival, over 65 cm of travel, over 48 cm of shared foot and body progress, independent support on each side, repeated landings, both feet beyond the first edge and continued movement with support in the last second. Compare median_seconds, both_relanded, advanced_20cm and median_feet_m when complete walks are scarce. A held stance alone earns zero walking passes.
 
-**Limits.** Only the spherical feet collide with the ground. Support uses foot proximity, not measured force. The actor gets idealized velocity estimates. Motor commands use assumed PD gains, an 80% knee torque transfer and a speed-dependent stall envelope. The over_rated_fraction field measures frames where at least one motor exceeds rated torque at the final substep. It cannot establish thermal safety. Mini snapshots are separate from H40 viewer policies.
+The four-frame actor sees simulated velocities, gravity, joint feedback, foot proximity, commands and a clock. It has no depth sensor or recurrent memory. Only feet collide. Contact is inferred from proximity. The motor model uses an assumed PD loop and peak torque envelope. over_rated_fraction samples the last substep per frame for any motor above rated load. Hardware safety, actual shoe mass and cable behaviour remain unverified. One paired seed can guide the next test but cannot establish repeatability.
 
 ---
 
