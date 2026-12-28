@@ -198,7 +198,7 @@ def gait(r):
     return ramp * j.stack([j.zeros(2), pitch, bend], axis=1).reshape(6)
 
 
-def make_step(shoes=False, instrument=False):
+def make_step(shoes=False, instrument=False, springs=None):
     m, template, ids = build(shoes)
 
     def step(r, raw, rhythm):
@@ -216,6 +216,9 @@ def make_step(shoes=False, instrument=False):
             + rhythm * gait(r)
         )
 
+        if springs is not None:
+            target -= springs(r.q[7:], t, nominal=True) / (1.7 * ETA)
+
         def tick(i, carry):
             if instrument:
                 d, accum = carry
@@ -227,6 +230,10 @@ def make_step(shoes=False, instrument=False):
                 1 - j.sign(torque) * d.qvel[6:] / bench.SPEED, 0.0, 1.0
             )
             motor = j.clip(torque, -cap, cap)
+            if springs is not None:
+                d = d.replace(
+                    qfrc_applied=j.concatenate((j.zeros(6), springs(d.qpos[7:], t)))
+                )
             new_d = mjx.step(m, d.replace(ctrl=ETA * motor))
             if instrument:
                 ratio = motor / bench.RATED

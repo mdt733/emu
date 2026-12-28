@@ -110,8 +110,8 @@ def inputs(s):
     return j.concatenate([s.history, packet, t[:, CONTEXT] * t[:, MEM, None]], 1)
 
 
-def transition():
-    advance = world.make_step(instrument=True)
+def transition(springs=None):
+    advance = world.make_step(instrument=True, springs=springs)
 
     def step(r, a, rhythm):
         t = r.track
@@ -199,6 +199,12 @@ def evaluate(p, env, n, frames, settings, seed, noisy):
     done, fall, x, both, touch, load, y, feet = [
         np.concatenate(a)[:LIFE] for a in zip(*rows)
     ]
+    return grade(state, targets, (done, fall, x, both, touch, load, y, feet))
+
+
+def grade(state, targets, rows):
+    done, fall, x, both, touch, load, y, feet = rows
+    n = len(targets)
     alive = np.cumsum(done, axis=0) - done == 0
     survive = alive[-1] & ~(alive & fall).any(0)
     gait = (((~touch[:-1]) & touch[1:]).sum(0) >= 2).all(1) & (

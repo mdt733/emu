@@ -6,13 +6,13 @@ import optax
 from world import local, make_step, reset
 
 
-def init(key):
+def init(key, width=128):
     def net(k, out, scale):
         return [
             (jax.random.normal(a, (n, m)) * s / n**0.5, j.zeros(m))
             for a, n, m, s in zip(
                 jax.random.split(k, 3),
-                (128, 128, 128),
+                (width, 128, 128),
                 (128, 128, out),
                 (1.0, 1.0, scale),
             )
@@ -56,11 +56,13 @@ def engine(
     shaping=None,
     inputs=lambda r: r.history,
     transition=None,
+    indexed=False,
 ):
     step = jax.vmap(
         transition if transition is not None else make_step(shoes), (0, 0, None)
     )
     births = jax.vmap(birth, (0, None, 0))
+    reset_ids = -2 - j.arange(n) if indexed else j.full(n, -1)
     along = jax.vmap(lambda s: local(s.q[0], s.q[2], s.track)[0])
 
     @jax.jit
@@ -73,7 +75,7 @@ def engine(
             nxt, reward, done, fall, load = step(r, act, rhythm)
             if shaping is not None:
                 reward = shaping(r, nxt, reward, fall, load)
-            fresh = births(jax.random.split(b, n), level, j.full(n, -1))
+            fresh = births(jax.random.split(b, n), level, reset_ids)
 
             def choose(x, y):
                 return j.where(done.reshape((n,) + (1,) * (x.ndim - 1)), y, x)
