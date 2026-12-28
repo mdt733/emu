@@ -198,7 +198,7 @@ def gait(r):
     return ramp * j.stack([j.zeros(2), pitch, bend], axis=1).reshape(6)
 
 
-def make_step(shoes=False):
+def make_step(shoes=False, instrument=False):
     m, template, ids = build(shoes)
 
     def step(r, raw, rhythm):
@@ -216,15 +216,30 @@ def make_step(shoes=False):
             + rhythm * gait(r)
         )
 
-        def tick(i, d):
+        def tick(i, carry):
+            if instrument:
+                d, accum = carry
+            else:
+                d = carry
             # Approximate position servos, knee loss and speed-dependent peak limits.
             torque = 1.7 * (target - d.qpos[7:]) - 0.027 * d.qvel[6:]
             cap = bench.STALL * j.clip(
                 1 - j.sign(torque) * d.qvel[6:] / bench.SPEED, 0.0, 1.0
             )
-            return mjx.step(m, d.replace(ctrl=ETA * j.clip(torque, -cap, cap)))
+            motor = j.clip(torque, -cap, cap)
+            new_d = mjx.step(m, d.replace(ctrl=ETA * motor))
+            if instrument:
+                ratio = motor / bench.RATED
+                work = j.abs(motor * ETA * d.qvel[6:]) * 0.002
+                return new_d, accum + j.stack(
+                    [ratio**2, (j.abs(ratio) > 1).astype(ratio.dtype), work]
+                )
+            return new_d
 
-        d = jax.lax.fori_loop(0, 10, tick, d)
+        if instrument:
+            d, accum = jax.lax.fori_loop(0, 10, tick, (d, j.zeros((3, 6))))
+        else:
+            d = jax.lax.fori_loop(0, 10, tick, d)
         q, v = d.qpos, d.qvel
         samples = d.geom_xpos[ids]
         feet = samples[:, 0]
@@ -302,7 +317,7 @@ def make_step(shoes=False):
             j.where(bad, -2.0, reward),
             done,
             bad,
-            j.max(j.abs(d.ctrl / ETA)) / bench.RATED,
+            accum if instrument else j.max(j.abs(d.ctrl / ETA)) / bench.RATED,
         )
 
     return step

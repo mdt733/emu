@@ -55,8 +55,11 @@ def engine(
     trainer=optimizer,
     shaping=None,
     inputs=lambda r: r.history,
+    transition=None,
 ):
-    step = jax.vmap(make_step(shoes), (0, 0, None))
+    step = jax.vmap(
+        transition if transition is not None else make_step(shoes), (0, 0, None)
+    )
     births = jax.vmap(birth, (0, None, 0))
     along = jax.vmap(lambda s: local(s.q[0], s.q[2], s.track)[0])
 
